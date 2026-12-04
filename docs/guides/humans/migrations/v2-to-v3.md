@@ -2,7 +2,7 @@
 
 This is the library upgrade for code that already uses Apixa. A project that does not use Apixa yet starts at [Adopt Apixa](./adopt-apixa.md).
 
-This guide covers the breaking changes and new capabilities in **Apixa `3.0.0-rc.0`**. At this release-candidate stage, `apixa@2.0.0` remains the published `latest` package on npm while `3.0.0-rc.0` is prepared and verified in the repository.
+This guide covers the breaking changes and new capabilities in **Apixa `3.0.0-rc.0`**. The stable v2 package is `apixa@2.0.0`. The published v3 preview is `apixa@3.0.0-rc.0`.
 
 ## 1. Built-in operations consolidated (16 -> 13)
 

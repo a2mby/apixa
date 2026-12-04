@@ -1,11 +1,11 @@
 # Changelog
 
-`apixa@2.0.0` is the current published `latest` release on npm. `apixa@3.0.0-rc.0` is the prepared
-release candidate in this repository (not published to npm).
+Future releases follow the [Apixa versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md).
+During the v3 transition, `2.0.0` is the newest published stable version and npm's `latest` points to `3.0.0-rc.0`.
 
 ## [3.0.0-rc.1] — Advanced settings and entity/error schemas
 
-Release candidate published to the `experimental` npm dist-tag only; `latest` is unchanged. Adds
+Unpublished transition build in the repository. Adds
 `settings` on `defineApis`, `defineApi` and resources, resource entity and error schemas,
 `inspectSettings`, and typed same-scope conflict detection. See
 [ADR-008](./docs/decisions/008-unified-advanced-settings.md).

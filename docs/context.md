@@ -1,6 +1,6 @@
 # Apixa — Project Context and Development Direction
 
-> **Current milestone:** [v3.0.0](../versions/v3.0.0/) — coordinated Core architecture overhaul (`3.0.0-rc.0` release candidate verified, not npm-published). The published npm package remains `apixa@2.0.0`.
+> **Current milestone:** [v3.0.0](../versions/v3.0.0/) — coordinated Core architecture overhaul. See the [versioning and release policy](./guides/humans/contributing/publish-a-release.md).
 > Previous: [v0.10.0](../versions/v0.10.0/) (Fully customizable resource operations, always-on builtins); [v0.9.0](../versions/v0.9.0/) (Flatten Core mock syntax); [v0.8.0](../versions/v0.8.0/) (Unified TanStack Query `useResourceQuery`); [v0.7.0](../versions/v0.7.0/); [v0.6.0](../versions/v0.6.0/); [v0.5.0](../versions/v0.5.0/); [v0.4.0](../versions/v0.4.0/); [v0.3.0](../versions/v0.3.0/); [v0.2.0](../versions/v0.2.0/); [v0.1.0](../versions/v0.1.0/).
 > This file is the living project context. Version folders freeze a milestone; update this file when direction changes.
 

@@ -10,6 +10,11 @@ We welcome bug reports, improvements, documentation updates, tests, and new idea
 
 This guide explains how to set up the project, understand its architecture, and contribute changes.
 
+## Versioning and releases
+
+Use the [Apixa versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md)
+to classify package changes, plan feature releases, and prepare releases and emergency fixes.
+
 ## 1. Getting Started
 
 ### Prerequisites

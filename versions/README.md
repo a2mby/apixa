@@ -31,7 +31,7 @@ an unchecked frozen box is not inferred as passed.
 
 | Version | Status                                                                                | Topic                                                |
 | ------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| v3.0.0  | Release candidate `3.0.0-rc.0` verified (not npm-published)                           | Coordinated Core architecture overhaul               |
+| v3.0.0  | Release candidate `3.0.0-rc.0` published. Stable v3 pending                           | Coordinated Core architecture overhaul               |
 | v1.9.0  | Carried forward into v3 where applicable; not released separately                     | DX and bug fixes, starting with live pagination      |
 | v1.8.1  | Environment verified locally; PR CI and owner sign-off remain delivery gates          | Laravel/PostgreSQL/MongoDB playground                |
 | v1.8.0  | Merged as PR #106 (`b0cf6b4`); CI Node 22/24 green; owner final sign-off not inferred | File lifecycle, performance and production hardening |

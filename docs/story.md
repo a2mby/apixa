@@ -2,6 +2,12 @@
 
 Project log. Newest entry first.
 
+## 2026-12-04 — Numeric versioning policy
+
+Adopted the [versioning and release policy](./guides/humans/contributing/publish-a-release.md)
+for future stable releases. Release readiness now requires a numeric version. Existing
+prerelease versions and npm dist-tags remain part of the v3 transition history.
+
 ## 2026-11-17 — Release candidate 3.0.0-rc.1 for experimental
 
 Coordinated versions moved to `3.0.0-rc.1` so the advanced settings work can ship to the `experimental` npm dist-tag only; `latest` stays on `3.0.0-rc.0`.

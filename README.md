@@ -20,16 +20,19 @@ Apixa aims to reduce this duplication while preserving TypeScript's type safety 
 
 ## Installation
 
-Apixa publishes one npm package: `apixa` (ESM, Node.js 22+). The current published `latest`
-release on npm is `2.0.0`; **`3.0.0-rc.0`** is the verified release candidate in this repository
-(not yet published to npm). Install with:
+Apixa publishes one npm package, `apixa` (ESM, Node.js 22+). During the v3 transition,
+npm's `latest` points to the historical `3.0.0-rc.0` prerelease. Pin `2.0.0` for stable v2,
+or install `3.0.0-rc.0` to try the published v3 preview. The repository may contain newer changes.
 
 ```sh
-# Core, Mocking and the root entry: this is all you need
-npm install apixa
+# Stable v2
+npm install apixa@2.0.0
 
-# React applications: add TanStack Query (React 18 or 19 is already in your app)
-npm install apixa @tanstack/react-query
+# Published v3 preview
+npm install apixa@3.0.0-rc.0
+
+# Published v3 preview for React projects
+npm install apixa@3.0.0-rc.0 @tanstack/react-query
 ```
 
 Framework integrations are **optional peer dependencies**, so `npm install apixa` never pulls in a
@@ -366,9 +369,9 @@ filesystem dependency is required.
 
 ## Project Status
 
-Apixa publishes `apixa@2.0.0` on npm (`latest`). Repository milestone **v3.0.0** prepares and
-verifies the **`3.0.0-rc.0`** release candidate locally without publishing to npm. Exact
-per-milestone status is [versions/README.md](./versions/README.md).
+The active repository milestone is [v3.0.0](./versions/README.md). See the
+[versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md)
+for future stable releases.
 
 See [versions/v3.0.0/acceptance-criteria.md](./versions/v3.0.0/acceptance-criteria.md) for the active milestone checklist.
 
