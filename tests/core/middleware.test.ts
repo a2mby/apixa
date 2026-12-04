@@ -380,6 +380,52 @@ describe("middleware pipeline", () => {
     expect(log).toEqual(["req true", "res 201", "req true", "err MOCK_NOT_FOUND"]);
   });
 
+  it("counts transport attempts from zero in onAttempt and onAttemptResponse", async () => {
+    const seen: string[] = [];
+    let calls = 0;
+    const api = defineApi({
+      baseURL: "https://x.dev",
+      transport: createFakeTransport(() => (++calls < 2 ? { status: 503 } : { body: [] })),
+      retry: { count: 1, delay: 0 },
+      middleware: {
+        onAttempt: [({ attempt }) => void seen.push(`attempt ${attempt}`)],
+        onAttemptResponse: [
+          ({ attempt, response }) => void seen.push(`${attempt}:${response.status}`),
+        ],
+      },
+      resources: { users: { path: "/users" } },
+    });
+    await api.users.getAll();
+    expect(seen).toEqual(["attempt 0", "0:503", "attempt 1", "1:200"]);
+  });
+
+  it("never runs attempt hooks for a mocked resource (they describe HTTP attempts)", async () => {
+    const log: string[] = [];
+    const hooks = {
+      onRequest: [() => void log.push("request")],
+      onAttempt: [() => void log.push("attempt")],
+      onAttemptResponse: [() => void log.push("attemptResponse")],
+      onResponse: [() => void log.push("response")],
+    };
+    const api = defineApi({
+      baseURL: "/api",
+      middleware: hooks,
+      resources: { users: { path: "/users", mock: [{ id: 1 }] } },
+    });
+    await api.users.getAll();
+    expect(log).toEqual(["request", "response"]);
+  });
+
+  it("rejects a hook list that is not an array of functions", () => {
+    expect(() =>
+      defineApi({
+        baseURL: "/api",
+        middleware: { onRequest: (() => undefined) as never },
+        resources: { users: { path: "/users" } },
+      }),
+    ).toThrow(/onRequest must be an array of functions/);
+  });
+
   it("rejects malformed middleware results and shapes at client, resource, and operation levels", async () => {
     const api = defineApi({
       baseURL: "https://x.dev",

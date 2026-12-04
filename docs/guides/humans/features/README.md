@@ -8,6 +8,7 @@ These describe implemented behavior. Package READMEs hold the long examples; the
 | [Pagination](./pagination.md)                             | You choose a strategy, map an envelope, or walk pages                                      |
 | [Production file handling](./production-file-handling.md) | You ship uploads, downloads, or transfers and need guarantees, limits, and recovery        |
 | [Custom operations](./custom-operations.md)               | A backend route is not one of the 13 built-ins                                             |
+| [Middleware](./middleware.md)                             | You add headers, refresh a token, log calls, or recover from a failure for many operations |
 | [Mocking](./mocking.md)                                   | You want in-memory data instead of a network call                                          |
 | [Errors](./errors.md)                                     | You need to tell HTTP failures, validation, and configuration mistakes apart               |
 

@@ -2,20 +2,26 @@
 
 Implementation: private workspace module `@apixa/mocking`. Public installation: `npm install apixa`.
 
-In-memory mock APIs for Apixa: inline records, named datasets, providers, and a standalone
-`defineMockApi()`. **Mocked resources never touch the network.**
+Dataset infrastructure for Apixa mocking: the dataset catalog, lazy `loadDataset`, typed dataset
+modules, the `register` hook and Node dataset utilities. **Mocked resources never touch the
+network.**
+
+Resources are defined in one place only: `defineApi()` with an inline `mock`. This package does not
+define resources or clients and has no second API-definition system (`defineMockApi()` was removed in
+v3; see [Removed](#removed)). It supplies the _data_ that a Core `mock` can point at.
 
 ```sh
 npm install apixa
 ```
 
-**Owns:** `defineMockApi`, dataset catalog, loaders and modules, mock errors, `register`, and Node
-dataset utilities. **Imports:** Core only; `node:*` is confined to `apixa/mocking/node`. It reuses
-Core's `MockStore` and never duplicates it. See [architecture](../../docs/architecture.md#architecture-contract-v100).
+**Owns:** the dataset catalog, loaders and modules, `register`, and Node dataset utilities.
+**Imports:** Core only; `node:*` is confined to `apixa/mocking/node`. Mock execution (the store,
+operations, pagination, `slice`, files and errors) belongs to Core: this package never duplicates
+it. See [architecture](../../docs/architecture.md#architecture-contract-v100).
 
 | Import                          | What it is                                                                                    | Side effect |
 | ------------------------------- | --------------------------------------------------------------------------------------------- | ----------- |
-| `apixa/mocking`                 | `defineMockApi`, error classes, lazy `loadDataset`, `listDatasetIds`, types                   | none        |
+| `apixa/mocking`                 | Lazy `loadDataset`, `listDatasetIds`, dataset types, mock file helpers re-exported from Core  | none        |
 | `apixa/mocking/datasets`        | `loadDataset`, the six synthetic sets as named exports, entity types                          | none        |
 | `apixa/mocking/datasets/<name>` | One synthetic set on its own: `users`, `products`, `companies`, `orders`, `posts`, `comments` | none        |
 | `apixa/mocking/register`        | Lets Core's `mock: "<dataset-id>"` load named datasets                                        | **yes**     |
@@ -52,13 +58,16 @@ const api = defineApi({
 });
 ```
 
-- `{ data, idKey, seed }` is also accepted: `mock: { data: rows, idKey: "uid", seed: { limit: 10 } }`.
+- `{ data, idKey, seed }` is also accepted, where `data` is records, a provider or a dataset id:
+  `mock: { data: "products-mock", seed: { limit: 10 } }`. `seed` starts the store with a window of
+  the records; the rest do not exist for any operation.
 - Records are validated when the first call loads them (plain objects, unique string/number ids).
   The array you pass is copied at that moment; changing it later does not change the store.
 - A mocked resource never reaches a transport, whatever the URL looks like after middleware.
 - `paginationConfig` is the resource-level pagination configuration (resource `pagination` is rejected with `ConfigError`; `pagination` is the operation-level key); `"offset"` returns `{ data, total, offset, pageSize, nextOffset }` and takes `{ offset, pageSize }`. See [docs/guides/humans/features/pagination.md](../../docs/guides/humans/features/pagination.md) for mock limits (no cursor stability, ordering or snapshot guarantees).
 - `pagination` accepts `true` (`"page"`), `"page"`, `"cursor"`, `"offset"`, preset shorthands (`"laravel"`, `"laravel-paginator"`, `"strapi"`, `"payload"`, `"nestjs"`), `false` (to shadow/disable per operation), or `{ strategy?, preset | fields | parseList, params }` (per operation on `getAll`, `getMany`, and declarative custom operations; `paginationConfig` on a resource for `getAll`). `slice` caps the **list result** of
-  `getAll` (first N, or `{ start, end }`); `count`, lookups and writes still see every record.
+  `getAll` (first N, or `{ start, end }`); `count`, lookups and writes still see every record. An
+  invalid `slice`, or `slice` combined with `pagination`, fails when the client is built (`ConfigError`).
 
 ### Reading with filters and pages
 
@@ -173,38 +182,6 @@ const makeApi = () => defineApi({/* … */}); // request-scoped: starts from the
 export const sharedApi = makeApi(); // module-scoped: shared by every request
 ```
 
-## `defineMockApi()`
-
-A standalone mock: no `defineApi()`, no network. It runs on the same engine as a Core mock, so
-`getAll`, filtering, pagination and `slice` behave identically.
-
-```ts
-import { defineMockApi } from "apixa/mocking";
-
-const mockApi = defineMockApi({
-  resources: {
-    users: { type: "users-mock", operations: "read" },
-    comments: { type: "comments-mock", paginationConfig: "page" },
-    products: { type: "products-mock", seed: { limit: 20 } },
-  },
-});
-
-const page = await mockApi.comments.getAll({ page: 1, pageSize: 10, postId: "1" });
-// { data, total, page, pageSize }
-```
-
-| Option             | Meaning                                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `type`             | Dataset id (see the table below). Unknown ids throw `UNKNOWN_DATASET`.                                                                                                                |
-| `paginationConfig` | `"page"` / `true`: `{ data, total, page, pageSize }`; `"cursor"`: `{ data, nextCursor }`; `"offset"`: `{ data, total, offset, pageSize }`; `false`: disabled; or `{ strategy, ... }`. |
-| `slice`            | Caps the `getAll` list result (first N, or `{ start, end }`). The store keeps every record: `count`, `getById` and writes ignore it.                                                  |
-| `seed`             | `{ limit, offset }`: start the store with a window of the dataset. Records outside it do not exist for any operation.                                                                 |
-
-Root `operations` accepts a preset or builtin list; resources can replace it or add named overrides.
-Operation values are `true`, `false` or a function that
-receives a typed `ctx` (`rows()`, `defaults`, `fail`) first. HTTP-shaped operations are rejected.
-The older flat form `defineMockApi({ users: "users-mock" })` still works.
-
 ## Dataset access
 
 ```ts
@@ -275,7 +252,7 @@ Loaded from the root [`datasets/`](../../datasets/) catalog (`manifest.json` sta
 | `timezones-parseapi`  | `Timezone`        | `timezone`  |     418 | CC0-1.0  |
 | `area-codes-parseapi` | `AreaCode`        | `area_code` |     424 | CC0-1.0  |
 
-**Not available** through `defineMockApi()`: `states-csc` (1 MB), `states-parseapi` and `counties-parseapi` (>500 KB, and their id field isn't unique, so `getById` would be ambiguous). They are not bundled; read them from a checkout of the repo's `datasets/` folder with `apixa/mocking/node` and `{ basePath }`. See [`datasets/ATTRIBUTION.md`](../../datasets/ATTRIBUTION.md) for licenses (ODbL sets are share-alike).
+**Not in the catalog or the bundle** (so `mock: "<id>"` cannot name them): `states-csc` (1 MB), `states-parseapi` and `counties-parseapi` (>500 KB, and their id field isn't unique, so `getById` would be ambiguous). They are not bundled; read them from a checkout of the repo's `datasets/` folder with `apixa/mocking/node` and `{ basePath }`. See [`datasets/ATTRIBUTION.md`](../../datasets/ATTRIBUTION.md) for licenses (ODbL sets are share-alike).
 
 ## Node utilities
 
@@ -297,9 +274,16 @@ returns `[]`. Browser-safe, bundled records come from `apixa/mocking/datasets`.
 
 ## Removed
 
-`createMockTransport()` and `createSelectiveMockTransport` are gone, and so are `apixa/mocking/data`
-and `apixa/mocking/data/<id>`. Use `defineMockApi()`, `mock: "<dataset-id>"`, or
-`apixa/mocking/datasets/<name>`.
+- `defineMockApi()` and its standalone configuration (`type`, a second `paginationConfig`, function
+  operations with `ctx.rows()` / `ctx.defaults` / `ctx.fail()`), together with `MockApiError`,
+  `MockApiErrorCode`, `MockingErrors`, `InvalidSliceError` and the `MockApi*` configuration and adapter types (full list in [public-api.md](../../docs/public-api.md#v300-breaking-removal-definemockapi)),
+  were removed in v3. Define resources with `defineApi()` and an inline `mock` instead; the
+  [v2 to v3 guide](../../docs/guides/humans/migrations/v2-to-v3.md#definemockapi-removed) maps each
+  piece. Mock failures are Core's `MockError` (narrow with `isMockError`) and an invalid `slice` is a
+  `ConfigError`.
+- `createMockTransport()` and `createSelectiveMockTransport`, and `apixa/mocking/data` and
+  `apixa/mocking/data/<id>`, were removed earlier. Use `mock: "<dataset-id>"` on a `defineApi()`
+  resource or `apixa/mocking/datasets/<name>`.
 
 ## Organized files and fixtures
 
@@ -307,19 +291,20 @@ and `apixa/mocking/data/<id>`. Use `defineMockApi()`, `mock: "<dataset-id>"`, or
 `apixa/mocking`. See the [Core storage guide](../core/README.md#advanced-mock-file-storage) for
 fixture-backed inline/providers/named datasets, disks, paths, naming and lifecycle semantics.
 
-Standalone `defineMockApi` uses the same Core file store and supports optional `fileFields`,
-`fileLimits`, `fixtures` and `storage` on its resource objects. Existing catalog and operation
-selection syntax remains unchanged:
+Fixtures, `storage`, `fileFields` and `fileLimits` are ordinary `defineApi()` resource settings. A
+named dataset works as the data source too:
 
 ```ts
-import { defineMockApi, mockFiles } from "apixa/mocking";
-import { resetMock } from "apixa/core";
-const api = defineMockApi({
+import { defineApi, mockFiles, resetMock } from "apixa/core";
+import "apixa/mocking/register";
+
+const api = defineApi({
+  baseURL: "https://api.example.com/v1",
   resources: {
     users: {
-      type: "users-mock",
+      path: "/users",
       fileFields: ["email"],
-      storage: { disk: "test-files" },
+      mock: { data: "users-mock", storage: { disk: "test-files" } },
     },
   },
 });
@@ -331,9 +316,8 @@ mockFiles(api).get(user.email)?.text();
 resetMock(api.users);
 ```
 
-Callback contexts add read-only `files`. `ctx.defaults` and mutable `ctx.rows()` now operate on a
-private draft; only successful callbacks publish managed record/file changes. A failure discards
-them. This improves the previous immediate-write behavior without promising rollback of arbitrary
-external effects. Errors retain the established `MockApiError` mapping; validation keeps the shared
-`ValidationError`. `mockFiles(api)` and `resetMock(api)` work for the adapter client and resources,
-with independent state for each client. The adapter needs no new engine, transport or dependency.
+Custom operation handlers see a read-only `files` view, and `ctx.store` writes (like the builtins')
+are applied to a private draft: only a successful handler publishes managed record and file changes,
+and a failure discards them. This does not promise rollback of arbitrary external effects. Failures
+are Core's `MockError`; validation keeps the shared `ValidationError`. `mockFiles(api)` and
+`resetMock(api)` work for the client and its resources, with independent state for each client.

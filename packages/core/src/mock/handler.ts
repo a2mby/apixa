@@ -1,4 +1,5 @@
 import { AbortError, MockError } from "../errors/index.js";
+import { abortable } from "./abort.js";
 import type { MockStore } from "./store.js";
 import type { Row } from "./source.js";
 import type { MockResult } from "./execute.js";
@@ -6,7 +7,8 @@ import type { MockFileFilter, MockFileMeta, MockFileStorage, MockStoredFile } fr
 
 /**
  * What a custom operation's `mock` handler receives. Typed precisely in `types/mock-handler.ts`;
- * this is the runtime shape. `records` is a lazy snapshot: nothing is copied unless it is read.
+ * this is the runtime shape. `records` is a getter that returns a fresh copy of every record on
+ * each access (nothing is cached or copied unless it is read); edit records through `store`.
  */
 export interface MockHandlerContext {
   readonly records: readonly Row[];
@@ -131,22 +133,10 @@ export async function runMockHandler(
   const pending = Promise.resolve().then(() => handler(context));
   let data: unknown;
   try {
-    data = await raceAbort(pending, call.signal);
+    data = await abortable(pending, call.signal);
   } finally {
     active = false;
   }
   const noContent = call.method === "DELETE" && (data === undefined || data === null);
   return { status: noContent ? 204 : 200, data: noContent ? null : data };
-}
-
-function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    work.catch(() => undefined);
-    return Promise.reject(signal.reason ?? new AbortError());
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new AbortError());
-    signal.addEventListener("abort", onAbort, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
 }

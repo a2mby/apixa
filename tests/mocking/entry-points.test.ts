@@ -1,4 +1,4 @@
-import { MockStore } from "@apixa/core";
+import { defineApi, MockError, MockStore } from "@apixa/core";
 import * as index from "@apixa/mocking";
 import * as datasets from "@apixa/mocking/datasets";
 import { loadDataset, users, type MockUser } from "@apixa/mocking/datasets";
@@ -6,17 +6,18 @@ import * as node from "@apixa/mocking/node";
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 describe("@apixa/mocking entry points", () => {
-  it("keeps the main entry exports", () => {
+  it("keeps the dataset-focused entry exports", () => {
     for (const name of [
-      "defineMockApi",
-      "MockApiError",
-      "MockingErrors",
-      "InvalidSliceError",
       "listDatasetIds",
+      "loadDataset",
+      "mockFiles",
+      "mockFileFixture",
+      "mockFixtureRef",
     ]) {
       expect(index, name).toHaveProperty(name);
     }
     expect(index.listDatasetIds()).toContain("users-mock");
+    expect(typeof index.loadDataset).toBe("function");
   });
 
   it("/datasets supports the lazy loader and direct named imports", async () => {
@@ -28,8 +29,16 @@ describe("@apixa/mocking entry points", () => {
     // the lazy loader reaches reference sets that have no eager export
     expect((await loadDataset("countries-csc")).length).toBeGreaterThan(200);
     expect(datasets).not.toHaveProperty("countries");
-    await expect(loadDataset("nope" as never)).rejects.toBeInstanceOf(index.MockApiError);
-    await expect(loadDataset("nope" as never)).rejects.toMatchObject({ code: "UNKNOWN_DATASET" });
+    await expect(loadDataset("nope" as never)).rejects.toThrow(/Unknown dataset/);
+  });
+
+  it("named dataset loading without the registered loader is MockError MOCK_LOAD", async () => {
+    const api = defineApi({
+      baseURL: "https://x.test",
+      resources: { users: { path: "/users", mock: "users-mock" } },
+    });
+    await expect(api.users.getAll()).rejects.toBeInstanceOf(MockError);
+    await expect(api.users.getAll()).rejects.toMatchObject({ code: "MOCK_LOAD" });
   });
 
   it("has no /data compatibility entry", async () => {

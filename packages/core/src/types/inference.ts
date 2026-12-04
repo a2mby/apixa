@@ -1549,7 +1549,13 @@ type ValidateOperationShape<Name, Op> = Op extends { run: unknown }
         ? unknown
         : ConfigTypeError<`operation "${Name & string}" must be a declaration or a boolean`>;
 
-type ValidateMock<M, Meta> = M extends { data: infer D }
+type ValidateMock<M, Meta> = M extends string
+  ? M extends MockDatasetId
+    ? MockMatchesMeta<M, Meta>
+    : ConfigTypeError<`"${M}" is not a known dataset id. Use a catalog id from apixa/mocking, inline records, or a provider.`>
+  : ValidateMockSource<M, Meta>;
+
+type ValidateMockSource<M, Meta> = M extends { data: infer D }
   ? Exact<
       M,
       { data: unknown; idKey: unknown; seed: unknown; storage: unknown; fixtures: unknown }
@@ -1637,6 +1643,24 @@ type ValidateOperations<Ops, R> = Ops extends string | readonly unknown[]
   ? unknown
   : ValidateOperationMap<OperationOverrides<Ops>, R>;
 
+/**
+ * The identity field is declared once, on the resource. `mock: { idKey }` repeats it and must agree
+ * (construction throws otherwise); two different literals are flagged here as well.
+ */
+type MockIdKeyConflict<R> = R extends { idKey: infer K; mock: { idKey: infer MK } }
+  ? string extends K
+    ? unknown
+    : string extends MK
+      ? unknown
+      : [K] extends [MK]
+        ? unknown
+        : {
+            mock: {
+              idKey: ConfigTypeError<"mock.idKey must match the resource idKey. Declare the identity field once, on the resource.">;
+            };
+          }
+  : unknown;
+
 type ValidateResource<R, Meta, Root extends RootTypes> = Exact<R, ResourceDefinition> &
   (R extends { idKey: infer K }
     ? unknown extends SourceEntity<R, Meta>
@@ -1653,6 +1677,7 @@ type ValidateResource<R, Meta, Root extends RootTypes> = Exact<R, ResourceDefini
       }
     : unknown) &
   (R extends { mock: infer M } ? { mock: ValidateMock<M, Meta> } : unknown) &
+  MockIdKeyConflict<R> &
   (R extends { fileFields: infer F }
     ? { fileFields: ValidateFileFields<F, EntityOf<R, Meta, Root>> }
     : unknown) &
@@ -1872,9 +1897,11 @@ export type ValidateConfig<Meta, Config, InheritedStrict extends boolean = false
   (Config extends { resources: infer Res }
     ? {
         resources: {
+          // The declared entity is the explicit `defineApi<T>()` entry, else the one `createResource<T>`
+          // carries, so mock rows and `schema.response` are checked against either.
           [K in keyof Res]: ValidateResource<
             Res[K],
-            K extends keyof Meta ? Meta[K] : unknown,
+            ResourceEntity<Meta, K, Res[K]>,
             RootTypesOf<Config, InheritedStrict>
           >;
         };

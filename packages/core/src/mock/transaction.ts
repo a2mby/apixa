@@ -1,4 +1,5 @@
 import { AbortError, MockError, fileValidationError } from "../errors/index.js";
+import { abortable } from "./abort.js";
 import { containsBinary } from "../http/multipart.js";
 import { validateRequestFiles, type ResolvedFileRules } from "../validation/index.js";
 import {
@@ -181,21 +182,6 @@ export function attachMockFiles(
   };
 }
 
-function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    work.catch(() => undefined);
-    return Promise.reject(signal.reason ?? new AbortError());
-  }
-  return new Promise((resolve, reject) => {
-    const abort = () => reject(signal.reason ?? new AbortError());
-    signal.addEventListener("abort", abort, { once: true });
-    work
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener("abort", abort))
-      .catch(() => undefined);
-  });
-}
-
 /** One resource transaction; the callback sees draft records and files only. */
 export async function runManagedMock<T>(
   store: MockStore,
@@ -209,86 +195,94 @@ export async function runManagedMock<T>(
   rules?: ResolvedFileRules,
   readOnly = false,
 ): Promise<T> {
+  // Initialization is shared and happens BEFORE the resource lock: a burst of calls joins one load
+  // and shares its outcome instead of queueing up to retry a failing provider one after another,
+  // and a slow or hung load never holds the lock. `generation` and `ready()` are read in the same
+  // synchronous step, so the load joined belongs to this generation. If a reset lands anywhere
+  // between here and the commit, the checks below reject the call rather than run it against the
+  // newer generation.
   const generation = store.generation;
   return abortable(
-    store.exclusive(async () => {
-      await abortable(store.ready(signal), signal);
-      if (signal.aborted) throw signal.reason ?? new AbortError();
-      if (generation !== store.generation) throw fail("Mock state was reset before execution.");
-      if (readOnly) {
-        const result = await work(store, files);
-        const prepared = await prepare(result);
+    store.ready(signal).then(() =>
+      store.exclusive(async () => {
         if (signal.aborted) throw signal.reason ?? new AbortError();
-        if (generation !== store.generation) throw fail("Mock state was reset before completion.");
-        return prepared;
-      }
-      const draft = store.fork();
-      const staged = stageFiles(files);
-      track(store, staged);
-      try {
-        const result = await abortable(work(draft, staged), signal);
-        if (signal.aborted) throw signal.reason ?? new AbortError();
-        // Only changed rows can contain new binary values; no byte copies on ordinary reads.
-        const changed = new Map<string, Row>();
-        for (const row of draft.select()) {
-          if (
-            fields.some((field) =>
-              (Array.isArray(row[field]) ? row[field] : [row[field]]).some(isFixtureRef),
-            )
-          )
-            throw fail("Fixture markers are only supported during seed initialization.");
-          if (containsBinary(row)) {
-            const next = await convertRow(row, fields, staged, source, resource, rules);
-            draft.patch(row[draft.idKey] as string | number, next);
-            changed.set(String(row[draft.idKey]), next);
-          }
+        if (generation !== store.generation) throw fail("Mock state was reset before execution.");
+        if (readOnly) {
+          const result = await work(store, files);
+          const prepared = await prepare(result);
+          if (signal.aborted) throw signal.reason ?? new AbortError();
+          if (generation !== store.generation)
+            throw fail("Mock state was reset before completion.");
+          return prepared;
         }
-        const rewritten = new WeakMap<object, unknown>();
-        const rewrite = (value: unknown): unknown => {
-          if (isBlob(value) || value === null || typeof value !== "object") return value;
-          if (rewritten.has(value)) return rewritten.get(value);
-          if (
-            !Array.isArray(value) &&
-            Object.getPrototypeOf(value) !== Object.prototype &&
-            Object.getPrototypeOf(value) !== null
-          )
-            return value;
-          if (Array.isArray(value)) {
-            const out: unknown[] = [];
-            rewritten.set(value, out);
-            for (const item of value) out.push(rewrite(item));
-            return out;
+        const draft = store.fork();
+        const staged = stageFiles(files);
+        track(store, staged);
+        try {
+          const result = await abortable(work(draft, staged), signal);
+          if (signal.aborted) throw signal.reason ?? new AbortError();
+          // Only changed rows can contain new binary values; no byte copies on ordinary reads.
+          const changed = new Map<string, Row>();
+          for (const row of draft.select()) {
+            if (
+              fields.some((field) =>
+                (Array.isArray(row[field]) ? row[field] : [row[field]]).some(isFixtureRef),
+              )
+            )
+              throw fail("Fixture markers are only supported during seed initialization.");
+            if (containsBinary(row)) {
+              const next = await convertRow(row, fields, staged, source, resource, rules);
+              draft.patch(row[draft.idKey] as string | number, next);
+              changed.set(String(row[draft.idKey]), next);
+            }
           }
-          const row = value as Row;
-          const replacement = changed.get(String(row[draft.idKey]));
-          const out: Row = {};
-          rewritten.set(value, out);
-          for (const [key, item] of Object.entries(row))
-            Object.defineProperty(out, key, {
-              value:
-                replacement && fields.includes(key) && containsBinary(item)
-                  ? replacement[key]
-                  : rewrite(item),
-              enumerable: true,
-              writable: true,
-              configurable: true,
-            });
-          return out;
-        };
-        const prepared = await prepare({
-          ...result,
-          data: changed.size ? rewrite(result.data) : result.data,
-        });
-        if (signal.aborted) throw signal.reason ?? new AbortError();
-        if (generation !== store.generation) throw fail("Mock state was reset before commit.");
-        commitFiles(staged, resource, refsIn(draft.select(), fields));
-        store.adopt(draft);
-        return prepared;
-      } finally {
-        discardFiles(staged);
-        activeStages.get(store)?.delete(staged);
-      }
-    }),
+          const rewritten = new WeakMap<object, unknown>();
+          const rewrite = (value: unknown): unknown => {
+            if (isBlob(value) || value === null || typeof value !== "object") return value;
+            if (rewritten.has(value)) return rewritten.get(value);
+            if (
+              !Array.isArray(value) &&
+              Object.getPrototypeOf(value) !== Object.prototype &&
+              Object.getPrototypeOf(value) !== null
+            )
+              return value;
+            if (Array.isArray(value)) {
+              const out: unknown[] = [];
+              rewritten.set(value, out);
+              for (const item of value) out.push(rewrite(item));
+              return out;
+            }
+            const row = value as Row;
+            const replacement = changed.get(String(row[draft.idKey]));
+            const out: Row = {};
+            rewritten.set(value, out);
+            for (const [key, item] of Object.entries(row))
+              Object.defineProperty(out, key, {
+                value:
+                  replacement && fields.includes(key) && containsBinary(item)
+                    ? replacement[key]
+                    : rewrite(item),
+                enumerable: true,
+                writable: true,
+                configurable: true,
+              });
+            return out;
+          };
+          const prepared = await prepare({
+            ...result,
+            data: changed.size ? rewrite(result.data) : result.data,
+          });
+          if (signal.aborted) throw signal.reason ?? new AbortError();
+          if (generation !== store.generation) throw fail("Mock state was reset before commit.");
+          commitFiles(staged, resource, refsIn(draft.select(), fields));
+          store.adopt(draft);
+          return prepared;
+        } finally {
+          discardFiles(staged);
+          activeStages.get(store)?.delete(staged);
+        }
+      }),
+    ),
     signal,
   );
 }

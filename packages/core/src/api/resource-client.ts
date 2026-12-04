@@ -784,7 +784,13 @@ function functionOperation(
     operation: opName,
     request: <T>(init: OperationFnRequestInit = {}) => {
       const method = init.method ?? "GET";
-      validateMethodKind(`resources.${runtime.name}.operations.${opName}`, kind, method);
+      // A kind/method mismatch rejects like every other `ctx.request()` failure (and like
+      // `ctx.transfer()` above), so `ctx.request(...).catch(...)` always sees it.
+      try {
+        validateMethodKind(`resources.${runtime.name}.operations.${opName}`, kind, method);
+      } catch (error) {
+        return Promise.reject(error);
+      }
       const options: RequestOptions = {
         headers: init.headers,
         signal: init.signal,

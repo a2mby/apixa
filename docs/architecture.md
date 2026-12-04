@@ -4,7 +4,9 @@ This document describes the architecture Apixa is building toward, and how the c
 
 Apixa Core owns definitions, validation, and one execution lifecycle that ends in either HTTP or
 the in-memory mock engine (see [ADR 003](./decisions/003-client-scoped-mocking-in-core.md)).
-Mocking owns lazy dataset records and `defineMockApi()`, a thin adapter over Core's `MockStore`.
+Mocking owns dataset infrastructure only (lazy dataset records, loaders, `register`, Node utilities); it
+defines no resources or clients. `defineApi()` with an inline `mock` is the single API-definition
+system, executed by Core's `MockStore`.
 React owns the optional React integration with TanStack Query as its engine. The only npm package
 is `apixa`; `src/` contains re-export entry points. Core, Mocking, React and shared helpers are
 private workspace modules whose canonical source is compiled into this single distribution.
@@ -313,13 +315,41 @@ reference strings. Fixture rules reuse the existing validator with stored metada
 for validation, including without a File constructor). Cached catalog records are never mutated.
 
 Managed writes serialize per resource and use copy-on-write record drafts plus private file staging.
-Commit publishes bytes, records and ownership together after mock result preparation/response-limit
-checks. Failed bulk writes, byte reads, naming, validation, abort, timeout or reset before commit
-publish nothing. Handlers keep raw bodies and read their own draft writes; successful handler file
+Commit publishes bytes, records and ownership together after the handler, managed-data validation and
+mock result preparation (serializing the reply to `responseType`). Failed bulk writes, byte reads,
+naming, validation, abort, timeout or reset before commit publish nothing. Like a server, a mock
+mutation that committed stays committed when the client then rejects the reply: `maxResponseSize`,
+response schemas and response middleware run after commit. `responseAccept` is not decided yet: it
+still runs before commit (so a rejected reply type rolls back) until its semantics are reviewed. Handlers keep raw bodies and read their own draft writes; successful handler file
 values become refs. A handler throw discards its writes and a completed/aborted handle rejects late
 writes. This strengthens the earlier immediate-write/no-rollback handler semantics. User-defined
 external effects and response middleware **after commit** are outside rollback. Ordinary builtin
 reads use the existing record indexes without copying transaction indexes or scanning every row.
+
+Store initialization is one load per resource, owned by the store, not by the call that triggered it.
+Every managed call waits for it **before** taking the resource lock, so a burst of calls joins one
+load and shares its outcome (a failing provider runs once for the burst, not once per queued call),
+and a slow load never holds the lock. Operations are then serialized per resource as before. A
+call's `signal` or timeout ends only that call's wait; the load continues for everyone else, also
+when every caller has gone, and a successful load is kept. A failed load (provider rejection, invalid
+records, clone or fixture failure) publishes nothing and is not cached: the next call starts a new
+attempt. Inline arrays are copied when the client is built; providers, fixtures and named datasets
+still run lazily, once, and `resetMock` restores the loaded snapshot without calling the provider
+again. The snapshot, records and files become visible together, after the last step that can fail.
+
+`resetMock` invalidates the current generation: waiters of a load still in flight are rejected at
+once (`MOCK_INVALID_INPUT`), the next call starts a fresh load, and the old load's result, file stage
+and cleanup can no longer publish or clear anything. A call admitted before a reset is rejected
+rather than run against the newer generation. Providers take no signal and cannot be cancelled, so
+an old provider may keep running; its result is discarded. Apixa has no provider timeout:
+`resetMock` is the recovery for a provider that never settles. Because a failed file preparation
+discards the load, a retry may call the provider again, and after a reset that must reseed files the
+fixture functions run again (the record provider does not).
+
+Built-in `findFirst` and `count` select rows exactly like `getAll`
+(`id` / `id[]` included). Matching is exact on fields a record actually has; `id` / `id[]` alias the
+identity field; generic lookups ignore `options.query`. A seeded-empty store cannot generate ids until
+its first explicit id picks the strategy, which commits only with the mutation that supplied it.
 
 Automatic cleanup tracks each resource's committed refs and fixture baseline pins. Removing one
 record/reference preserves bytes still owned by another record/resource; last-owner removal releases
@@ -331,11 +361,10 @@ may generate new UUID refs; injected generator state is caller-owned and is not 
 `delete`/`clear` remain destructive tools and can leave stale record refs; they never rewrite records.
 Low-level missing reads return undefined/false; handler get/meta throws `MOCK_NOT_FOUND`.
 
-`defineMockApi` adapts its established calling conventions to the existing Core mocked-client
-pipeline and `MockApiError` mapping. Its mutable `rows()` callbacks now operate on private copies
-reconciled on successful completion, with no rollback claim for external effects. A non-enumerable
-internal target link lets `mockFiles`/`resetMock` resolve adapter wrappers without a public registry
-or new transaction API. Core has no dependency on Mocking. All bytes stay client-owned: staging
+There is no second mock-client API. The standalone `defineMockApi()` adapter (with its `MockApiError`
+mapping, `rows()` callbacks and adapter wrappers) was removed in v3: every mocked resource is a
+`defineApi()` resource, so `mockFiles`/`resetMock` resolve Core clients and resources directly and
+need no adapter link. Core has no dependency on Mocking. All bytes stay client-owned: staging
 shares immutable committed byte buffers and releases its snapshots/reservations at settlement.
 `get().bytes()/blob()` still return defensive copies; record reads/listing never copy stored bytes.
 No object URLs, storage drivers, Node filesystem requirements or provider dependencies are added.
@@ -367,7 +396,7 @@ Export contracts: [public-api.md](./public-api.md).
 | Package                  | Owns                                                                                                                                                      | May import                                                                            | Status               |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------- |
 | `@apixa/core`            | Definitions, operations, request lifecycle, middleware, transforms, retry, errors, types, metadata, the `MockStore` bridge                                | nothing (no framework, no Node)                                                       | implemented, private |
-| `@apixa/mocking`         | `defineMockApi`, dataset catalog/loaders/modules, mock errors, `register`, Node utilities                                                                 | Core; `node:*` only from `node.ts`                                                    | implemented, private |
+| `@apixa/mocking`         | Dataset catalog/loaders/modules, `register`, Node utilities (no resource or client definition)                                                            | Core; `node:*` only from `node.ts`                                                    | implemented, private |
 | `@apixa/internal-shared` | Framework-neutral integration algorithms (resource keys, operation classification)                                                                        | Core only                                                                             | implemented, private |
 | `@apixa/react`           | `useResource*` hooks, `ApixaProvider`, `QueryClient`, `ApixaHydrationBoundary`, controllers, query options, cache sync, optimistic layers, mutation store | Core, shared, `react`, `@tanstack/react-query`                                        | implemented, private |
 | `@apixa/validation`      | Zod-friendly `defineApi` (plain-object schema shapes become `z.object`) and `z`, behind the optional `apixa/validation` subpath                           | Core, `zod` (optional peer of `apixa`)                                                | implemented, private |
@@ -422,7 +451,7 @@ Rules (each is checked, except where noted):
 | If it…                                                                                    | It belongs in                                                                                 |
 | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | defines, resolves, executes or types an API operation                                     | `@apixa/core`                                                                                 |
-| supplies datasets, mock adapters, or dataset loading                                      | `@apixa/mocking`                                                                              |
+| supplies datasets or dataset loading                                                      | `@apixa/mocking`                                                                              |
 | is a pure algorithm two framework integrations would both need, and uses nothing but Core | `packages/internal/shared` — only once a real second consumer or an existing duplicate exists |
 | touches `QueryClient`, observers, hooks, React context, hydration                         | the React package                                                                             |
 | only re-exports                                                                           | the `apixa` facade                                                                            |
@@ -453,7 +482,7 @@ modules must not change emitted behavior, error text, or declaration shapes of p
 
 ```text
 packages/core/
-packages/mocking/          # datasets entry (lazy loadDataset + eager records), defineMockApi adapter, Node loaders
+packages/mocking/          # datasets entry (lazy loadDataset + eager records), register hook, Node loaders
 packages/react/            # @apixa/react: native Query reads + separate Mutation writes, provider, QueryClient
 packages/validation/       # @apixa/validation: Zod shorthand `defineApi`, compiled into `apixa/validation`
 packages/internal/shared/  # private, never published: framework-neutral keys + operation classification

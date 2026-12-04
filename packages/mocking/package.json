@@ -1,7 +1,7 @@
 {
   "name": "@apixa/mocking",
   "version": "3.0.0-rc.1",
-  "description": "Standalone in-memory mock APIs and local JSON datasets for Apixa \u2014 no network, no backend.",
+  "description": "Local JSON datasets for Apixa — lazy loaders, typed records, and Node filesystem utilities.",
   "license": "MIT",
   "repository": {
     "type": "git",

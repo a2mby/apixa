@@ -1,85 +1,132 @@
+import "../../packages/mocking/src/register.js";
 import {
-  defineMockApi,
+  defineApi,
+  mockFileFixture,
   mockFiles,
   mockFixtureRef,
-  mockFileFixture,
-  MockApiError,
-} from "@apixa/mocking";
-import { resetMock } from "@apixa/core";
+  MockError,
+  resetMock,
+} from "@apixa/core";
 import { describe, expect, it } from "vitest";
 
+const photo = () => new File(["bytes"], "photo.txt", { type: "text/plain" });
+
 const make = () =>
-  defineMockApi({
+  defineApi({
+    baseURL: "https://example.test",
     resources: {
       users: {
-        type: "users-mock",
-        seed: { limit: 1 },
+        path: "/users",
         fileFields: ["email"],
-        storage: { disk: "avatars" },
+        mock: {
+          data: "users-mock",
+          seed: { limit: 1 },
+          storage: { disk: "avatars" },
+        },
         operations: {
-          upload: async (ctx, id: string) =>
-            ctx.defaults.patch(id, {
-              email: new File(["bytes"], "photo.txt", { type: "text/plain" }),
-            }),
-          download: async (ctx, id: string) =>
-            ctx.files.get((await ctx.defaults.getById(id)).email).blob(),
-          failWrite: async (ctx) => {
-            await ctx.defaults.patch("1", { email: new Blob(["bad"]) });
-            throw Error("failed");
+          upload: {
+            kind: "write",
+            method: "POST",
+            path: "/:id/upload",
+            hasBody: false,
+            mock: ({ store, params }) => store.patch(params.id, { email: photo() }),
           },
-          failRows: async (ctx) => {
-            (await ctx.rows()).splice(0, 1);
-            throw Error("failed rows");
+          download: {
+            kind: "read",
+            method: "GET",
+            path: "/:id/download",
+            mock: ({ store, params, files }) => {
+              const email = store.get(params.id).email;
+              if (typeof email !== "string") throw new Error("expected a stored file reference");
+              return files.get(email).text();
+            },
+          },
+          failWrite: {
+            kind: "write",
+            method: "POST",
+            path: "/fail-write",
+            hasBody: false,
+            mock: async ({ store }) => {
+              await store.patch("1", { email: new Blob(["bad"]) });
+              throw new Error("failed");
+            },
+          },
+          failDelete: {
+            kind: "write",
+            method: "POST",
+            path: "/fail-delete",
+            hasBody: false,
+            mock: ({ store }) => {
+              store.delete("1");
+              throw new Error("failed rows");
+            },
           },
         },
       },
     },
   });
 
-describe("defineMockApi uses the same file storage and managed lifecycle", () => {
-  it("uploads/downloads and resets through existing handles", async () => {
+describe("inline named datasets use the same file storage and managed lifecycle", () => {
+  it("uploads, downloads and resets through the client file store", async () => {
     const api = make();
     const before = await api.users.getById("1");
-    const row = await api.users.upload("1");
+    const row = await api.users.upload({ params: { id: "1" } });
+    if (
+      typeof row !== "object" ||
+      row === null ||
+      !("email" in row) ||
+      typeof row.email !== "string"
+    ) {
+      throw new Error("upload did not return a file reference");
+    }
     expect(row.email).toMatch(/^mock-file:\/\//);
     expect(mockFiles(api).get(row.email)?.meta.disk).toBe("avatars");
     expect(mockFiles(api).get(row.email)?.meta.name).toBe("photo.txt");
-    expect(await (await api.users.download("1")).text()).toBe("bytes");
+    expect(await api.users.download({ params: { id: "1" } })).toBe("bytes");
     expect(mockFiles(api.users)).toBe(mockFiles(api));
     resetMock(api.users);
     expect(mockFiles(api).size).toBe(0);
     expect(await api.users.getById("1")).toEqual(before);
   });
-  it("discards both default-helper writes and mutable-row changes when callbacks fail", async () => {
+
+  it("discards managed writes when a custom handler throws", async () => {
     const api = make();
     const before = await api.users.getAll();
     await expect(api.users.failWrite()).rejects.toThrow("failed");
-    await expect(api.users.failRows()).rejects.toThrow("failed rows");
+    await expect(api.users.failDelete()).rejects.toThrow("failed rows");
     expect(await api.users.getAll()).toEqual(before);
     expect(mockFiles(api).size).toBe(0);
   });
-  it("preserves client isolation, typed builtin file inputs and MockApiError translation", async () => {
+
+  it("keeps clients isolated and reports a missing record as MockError", async () => {
     const a = make();
     const b = make();
+    const beforeB = await b.users.getById("1");
     const row = await a.users.patch("1", { email: new Blob(["a"]) });
     expect(mockFiles(b).has(row.email)).toBe(false);
-    await expect(a.users.getById("missing")).rejects.toMatchObject({ code: "NOT_FOUND" });
-    await expect(a.users.getById("missing")).rejects.toBeInstanceOf(MockApiError);
+    await expect(a.users.getById("missing")).rejects.toBeInstanceOf(MockError);
+    await expect(a.users.getById("missing")).rejects.toMatchObject({ code: "MOCK_NOT_FOUND" });
     resetMock(a);
     expect(mockFiles(a).size).toBe(0);
+    expect(await b.users.getById("1")).toEqual(beforeB);
+    expect(mockFiles(b).size).toBe(0);
   });
-  it("provides strict fixture registry validation through the same Core loader", async () => {
-    const api = defineMockApi({
+
+  it("does not treat ordinary dataset strings as fixture references", async () => {
+    const api = defineApi({
+      baseURL: "https://example.test",
       resources: {
         users: {
-          type: "users-mock",
-          seed: { limit: 1 },
+          path: "/users",
           fileFields: ["email"],
-          fixtures: { x: mockFileFixture("x", { name: "x.txt" }) },
+          mock: {
+            data: "users-mock",
+            seed: { limit: 1 },
+            fixtures: { x: mockFileFixture("x", { name: "x.txt" }) },
+          },
         },
       },
     });
-    // Existing catalog strings are ordinary values, never mistaken for fixture references.
     expect((await api.users.getById("1")).email).toContain("@");
     expect(mockFiles(api).size).toBe(0);
     expect(mockFixtureRef("x")).toEqual({ $apixaFixture: "x" });

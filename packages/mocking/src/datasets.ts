@@ -7,8 +7,8 @@
  *   Direct imports do not save memory — they only decide *when* the records load.
  *
  * Reference sets (countries, currencies, …) are typed here but only available lazily, through
- * `loadDataset("countries-csc")` or `defineMockApi`. Exports are read-only; `defineMockApi()`
- * copies before it stores anything, and `mock: "<dataset-id>"` needs no manual loading.
+ * `loadDataset("countries-csc")`. Exports are read-only. `mock: "<dataset-id>"` loads through
+ * the registered dataset loader and needs no manual loading.
  */
 import productsMockMeta from "../../../datasets/products/products-mock/meta.json";
 import companiesMockMeta from "../../../datasets/companies/companies-mock/meta.json";

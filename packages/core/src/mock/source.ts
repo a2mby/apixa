@@ -2,6 +2,7 @@ import type { MockStorageOptions } from "./files.js";
 import { validateStorageOptions } from "./files.js";
 import { validateFixture, type MockFileFixtures } from "./fixtures.js";
 import { ConfigError } from "../errors/index.js";
+import { clone } from "./clone.js";
 import {
   isMockDatasetId,
   listMockDatasetIds,
@@ -19,8 +20,9 @@ export interface MockSource {
   load: () => readonly unknown[] | Promise<readonly unknown[]>;
   seed?: { limit?: number; offset?: number };
   /**
-   * The records are an immutable, module-cached built-in dataset that nothing else mutates, so
-   * the store may keep references to it as its reset source instead of a private cloned snapshot.
+   * Nothing else holds or mutates these records (a module-cached built-in dataset, or the private
+   * snapshot taken from an inline array at construction), so the store may keep references to them
+   * as its reset source instead of cloning them again. The store never edits a row in place.
    */
   immutable?: boolean;
   storage?: MockStorageOptions;
@@ -110,10 +112,17 @@ export function normalizeMockSource(
   }
 
   if (Array.isArray(data)) {
-    const records = data as readonly unknown[];
+    // Captured now, not on first use: later edits to the caller's array never reach the store. The
+    // store itself still seeds lazily from this private snapshot, which it need not clone again.
     const key = idKey ?? "id";
-    validateRecords(label, records, key);
-    return { ...extras, label, idKey: key, load: () => records, seed };
+    validateRecords(label, data, key);
+    let records: readonly unknown[];
+    try {
+      records = clone(data);
+    } catch (cause) {
+      throw new ConfigError(`${label} records must be structured-cloneable.`, { cause });
+    }
+    return { ...extras, label, idKey: key, load: () => records, seed, immutable: true };
   }
 
   if (typeof data === "function") {

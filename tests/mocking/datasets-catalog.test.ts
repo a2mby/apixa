@@ -1,5 +1,11 @@
 import "../../packages/mocking/src/register.js";
-import { defineApi, listMockDatasetIds, MOCK_DATASETS } from "@apixa/core";
+import {
+  defineApi,
+  listMockDatasetIds,
+  MockError,
+  MOCK_DATASETS,
+  registerMockDatasetLoader,
+} from "@apixa/core";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,14 +48,7 @@ describe("one coherent dataset catalog", () => {
   });
 
   it("the package entry, the loader and registration never statically import dataset JSON", async () => {
-    for (const file of [
-      "index.ts",
-      "loader.ts",
-      "register.ts",
-      "catalog.ts",
-      "mock-api.ts",
-      "resource.ts",
-    ]) {
+    for (const file of ["index.ts", "loader.ts", "register.ts", "catalog.ts"]) {
       const source = await readFile(resolve(pkgRoot, "src", file), "utf8");
       expect(source, file).not.toMatch(/^import .*\.json["'];?$/m);
     }
@@ -76,5 +75,24 @@ describe("one coherent dataset catalog", () => {
     expect(() =>
       defineApi({ baseURL: "/api", resources: { r: { path: "/r", mock: "states-csc" as never } } }),
     ).toThrow(/unknown dataset "states-csc"/);
+  });
+
+  it("a dataset load failure is Core MockError MOCK_LOAD", async () => {
+    registerMockDatasetLoader(async () => {
+      throw new Error("dataset missing");
+    });
+    try {
+      const api = defineApi({
+        baseURL: "/api",
+        resources: { r: { path: "/r", mock: "users-mock" } },
+      });
+      await expect(api.r.getAll()).rejects.toBeInstanceOf(MockError);
+      await expect(api.r.getAll()).rejects.toMatchObject({
+        code: "MOCK_LOAD",
+        message: expect.stringMatching(/dataset missing/),
+      });
+    } finally {
+      registerMockDatasetLoader(loadDatasetRecords);
+    }
   });
 });

@@ -6,7 +6,8 @@
 //   - the exported names match the committed snapshot (`tests/facade/public-exports.snapshot.json`),
 //     so an internal symbol cannot become public by accident (`--update` rewrites the snapshot),
 //   - private shared helpers are not exported, and `apixa/*` mirrors the packages it re-exports,
-//   - every `import { … } from "apixa…" | "@apixa/…"` in the current docs names a real export.
+//   - symbols retired by a breaking removal (see RETIRED below) do not come back,
+//   - every `import { … } from "apixa…" | "@apixa/…"` in the current docs and guides names a real export.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -157,6 +158,41 @@ for (const [specifier, { values, types }] of declared) {
   }
 }
 
+// ---- Retired symbols stay retired ----------------------------------------------------------------------------------------------
+// v3.0.0 removed the standalone mock-client API (ADR 003 amendment). `defineApi()` with an inline `mock` is the only
+// resource-definition path, so none of these may reappear in any entry (runtime or declarations).
+const RETIRED = [
+  "defineMockApi",
+  "MockApiError",
+  "MockApiErrorCode",
+  "MockingErrors",
+  "InvalidSliceError",
+  "MockApi",
+  "MockApiConfig",
+  "MockApiConfigInput",
+  "MockApiResourceInput",
+  "MockResourceConfig",
+  "MockResource",
+  "MockOperationContext",
+  "MockOperationFn",
+  "MockOperationValue",
+  "MockResourceDefaults",
+  "MockSlice",
+  "Page",
+  "CursorPage",
+  "OffsetPage",
+  "PaginationConfig",
+  "PageParams",
+  "ResourceInput",
+];
+for (const [specifier, { values, types }] of declared) {
+  for (const name of RETIRED) {
+    if (values.includes(name) || types.includes(name) || runtime.get(specifier).includes(name)) {
+      fail(`${specifier}: retired symbol \`${name}\` is exported again (removed in v3.0.0)`);
+    }
+  }
+}
+
 // ---- Snapshot ------------------------------------------------------------------------------------------------------------------------
 const current = Object.fromEntries(
   [...declared]
@@ -187,6 +223,16 @@ if (update) {
 }
 
 // ---- Documentation imports name real exports -----------------------------------------------------------------------------
+const markdownUnder = (dir) =>
+  existsSync(join(root, dir))
+    ? readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory()
+          ? markdownUnder(join(dir, entry.name))
+          : entry.name.endsWith(".md")
+            ? [join(dir, entry.name)]
+            : [],
+      )
+    : [];
 const docs = [
   "README.md",
   "CONTRIBUTING.md",
@@ -194,6 +240,7 @@ const docs = [
   "packages/mocking/README.md",
   "packages/react/README.md",
   "docs/public-api.md",
+  ...markdownUnder("docs/guides"),
 ].filter((f) => existsSync(join(root, f)));
 let checkedImports = 0;
 for (const file of docs) {
@@ -215,6 +262,8 @@ for (const file of docs) {
         .split(/\s+as\s+/)[0]
         .trim();
       if (!name || name === "...") continue;
+      // Migration guides show the removed API in their "before" snippets.
+      if (file.includes("/migrations/") && RETIRED.includes(name)) continue;
       checkedImports++;
       if (!entry.values.includes(name) && !entry.types.includes(name)) {
         fail(`${file}: \`${name}\` is not exported by "${specifier}"`);

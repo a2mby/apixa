@@ -1234,6 +1234,15 @@ export async function runOperation(
       // transport, whatever the URL looks like after middleware.
       const mockRequest = request;
       const { store, source: mockSource, files } = resource.mock;
+      if (delegated) {
+        // A presigned descriptor addresses a destination outside the resource, which a store cannot
+        // simulate. Its empty relative path would otherwise be mistaken for the collection route
+        // (`GET` -> getAll, `POST` -> create).
+        throw new MockError(
+          "MOCK_UNSUPPORTED",
+          `${mockSource.label}: ${resource.name}.${op.name} cannot send a presigned request on a mocked resource; mocked resources never use the network.`,
+        );
+      }
       if (responseType === "stream") {
         throw new MockError(
           "MOCK_UNSUPPORTED",
@@ -1332,17 +1341,18 @@ export async function runOperation(
           const status = result.status;
           // Mocked and live resources return the same type: coerce to `responseType` and give the
           // response the headers a real one would carry (content type, length, disposition).
+          // Still before commit: this is the mock's stand-in for the server serializing its reply.
           const finalized = await finalizeMockResponse(result.data, responseType);
-          const responseHeaders = finalized.headers;
-          const data = finalized.data;
-          const mockHead = checkResponseHead(
-            responseHeaders,
+          // `responseAccept` stays on this side of the commit until its semantics are reviewed (it may
+          // belong to content negotiation, which a server settles before running a mutation).
+          const rejectedType = checkResponseHead(
+            finalized.headers,
             status,
             mockRequest.method,
-            responseLimits,
+            responseLimits?.accept ? { accept: responseLimits.accept } : undefined,
           );
-          if (mockHead) throw mockHead;
-          return { status, responseHeaders, data };
+          if (rejectedType) throw rejectedType;
+          return { status, responseHeaders: finalized.headers, data: finalized.data };
         },
         op.fileRules,
         !op.mockHandler &&
@@ -1350,6 +1360,17 @@ export async function runOperation(
             op.name,
           ),
       );
+      // The mutation is committed, as it would be on a server. The client's size limit applies to
+      // the reply it received and cannot undo the write.
+      const mockHead = checkResponseHead(
+        managed.responseHeaders,
+        managed.status,
+        mockRequest.method,
+        responseLimits?.maxResponseBytes !== undefined
+          ? { maxResponseBytes: responseLimits.maxResponseBytes }
+          : undefined,
+      );
+      if (mockHead) throw mockHead;
       status = managed.status;
       responseHeaders = managed.responseHeaders;
       data = managed.data;

@@ -144,16 +144,11 @@ import { nextPageInput, previousPageInput, paginationContextKey } from "apixa";
 const input = { query: { page: 1, pageSize: 20, category: "books" } };
 const page = await api.products.getAll(input);
 
-const next = nextPageInput("page", page, input);
-// { available: true | false | undefined, input?: {...}, reason?: string }
-if (next.input) await api.products.getAll(next.input);
+const next = nextPageInput("page", page, input); // the next call's input, or null
+if (next) await api.products.getAll(next);
 ```
 
-`available` answers _is another page known to exist?_ (`true` / `false` / `undefined` = unknown).
-`input` answers _can Apixa build the request?_ They differ: `hasMore: true` without a cursor gives
-`available: true` and no `input`. Precedence for pages: `hasMore`, then `pageCount`, then `total` with the
-reported page size. A short page alone never means "last page". Results contain no closures, so they and
-their continuations serialize for SSR and external caches.
+`nextPageInput` and `previousPageInput` return the input for the next (or previous) call, or `null`. `null` means Apixa has nothing it can safely build, which covers three cases: there is no such page, the result does not say whether there is one (a page result with no `total`, `pageCount` or `hasMore`), and more data exists but the request cannot be built (`hasMore: true` without a cursor). A short page alone never means "last page". Precedence for pages: `hasMore`, then `pageCount`, then `total` with the reported page size. The returned input keeps every key of the one you passed except the position, and contains no closures, so it serializes for SSR and external caches.
 
 Cursor previous direction defaults to the `before` key; Laravel sends `prev_cursor` back as `cursor`:
 `previousPageInput("cursor", page, input, { previousKey: "cursor" })`.
@@ -171,7 +166,7 @@ useResourceQuery(api.products, {
     initialPageParam: null as string | null,
     query: (cursor) => ({ ...base.query, cursor: cursor ?? undefined }),
     getNextPageParam: (last) =>
-      nextPageInput("cursor", last, base).input?.query.cursor as string | undefined,
+      nextPageInput("cursor", last, base)?.query.cursor as string | undefined,
   },
 });
 ```
@@ -201,7 +196,7 @@ adapter reads.
 
 ## Mocks
 
-Mocked resources (`mock:` and `defineMockApi`) produce the same contracts for all three strategies, run
+Mocked resources (`mock:`) produce the same contracts for all three strategies, run
 the same logical validation (including collisions and `maxPageSize`), and apply `defaultPageSize`. A
 mock cursor is a decimal row index; mocks are forward-only and report a fixed total.
 

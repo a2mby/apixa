@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 
 /**
  * v1.8.0 — deterministic fault injection across the managed mock write lifecycle. Guarantees under
- * test: a failure at any stage leaves records AND files exactly as before (no partial write, no
- * unintended deletion, shared files untouched), and the next write succeeds from a consistent state.
- * Out of scope by contract: side effects a custom handler performs outside the mock store.
+ * test: a failure at any stage before commit leaves records AND files exactly as before (no partial
+ * write, no unintended deletion, shared files untouched), and the next write succeeds from a
+ * consistent state. Client-side response checks run after commit and cannot undo the write (see
+ * `mock-commit-boundary.test.ts`). Out of scope by contract: side effects a custom handler performs
+ * outside the mock store.
  */
 type Doc = { id: number; file: string; files?: string[] };
 const blob = (text: string) => new Blob([text]);
@@ -36,7 +38,7 @@ function setup() {
               throw new Error("early failure");
             },
           },
-          // stage: records and a new file allocated, then the response fails validation
+          // stage: records and a new file committed, then the client's response limit rejects the reply
           late: {
             kind: "write",
             method: "POST",
@@ -88,11 +90,13 @@ describe("failure at each stage of a managed write leaves records and files unch
     await expectConsistent(api);
   });
 
-  it("after a file was allocated, before references persist (response validation fails)", async () => {
+  it("after a file was allocated and committed, a failing client response check keeps record and file together", async () => {
     const { api } = setup();
     await expect(api.docs.late({})).rejects.toMatchObject({ code: "VALIDATION" });
-    expect(mockFiles(api)!.size).toBe(0);
-    expect(await api.docs.getAll()).toEqual([{ id: 1, file: "" }]);
+    // The write committed (as on a server); only the client rejected the reply. No orphan or dangling ref.
+    expect(mockFiles(api)!.size).toBe(1);
+    const rows = (await api.docs.getAll()) as unknown as Doc[];
+    expect(rows.map((row) => row.id)).toEqual([1, 50]);
     await expectConsistent(api);
   });
 

@@ -84,11 +84,9 @@ void storageTypes;
 /** Core only: no React, no TanStack anywhere in the project. */
 export const CORE_ONLY = `import { defineApi, detectTransferSupport, parseContentDisposition, type ApiError, type TransferEvent, type TransferSupport, type FileViolation, type FileViolationCode, type QueryOptions, type ResponseOptions, type KeyTransformConfig, type PageResult, type ResolvedPagination, type OperationMockHandler, ValidationError } from "apixa";
 import { defineApi as defineCore, mockFileFixture, mockFixtureRef, mockFiles } from "apixa/core";
-import { defineMockApi } from "apixa/mocking";
 ${HELPERS}${API}${ADVANCED_TYPES}${DOWNLOAD_API}${STORAGE_API}
 const core = defineCore({ baseURL: "https://example.test", resources: { u: { path: "/u" } } });
 void core;
-void defineMockApi;
 export async function main() {
   const lookupApi = defineApi<{ products: { id: number; slug: string; nickname?: string; settings: object } }>()({
     baseURL: "https://example.test", resources: { products: { path: "/products" } },

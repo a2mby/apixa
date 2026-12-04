@@ -47,18 +47,15 @@ assert.deepEqual(await distributed(), expected, "distribution preserves checkout
     join(app, "check.mjs"),
     `
 import assert from "node:assert/strict";
-import { defineMockApi, MockApiError, MockingErrors, InvalidSliceError, listDatasetIds } from "apixa/mocking";
+import { listDatasetIds, loadDataset as rootLoad } from "apixa/mocking";
 import { loadDataset, users, products, loadDatasetRecords } from "apixa/mocking/datasets";
 import { users as usersOnly } from "apixa/mocking/datasets/users";
 import { products as productsOnly } from "apixa/mocking/datasets/products";
-import { loadDataset as rootLoad } from "apixa/mocking";
 import * as node from "apixa/mocking/node";
-import { defineApi } from "apixa/core";
+import { defineApi, MockError } from "apixa/core";
 
-assert.equal(typeof MockApiError, "function");
-assert.ok(MockingErrors);
-assert.equal(typeof InvalidSliceError, "function");
 assert.ok(listDatasetIds().includes("users-mock"));
+assert.equal(typeof rootLoad, "function");
 
 assert.ok(Array.isArray(users) && users.length > 0 && products.length > 0);
 assert.equal((await loadDataset("users-mock")).length, users.length);
@@ -66,26 +63,21 @@ assert.equal(usersOnly, users, "subpath and barrel share one array");
 assert.equal(productsOnly, products);
 assert.equal(await rootLoad("users-mock"), users);
 assert.equal((await loadDatasetRecords("users-mock")).length, users.length);
-await assert.rejects(() => loadDataset("nope"), (e) => e instanceof MockApiError && e.code === "UNKNOWN_DATASET");
+await assert.rejects(() => loadDataset("nope"), (e) => e instanceof Error && /Unknown dataset/.test(e.message));
 for (const name of ["loadDataset", "listDatasets", "getDataset", "findDatasetDirs", "resolveDatasetDir"]) {
   assert.equal(typeof node[name], "function", name);
 }
 
-const api = defineMockApi({
-  resources: { users: { type: "users-mock", slice: 5, operations: "read" }, products: "products-mock" },
-});
-assert.equal((await api.users.getAll()).length, 5);
-assert.equal(await api.users.count(), users.length); // slice caps the list result only
-assert.equal(typeof api.users.create, "undefined");
-assert.equal(typeof api.products.create, "function");
-
-// Core without Mocking registration: named datasets fail clearly; inline data works.
+// Core without Mocking registration: named datasets fail as MockError MOCK_LOAD; inline data works.
 const core = defineApi({ baseURL: "https://x.test", resources: { a: { path: "/a", mock: "users-mock" }, b: { path: "/b", mock: [{ id: "1" }] } } });
 assert.deepEqual(await core.b.getAll(), [{ id: "1" }]);
-await assert.rejects(() => core.a.getAll(), /apixa\\/mocking\\/register/);
+await assert.rejects(() => core.a.getAll(), (e) => e instanceof MockError && e.code === "MOCK_LOAD");
 await import("apixa/mocking/register");
-const named = defineApi({ baseURL: "https://x.test", resources: { a: { path: "/a", mock: "users-mock" } } });
-assert.equal((await named.a.getAll()).length, users.length);
+const named = defineApi({ baseURL: "https://x.test", resources: { a: { path: "/a", mock: "users-mock", slice: 5, operations: "read" }, products: { path: "/products", mock: "products-mock" } } });
+assert.equal((await named.a.getAll()).length, 5);
+assert.equal(await named.a.count(), users.length); // slice caps the list result only
+assert.equal(typeof named.a.create, "undefined");
+assert.equal(typeof named.products.create, "function");
 console.log("runtime ok");
 `,
   );
@@ -114,7 +106,10 @@ console.log("runtime ok");
   const files = (dir) => readdirSync(dir).map((f) => [f, readFileSync(join(dir, f), "utf8")]);
 
   for (const [name, source] of [
-    ["index", 'import { defineMockApi } from "apixa/mocking"; console.log(defineMockApi);'],
+    [
+      "index",
+      'import { listDatasetIds, loadDataset } from "apixa/mocking"; console.log(listDatasetIds, loadDataset);',
+    ],
     ["register", 'import "apixa/mocking/register";'],
     [
       "datasets",

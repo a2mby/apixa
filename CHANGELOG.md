@@ -3,6 +3,42 @@
 Future releases follow the [Apixa versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md).
 During the v3 transition, `2.0.0` is the newest published stable version and npm's `latest` points to `3.0.0-rc.0`.
 
+## [Unreleased]
+
+### Breaking changes & removals
+
+- **`defineMockApi()` removed.** `defineApi()` with an inline `mock` (records, a provider, or a named
+  dataset) is the single way to define a resource; `@apixa/mocking` now provides dataset
+  infrastructure only. Removed: `defineMockApi`, `MockApiError`, `MockApiErrorCode`, `MockingErrors`,
+  `InvalidSliceError`, and the adapter types (`MockApi`, `MockApiConfig`, `MockApiConfigInput`,
+  `MockApiResourceInput`, `MockResourceConfig`, `MockResource`, `MockOperationContext`,
+  `MockOperationFn`, `MockOperationValue`, `MockResourceDefaults`, `MockSlice`, `Page`, `CursorPage`,
+  `OffsetPage`, `PaginationConfig`, `PageParams`, `ResourceInput`). Every `apixa/mocking/*` subpath
+  is unchanged. Errors are `MockError`; an invalid `slice` is a `ConfigError`. See
+  [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md#definemockapi-removed)
+  and [public-api.md](./docs/public-api.md#v300-breaking-removal-definemockapi).
+
+### Fixes
+
+- **Types:** a resource built with `createResource<T>()` now has its `mock` data and `schema.response`
+  checked against `T`, exactly like an entry of `defineApi<ApiState>()` already was. Before, a
+  mismatched mock (`id: 1` for an entity with string ids) compiled silently for `createResource`.
+  This is a compile-time tightening only: it can surface a latent mismatch in existing code.
+- **Types:** `mock: { idKey }` that names a different field than the resource `idKey` is now a type
+  error. Construction already threw `ConfigError` for it.
+- **Function operations:** `ctx.request()` with a method that does not match the operation's `kind`
+  now rejects (a rejected promise, like `ctx.transfer()`) instead of throwing synchronously, so
+  `ctx.request(...).catch(...)` sees the `ConfigError`.
+
+### Documentation and tests
+
+- New [Middleware](./docs/guides/humans/features/middleware.md) guide. The handler-result limitation
+  in the [Mocking guide](./docs/guides/humans/features/mocking.md#response-contract) now records why
+  the compile-time check stays out, and shows the return-annotation workaround.
+- `tests/docs` type-checks the README and guide examples; `tests/core/live-mock-conformance.test.ts`
+  runs the 13 built-ins against a fake HTTP backend and an inline mock; `pnpm check:api` fails if a
+  retired `defineMockApi` symbol is exported again and checks the imports of every human guide.
+
 ## [3.0.0-rc.1] — Advanced settings and entity/error schemas
 
 Unpublished transition build in the repository. Adds
