@@ -16,7 +16,7 @@ names are for development; the public distribution imports none of those names. 
 
 | Import path                                                                                        | Exposes                                                                                                                                      | Loads React/TanStack? | Side effect |
 | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------- |
-| `apixa`                                                                                            | Curated: `defineApi`, `defineApis`, `defineMockApi`, errors, transport, retry and transform helpers, operation metadata, essential types     | no                    | none        |
+| `apixa`                                                                                            | Curated: `defineApi`, `defineApis`, errors, transport, retry and transform helpers, operation metadata, essential types                      | no                    | none        |
 | `apixa/core`                                                                                       | Everything `@apixa/core` exports                                                                                                             | no                    | none        |
 | `apixa/mocking`                                                                                    | Everything `@apixa/mocking` exports                                                                                                          | no                    | none        |
 | `apixa/mocking/register`                                                                           | Lets `mock: "<dataset-id>"` load named datasets                                                                                              | no                    | **yes**     |
@@ -35,9 +35,9 @@ unpublished root manifest). `@apixa/tanstack-query` was never published to npm.
 
 ### Curated root
 
-Values: `defineApi`, `defineApis`, `defineMockApi`; `ApiError`, `NetworkError`, `HttpError`,
+Values: `defineApi`, `defineApis`; `ApiError`, `NetworkError`, `HttpError`,
 `ParseError`, `ResponseShapeError`, `ValidationError`, `SchemaValidationError`, `TimeoutError`, `AbortError`, `ConfigError`, `SecurityError`,
-`SerializationError`, `TransformError`, `MockError`, `MockApiError`, `InvalidSliceError`, `isApiError`, `isHttpError`,
+`SerializationError`, `TransformError`, `MockError`, `isApiError`, `isHttpError`,
 `isTimeoutError`, `isMockError`; `createFetchTransport`, `computeBackoffMs`, `parseRetryAfter`,
 `isRetryableStatus`; `convertKey`, `transformKeys`, `KEY_CASES`; `OPERATION_METADATA`,
 `getOperationMetadata`; `nextPageInput`, `previousPageInput`, `paginationContextKey`; `emptyResponse`;
@@ -68,7 +68,7 @@ use their own subpaths and declare their own optional peers; Vue and Angular are
 Verified by `pnpm verify` (CI: Node 22 and 24): Node.js 22 and 24; Chromium (a real browser, against
 the Next.js SSR example in production and development mode); Cloudflare Workers (the `workerd`
 runtime, no `nodejs_compat`) and the Vercel Edge Runtime (`edge-runtime`) running the packed
-facade (`apixa`, mocking with inline records, named datasets and `defineMockApi`, the fetch
+facade (`apixa`, mocking with inline records and named datasets through `defineApi`, the fetch
 transport, `apixa/react/advanced`); React 18 and 19; Vite 6; Next.js 15 (App Router, Server
 Component prefetch, `ApixaHydrationBoundary`). `apixa/mocking/node` is Node-only by design.
 Not verified: Deno, Bun, React Native, or platform-hosted Workers/Edge deployments (the runtimes
@@ -120,6 +120,37 @@ No symbol or import path changed; the generated export snapshot is unchanged. On
   unchanged. **Migration:** an API that redirected to another origin must list that origin or return the URL in a JSON
   body and use a `presigned` descriptor. This is the only public type addition in v1.8.0 (one optional property); no
   export was added or removed.
+
+## v3.0.0 breaking removal: `defineMockApi`
+
+**Intentional, breaking, no deprecation period.** The standalone mock-client API is removed from the
+v3 line. `defineApi()` with an inline `mock` (inline records, a provider, or a named dataset) is the
+single documented way to define a resource; `@apixa/mocking` now provides dataset infrastructure, not a
+second API-definition system. Rationale: [ADR 003 amendment](./decisions/003-client-scoped-mocking-in-core.md#amendment-v300-definemockapi-removed)
+and [story.md](./story.md). Migration recipe: [v2 to v3](./guides/humans/migrations/v2-to-v3.md#definemockapi-removed).
+
+Removed values: `defineMockApi` (root `apixa` and `apixa/mocking`); `MockApiError`, `InvalidSliceError`
+(root and `apixa/mocking`); `MockingErrors` (`apixa/mocking`).
+
+Removed types (root `apixa` and/or `apixa/mocking`): `MockApi`, `MockApiConfig`, `MockApiConfigInput`, `MockApiResourceInput`, `MockResourceConfig`, `MockResource`, `MockOperationContext`, `MockOperationFn`, `MockOperationValue`, `MockResourceDefaults`, `MockApiErrorCode`, `MockSlice`, `Page`, `CursorPage`, `OffsetPage`, `PaginationConfig`, `PageParams` and `ResourceInput`.
+
+Replacements: errors are Core's `MockError` (narrow with `isMockError`; codes `MOCK_NOT_FOUND`,
+`MOCK_DUPLICATE_ID`, `MOCK_INVALID_INPUT`, `MOCK_UNSUPPORTED`, `MOCK_LOAD`); an invalid `slice` is a
+`ConfigError` raised when the client is built; the page contracts are Core's `PageResult` /
+`PaginatedResult` and `ResourcePagination`; custom mock behavior is a declarative operation's `mock`
+handler (`OperationMockHandler`).
+
+Unchanged (kept intentionally): every `apixa/mocking/*` subpath (`apixa/mocking`, `/register`,
+`/datasets`, `/datasets/<name>`, `/node`); `loadDataset`, `listDatasetIds` and the dataset types;
+`mockFiles`, `mockFileFixture`, `mockFixtureRef`, `MockFileStorage` and the storage types;
+`MockError`, `isMockError`; and Core's inline mock features (`mock`, `paginationConfig` /
+`pagination`, `slice`, `seed`, `fixtures`, `storage`, custom operation `mock` handlers).
+
+Consequences for checks: `tests/facade/curated-root-exports.json` and the export snapshot follow this
+removal and must not list the symbols above. `tests/facade/retired-api.test.ts` (runtime, every entry)
+and `pnpm check:api` (built declarations, its `RETIRED` list) fail if a removed symbol is exported again.
+Earlier sections of this file (and `docs/story.md`) that
+mention `defineMockApi` are historical records and are kept as written.
 
 ## ADR-006 & ADR-007 changes (schemas, flat `ApiState`, and unified v3 API contract)
 
@@ -176,7 +207,9 @@ query/body serialization, response processing, transforms, middleware and per-op
   transforms, `parse`, shaping, `validate`) and before `schema.response` and final structural/pagination
   checks with `source` intact, and hooks accept `(request)` / `(response)` / `(error, { request, replay })`.
 - **Pagination architecture** (root export): `nextPageInput`, `previousPageInput`, `paginationContextKey`;
-  `defineMockApi` exports the `OffsetPage` type. Resource definitions use `paginationConfig` exclusively
+  (the adapter-only `Page` / `CursorPage` / `OffsetPage` types noted here when this was written were
+  removed with `defineMockApi`; see [v3.0.0 breaking removal](#v300-breaking-removal-definemockapi)).
+  Resource definitions use `paginationConfig` exclusively
   (resource `pagination` is rejected with `ConfigError`); operation definitions use `pagination`; call
   options accept `options.pagination` or `options.query`. `PageResult` is now the page contract (the former
   page/cursor union is `PaginatedResult`). Pagination error text now names `"offset"`.
@@ -282,11 +315,11 @@ Additions belong to `apixa/core` and `apixa/mocking`; the curated root exports a
   includes disk/path. UUID refs and all previous metadata/retrieval methods remain compatible.
 - Resource `mock: { data, idKey?, seed?, storage?, fixtures? }` supports strict explicit fixture
   resolution. Reads infer ordinary strings; builtin File/Blob write signatures remain unchanged.
-- `defineMockApi` resources accept `storage`, `fixtures`, `fileFields`, `fileLimits`. They retain
-  catalog entity inference and existing string inputs while accepting File/Blob on declared fields.
-  Custom callback contexts gain read-only `files`. Clients/resources now work with existing
-  `mockFiles`/`resetMock` and preserve their established `MockApiError` surface.
-- Managed handler writes are transactional, including `defineMockApi` mutable rows; throw, abort,
+- _(Historical, v1.5.0; `defineMockApi` was removed in v3, see
+  [v3.0.0 breaking removal](#v300-breaking-removal-definemockapi).)_ `defineMockApi` resources
+  accepted `storage`, `fixtures`, `fileFields`, `fileLimits`; the same settings are available on
+  `defineApi()` resources (`fixtures` and `storage` inside the `mock` object).
+- Managed handler writes are transactional, including mock handler writes; throw, abort,
   timeout and reset before commit discard changes. Completed handler handles reject late writes.
   This intentionally strengthens earlier immediate-write semantics. External user effects and
   post-commit response middleware remain outside rollback. Shared refs survive automatic cleanup

@@ -30,7 +30,8 @@ URL pathname. This had several problems:
 - Dataset IDs and entity types are Core types (`MockDatasetCatalog`). Records stay in
   `@apixa/mocking` and load one dataset at a time through `@apixa/mocking/datasets`, an optional
   peer registered explicitly through `@apixa/mocking/register`.
-- `defineMockApi()` is a thin adapter over the same `MockStore`.
+- `defineMockApi()` is a thin adapter over the same `MockStore`. _(Superseded: removed in v3, see
+  the amendment below.)_
 
 ## Consequences
 
@@ -41,3 +42,25 @@ URL pathname. This had several problems:
   transport swap.
 - Core's unminified ESM bundle grew from about 37 KB to about 70 KB (engine, validation,
   transforms). No dataset JSON is bundled into Core.
+
+## Amendment (v3.0.0): `defineMockApi()` removed
+
+Status: accepted. Decided while preparing the v3 release candidate.
+
+Keeping `defineMockApi()` as an adapter left two ways to define a mocked resource: Core's
+`defineApi()` with `mock`, and a standalone `type`/function-operation configuration with its own
+error class (`MockApiError`), pagination option and flat call conventions. Every Core mock feature
+(declarative operation handlers, response schemas, middleware, `slice`, shared pagination contracts,
+file storage and transactions) had to be mirrored through the adapter, and the adapter's translation
+layer was a second surface that could drift from the engine.
+
+Decision: `defineApi()` with an inline `mock` is the only API-definition system.
+`@apixa/mocking` keeps what Core cannot own, namely dataset infrastructure: the catalog,
+`loadDataset`/`listDatasetIds`, the dataset modules, `register` and the Node utilities. The mock
+engine, errors (`MockError`) and file store stay in Core. Removed with it: `defineMockApi`,
+`MockApiError`/`MockApiErrorCode`, `MockingErrors`, `InvalidSliceError` and the `MockApi*`
+configuration types. The `apixa/mocking/*` subpaths are unchanged.
+
+Consequences: one definition path to document, type and test; function operations and declarative
+`mock` handlers cover custom behavior; this is an intentional breaking removal recorded in
+[public-api.md](../public-api.md) and the [v2 to v3 migration](../guides/humans/migrations/v2-to-v3.md#definemockapi-removed).

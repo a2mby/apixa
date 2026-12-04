@@ -11,7 +11,6 @@ export type DatasetCatalog = MockDatasetCatalog;
 
 export type DatasetId = keyof DatasetCatalog;
 export type EntityOf<K extends DatasetId> = DatasetCatalog[K]["entity"];
-export type IdKeyOf<K extends DatasetId> = DatasetCatalog[K]["idKey"] & keyof EntityOf<K>;
 
 type CatalogEntry<K extends DatasetId> = {
   idKey: DatasetCatalog[K]["idKey"];

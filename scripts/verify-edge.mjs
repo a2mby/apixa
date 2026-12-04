@@ -4,7 +4,7 @@ import { MOCK_STORAGE_SCENARIO } from "./lib/mock-storage-scenario.mjs";
 //   - Vercel Edge Runtime: the `edge-runtime` package that Vercel uses for Edge Functions/Middleware.
 // Both run a single-file bundle built from tarballs installed into an empty project (dynamic imports
 // inlined, as Workers bundlers do). The bundles exercise the root facade, mocking (inline, named
-// datasets, defineMockApi), the fetch transport, error classes, cancellation, and the server-safe
+// datasets), the fetch transport, error classes, cancellation, and the server-safe
 // `apixa/react/advanced` entry (`QueryClient`, prefetch, `dehydrate`).
 //
 // Needs network access once, to install `workerd`, `edge-runtime`, React and TanStack Query into a
@@ -35,7 +35,7 @@ function run(command, args, cwd, quiet = false) {
 }
 
 const CORE_SCENARIO = `
-import { ApiError, HttpError, createFetchTransport, defineApi, defineMockApi, detectTransferSupport, parseContentDisposition, SecurityError, ValidationError } from "apixa";
+import { ApiError, HttpError, createFetchTransport, defineApi, detectTransferSupport, parseContentDisposition, SecurityError, ValidationError } from "apixa";
 import "apixa/mocking/register";
 import * as storage from "apixa/core";
 ${MOCK_STORAGE_SCENARIO}
@@ -48,8 +48,6 @@ export async function run() {
   out.afterCreate = (await inline.users.getAll()).length;
   const named = defineApi({ baseURL: "https://edge.test", resources: { users: { path: "/users", mock: "users-mock" } } });
   out.named = (await named.users.getAll()).length > 0;
-  const standalone = defineMockApi({ resources: { users: { type: "users-mock", operations: "read" } } });
-  out.standalone = (await standalone.users.getAll()).length > 0;
   const live = defineApi({ baseURL: "https://upstream.test", headers: { authorization: "Bearer t" }, transport: createFetchTransport(async (url, init) => json([{ id: "9", auth: new Headers(init.headers).get("authorization"), url: String(url) }])), resources: { users: { path: "/users" } } });
   const [first] = await live.users.getAll();
   out.live = first;
@@ -122,7 +120,6 @@ function expectCore(out, label) {
   assert.deepEqual(out.inline, ["Ada"], `${label}: inline mock`);
   assert.equal(out.afterCreate, 2, `${label}: mock create`);
   assert.equal(out.named, true, `${label}: named dataset loads after registration`);
-  assert.equal(out.standalone, true, `${label}: defineMockApi named dataset`);
   assert.equal(out.live.auth, "Bearer t", `${label}: headers reach the fetch implementation`);
   assert.match(out.live.url, /^https:\/\/upstream\.test\/users/, `${label}: fetch URL`);
   assert.equal(out.httpError, true, `${label}: HttpError identity and status`);

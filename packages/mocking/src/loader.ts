@@ -1,5 +1,5 @@
+import { MockError } from "@apixa/core";
 import { catalog, isDatasetId, listDatasetIds, type DatasetId, type EntityOf } from "./catalog.js";
-import { MockApiError } from "./errors.js";
 
 /**
  * Lazy dataset loader used by `@apixa/core` for `mock: "<dataset-id>"` (via `./register`). Only
@@ -14,15 +14,15 @@ export async function loadDatasetRecords(id: string): Promise<readonly unknown[]
 /**
  * Load one catalog dataset's records on demand. Nothing is read until you call it, and only
  * the selected dataset is imported. The result is the module-cached array shared by every
- * caller: treat it as read-only (stores made by `defineMockApi` always copy).
+ * caller: treat it as read-only.
  *
  * @example
  * const users = await loadDataset("users-mock"); // readonly MockUser[]
  */
 export async function loadDataset<K extends DatasetId>(id: K): Promise<readonly EntityOf<K>[]> {
   if (!isDatasetId(id)) {
-    throw new MockApiError(
-      "UNKNOWN_DATASET",
+    throw new MockError(
+      "MOCK_LOAD",
       `Unknown dataset ${JSON.stringify(id)}. Available: ${listDatasetIds().join(", ")}.`,
     );
   }

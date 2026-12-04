@@ -7,7 +7,6 @@ export { createResource, defineApi, defineApis, emptyResponse, inspectSettings }
 
 // Pagination navigation helpers (pure: they build call inputs and never send requests).
 export { nextPageInput, previousPageInput, paginationContextKey } from "@apixa/core";
-export { defineMockApi, MockApiError, InvalidSliceError } from "@apixa/mocking";
 
 // Mock file storage (virtual files behind mocked resources).
 export { mockFiles } from "@apixa/core";
@@ -188,22 +187,4 @@ export type {
   // Datasets.
   MockDatasetId,
 } from "@apixa/core";
-export type {
-  MockApi,
-  MockApiConfig,
-  MockApiConfigInput,
-  MockApiResourceInput,
-  MockResourceConfig,
-  MockResource,
-  MockOperationContext,
-  MockOperationFn,
-  MockApiErrorCode,
-  Page,
-  CursorPage,
-  OffsetPage,
-  PaginationConfig,
-  PageParams,
-  ResourceInput,
-  MockSlice,
-  DatasetId,
-} from "@apixa/mocking";
+export type { DatasetId } from "@apixa/mocking";

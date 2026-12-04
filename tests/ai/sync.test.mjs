@@ -87,6 +87,7 @@ function migrated(text) {
 const tokens = (text) => text.replace(/\s+/g, " ").trim();
 
 const TEMPLATE_EVOLVED_LEGACY_FILES = new Set([
+  ".cursor/rules/apixa-architecture.mdc",
   ".cursor/rules/apixa-core.mdc",
   ".cursor/rules/apixa-docs.mdc",
   ".cursor/rules/apixa-examples.mdc",

@@ -24,7 +24,7 @@ Case IDs are permanent references. Add new IDs at the end of a group; do not ren
 
 | Tag | Where to execute                                                        | What it can establish                                                                         |
 | --- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `M` | Core mocked resource or standalone `defineMockApi`                      | Local data behavior, mock isolation, file ownership; no HTTP evidence                         |
+| `M` | Core mocked resource (`defineApi` with `mock`)                          | Local data behavior, mock isolation, file ownership; no HTTP evidence                         |
 | `T` | Small caller-owned, instrumented `Transport` or controlled test harness | Exact request shape, deterministic errors, timing and race ordering; no browser/network claim |
 | `H` | Genuine HTTP backend with the required author-owned endpoints           | Wire encoding, response bodies, database persistence, server acknowledgments                  |
 | `B` | Browser with Network panel and Console open                             | Real CORS, browser File/Blob behavior, cancellation, download UI                              |
@@ -123,7 +123,7 @@ Record bytes or hashes where file equality matters. Do not log authorization hea
 | Outcome   | Success; empty success; HTTP failure; invalid JSON; disconnect; timeout; abort               | Errors, retries, observers and cleanup            |
 | Timing    | Before dispatch; during body read; between attempts; during persistence; after server commit | Lifecycle and recovery                            |
 | Ownership | One owner; shared ref; fixture pin; manual put; two clients                                  | Mock files, reset and cleanup                     |
-| Consumer  | Core direct; Core mock; adapter mock; React; Next SSR; packed consumer                       | Inference and cross-layer consistency             |
+| Consumer  | Core direct; Core mock; React; Next SSR; packed consumer                                     | Inference and cross-layer consistency             |
 | Runtime   | Node 22/24; React 18/19; actual Chromium; Vercel Edge; workerd                               | Supported behavior and honest unsupported results |
 
 Do not multiply every case by every cell. Repeat when runtime, ownership, body shape, cache identity or retry safety can change the outcome. Record deliberate exclusions.
@@ -176,7 +176,7 @@ Pick a group by its stable prefix. Every case below has its own action and obser
 | [IDEM](#idem)       | Idempotency and logical writes                          |     8 |
 | [MOCK](#mock)       | Core mocked resources                                   |    10 |
 | [DATA](#data)       | Dataset catalog and native Node loaders                 |     8 |
-| [ADAPT](#adapt)     | Standalone defineMockApi adapter                        |     8 |
+| [ADAPT](#adapt)     | Retired: standalone defineMockApi removed in v3         |     0 |
 | [FILE](#file)       | Native file inputs and operation coverage               |     9 |
 | [MULTI](#multi)     | Multipart serialization and backend compatibility       |    10 |
 | [DOWN](#down)       | Downloads, response types and metadata                  |    10 |
@@ -320,8 +320,8 @@ Sources: [selection](conventions.md#selection), [operation selection tests](../t
   - Expect: Named entries override the selected preset regardless of property order.
 
 - [ ] **SELECT-005 — Root selection versus resource** · `M/E`
-  - Do: Set root selection defaults on `defineMockApi` and override them on one resource while leaving another unchanged.
-  - Expect: Each resource gets its resolved selection; one override does not mutate the root or its sibling.
+  - Do: Give one mocked `defineApi` resource an `operations` selection and leave a sibling resource on the default.
+  - Expect: Each resource gets its own resolved selection; one selection does not mutate its sibling.
 
 - [ ] **SELECT-006 — Partial override keeps siblings** · `T/E`
   - Do: Override only `getAll.path` or one builtin's headers and inspect another builtin.
@@ -857,41 +857,9 @@ Sources: [dataset access](../packages/mocking/README.md#dataset-access), [catalo
 
 <a id="adapt"></a>
 
-## Standalone defineMockApi adapter — ADAPT
+## Standalone defineMockApi adapter — ADAPT (retired)
 
-Sources: [adapter usage](../packages/mocking/README.md#definemockapi), [adapter structure tests](../tests/mocking/mock-api-structure.test.ts), [file storage tests](../tests/mocking/mock-file-storage.test.ts).
-
-- [ ] **ADAPT-001 — Independent standalone client** · `M/E`
-  - Do: Construct `defineMockApi({ resources: ... })` from a known catalog dataset and use a read and write.
-  - Expect: The adapter works without a live base URL or transport and preserves catalog-derived entity types.
-
-- [ ] **ADAPT-002 — Adapter filter signature** · `M/E`
-  - Do: Call adapter `getAll({ page, pageSize, field })`, then compare a Core mock using `getAll({ query: ... })`.
-  - Expect: Each uses its own documented signature; do not assume the adapter and Core accept identical argument objects.
-
-- [ ] **ADAPT-003 — Pagination compatibility** · `M`
-  - Do: Use adapter pagination `true`, `"page"` and `"cursor"`; compare with Core pagination `true`, `"page"` and `"cursor"`.
-  - Expect: Both accept `true` (as `"page"`), `"page"` and `"cursor"` and validate the same complete page/cursor envelope contract.
-
-- [ ] **ADAPT-004 — Selection parity** · `M/E`
-  - Do: Use root/resource operation settings, groups and individual overrides on the adapter.
-  - Expect: Selection precedence matches the shared engine; returned method presence and types agree.
-
-- [ ] **ADAPT-005 — Adapter callback context** · `M/E`
-  - Do: Implement one callback using typed rows/defaults/fail and read-only files; try an HTTP-shaped operation.
-  - Expect: Supported callback behavior works; HTTP route configurations are rejected instead of being treated as adapter logic.
-
-- [ ] **ADAPT-006 — Original and reset baselines** · `M`
-  - Do: Use `mockFiles` and `resetMock` on adapter client/resource handles after a write.
-  - Expect: The same per-client file/store engine is used; reset is isolated and the established MockApiError surface survives.
-
-- [ ] **ADAPT-007 — Read and write error parity** · `M`
-  - Do: Repeat missing-ID, invalid paging and file-validation cases through Core mocks and adapter mocks.
-  - Expect: Equivalent operations have equivalent data semantics with their documented error mapping; shared ValidationError remains identifiable.
-
-- [ ] **ADAPT-008 — Legacy adapter compatibility** · `M/E`
-  - Do: Try the older documented flat adapter form in a disposable consumer and compare the resources form.
-  - Expect: Documented compatibility works without promoting removed Core mock configuration forms into current usage.
+Retired in v3: the standalone `defineMockApi()` adapter was removed, so there is nothing left to verify here. `defineApi()` with an inline `mock` is the single mock-definition path, covered by [MOCK](#mock), [DATA](#data) and [SELECT](#select). Case IDs are permanent references, so ADAPT-001 to ADAPT-008 are not reused: they remain as the historical record of the v0.5.0–v1.5.0 adapter checks (independent standalone client, adapter filter signature, pagination compatibility, selection parity, callback context, reset baselines, error parity and legacy compatibility). The intended removal is recorded in [public-api.md](./public-api.md#v300-breaking-removal-definemockapi) and [story.md](./story.md).
 
 <a id="file"></a>
 
@@ -1986,7 +1954,7 @@ Sources: [state typing](../tests/core/define-api-state.test.ts), [inference](../
   - Expect: Payload refinement works but missing runtime resources/implementations do not appear as executable methods merely from types.
 
 - [ ] **TYPE-006 — File read/write distinction** · `E`
-  - Do: Inspect single and array file-reference entities through direct Core, adapter and React operations.
+  - Do: Inspect single and array file-reference entities through direct Core, mocked Core and React operations.
   - Expect: Read values stay strings/reference arrays; supported writes accept native binary forms without changing unrelated fields.
 
 - [ ] **TYPE-007 — Response mode and envelope typing** · `E`
@@ -2218,7 +2186,7 @@ This catalog groups risks instead of reproducing every unit assertion. When a ne
 | Builtin wire behavior and independence       | `tests/core/operations-builtins.test.ts`, `operations-customization`, `operation-independence`, `http`, `read-options-types`                          |
 | Request pipeline and transformations         | `tests/core/headers.test.ts`, `config-merge`, `middleware`, `transforms`, `v1-polish`, `transport-fetch`                                              |
 | Reliability and idempotency                  | `tests/core/reliability.test.ts`, `retry-timeout`, `idempotency`, `idempotency-retries`, `download-reliability`                                       |
-| Core/adapter mocks and datasets              | `tests/core/mock-*.test.ts`, `dataset-registration`, `resource-slice`, `tests/mocking/`                                                               |
+| Core mocks and datasets                      | `tests/core/mock-*.test.ts`, `dataset-registration`, `resource-slice`, `tests/mocking/`                                                               |
 | Upload serialization and file types          | `tests/core/file-requests.test.ts`, `multipart-serialization`, `file-fields-types`, `mock-files`                                                      |
 | Downloads and filename metadata              | `tests/core/response-types.test.ts`, `download-types`, `content-disposition`, `mock-downloads`                                                        |
 | Progress and streams                         | `tests/core/transfer-*.test.ts`, `download-progress`, `upload-progress`, `stream-lifecycle`, `stream-limits`                                          |

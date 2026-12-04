@@ -103,10 +103,10 @@ describe("@apixa/mocking/datasets records", () => {
 });
 
 describe("package surface", () => {
-  it("exposes defineMockApi and MockApiError", () => {
-    expect(typeof mocking.defineMockApi).toBe("function");
-    expect(new mocking.MockApiError("NOT_FOUND", "x")).toBeInstanceOf(Error);
-    expect(new mocking.MockApiError("NOT_FOUND", "x").name).toBe("MockApiError");
+  it("exposes dataset listing and the lazy loader", () => {
+    expect(typeof mocking.listDatasetIds).toBe("function");
+    expect(typeof mocking.loadDataset).toBe("function");
+    expect(mocking.listDatasetIds()).toContain("users-mock");
   });
 
   it("no longer exposes the removed transport-based APIs", () => {
@@ -150,7 +150,7 @@ describe("one mock engine", () => {
   const legacy =
     /["']\.\/(?:register|processor|store|transport|response|bridge|presets\/registry)(?:\.js)?["']/;
 
-  it.each(["mock-api.ts", "resource.ts", "catalog.ts", "datasets.ts"])(
+  it.each(["index.ts", "loader.ts", "catalog.ts", "datasets.ts"])(
     "%s has no legacy bridge imports and no network access",
     async (file) => {
       const source = await readFile(resolve(pkgRoot, "src", file), "utf8");
@@ -160,11 +160,11 @@ describe("one mock engine", () => {
     },
   );
 
-  it("defineMockApi runs on Core's shared MockStore", async () => {
-    const source = await readFile(resolve(pkgRoot, "src", "resource.ts"), "utf8");
-    expect(source).not.toMatch(/new MockStore/);
-    const adapter = await readFile(resolve(pkgRoot, "src", "mock-api.ts"), "utf8");
-    expect(adapter).toMatch(/defineApi\(/);
+  it("dataset loading does not construct its own MockStore", async () => {
+    for (const file of ["catalog.ts", "loader.ts", "datasets.ts", "register.ts"]) {
+      const source = await readFile(resolve(pkgRoot, "src", file), "utf8");
+      expect(source, file).not.toMatch(/new MockStore/);
+    }
   });
 
   it("the legacy bridge files are gone", () => {
@@ -174,6 +174,8 @@ describe("one mock engine", () => {
       "store.ts",
       "processor.ts",
       "register-entry.ts",
+      "mock-api.ts",
+      "resource.ts",
     ]) {
       expect(existsSync(resolve(pkgRoot, "src", file)), file).toBe(false);
     }

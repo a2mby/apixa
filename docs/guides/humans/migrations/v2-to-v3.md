@@ -91,14 +91,70 @@ await users.update("42", { name: "Grace" });
 await users.patch("42", { active: false });
 ```
 
-### `defineMockApi()` (`apixa/mocking`)
+### `defineMockApi()` removed
 
-`defineMockApi()` shares the same 13 built-in names (`MOCK_BUILTINS`) and v3 `update` / `patch` signatures:
+`defineMockApi()` (`apixa/mocking`, and the root `apixa` export) and its types are **removed**. It was a second API-definition system that adapted the mock engine to its own calling conventions. In v3, `defineApi()` with an inline `mock` is the only way to define a resource, mocked or live. `@apixa/mocking` (the `apixa/mocking/*` subpaths) now provides dataset infrastructure only.
+
+Removed exports: `defineMockApi`, `MockApiError`, `MockApiErrorCode`, `MockingErrors`, `InvalidSliceError`, and the adapter types (`MockApi`, `MockApiConfig`, `MockApiConfigInput`, `MockApiResourceInput`, `MockResourceConfig`, `MockResource`, `MockOperationContext`, `MockOperationFn`, `MockOperationValue`, `MockResourceDefaults`, `MockSlice`, `Page`, `CursorPage`, `OffsetPage`, `PaginationConfig`, `PageParams` and `ResourceInput`). The full record is in [public-api.md](../../../public-api.md#v300-breaking-removal-definemockapi). Unchanged: `loadDataset`, `listDatasetIds`, `apixa/mocking/datasets/*`, `apixa/mocking/register`, `apixa/mocking/node`, and the file helpers (`mockFiles`, `mockFileFixture`, `mockFixtureRef`, `MockFileStorage`).
 
 ```ts
-await mockApi.users.update("1", { name: "Ada" });
-await mockApi.users.patch("1", { email: new Blob(["fixture"], { type: "text/plain" }) });
+// Before (v2)
+import { defineMockApi } from "apixa/mocking";
+
+const mockApi = defineMockApi({
+  resources: {
+    users: { type: "users-mock", operations: "read" },
+    comments: { type: "comments-mock", paginationConfig: "page" },
+    products: { type: "products-mock", seed: { limit: 20 }, slice: 50 },
+  },
+});
+await mockApi.comments.getAll({ page: 1, pageSize: 10, postId: "1" });
+
+// After (v3)
+import { defineApi } from "apixa";
+import "apixa/mocking/register"; // once per app, for named datasets
+
+const api = defineApi({
+  baseURL: "https://api.example.com/v1",
+  resources: {
+    users: { path: "/users", mock: "users-mock", operations: "read" },
+    comments: { path: "/comments", mock: "comments-mock", paginationConfig: "page" },
+    products: {
+      path: "/products",
+      mock: { data: "products-mock", seed: { limit: 20 } },
+      slice: 50,
+    },
+  },
+});
+await api.comments.getAll({ query: { page: 1, pageSize: 10, postId: "1" } });
 ```
+
+| `defineMockApi` (v2)                                          | `defineApi` with `mock` (v3)                                                                   |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `type: "<dataset-id>"`                                        | `path` plus `mock: "<dataset-id>"`, and `import "apixa/mocking/register"` once                 |
+| Flat form `defineMockApi({ users: "users-mock" })`            | `resources: { users: { path: "/users", mock: "users-mock" } }`                                 |
+| Flat filter `getAll({ postId: "1" })`, `findFirst({ ... })`   | `getAll({ query: { postId: "1" } })`; paging keys also go under `query`                        |
+| `paginationConfig` on the standalone resource                 | The same key on the Core resource, with Core's strategies, presets and live/mock parity        |
+| `seed: { limit, offset }`                                     | `mock: { data, seed: { limit, offset } }`                                                      |
+| `slice`                                                       | `slice` on the Core resource (unchanged semantics; invalid values are a `ConfigError`)         |
+| Function operation `(ctx, ...args) => ...` with `ctx.rows()`  | A declarative operation with a `mock` handler: `mock: ({ store, params, query, body }) => ...` |
+| `ctx.defaults.*`                                              | `ctx.store` (`get`, `exists`, `list`, `create`, `update`, `patch`, `delete`)                   |
+| `throw ctx.fail("NOT_FOUND", message)`                        | `throw new MockError("MOCK_NOT_FOUND", message)`, or a store call that fails the same way      |
+| `catch (e) { e instanceof MockApiError }`                     | `isMockError(e)` and `e.code`                                                                  |
+| `fileFields`, `fileLimits`, `fixtures`, `storage` on the item | The same names on the Core resource (`fixtures` and `storage` live inside the `mock` object)   |
+
+Errors change class and, for some, timing:
+
+| `MockApiError` code (v2)              | v3                                                                                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `INVALID_CONFIG` (a bad definition)   | `ConfigError`, thrown by `defineApi()` when the client is built. Mock use that cannot be simulated is `MockError` `MOCK_UNSUPPORTED` |
+| `UNKNOWN_DATASET`                     | A type error for an unknown `mock: "<id>"`; at runtime `MockError` `MOCK_LOAD` on the first call (not when the client is built)      |
+| `INVALID_SLICE` (`InvalidSliceError`) | `ConfigError`, thrown when the client is built                                                                                       |
+| `NOT_FOUND`                           | `MockError` `MOCK_NOT_FOUND`                                                                                                         |
+| `DUPLICATE_ID`                        | `MockError` `MOCK_DUPLICATE_ID`                                                                                                      |
+| `INVALID_INPUT`, `INVALID_PAGINATION` | `MockError` `MOCK_INVALID_INPUT` (an invalid `page`, `pageSize`, `cursor` or `offset` included)                                      |
+
+The mocked client has the same 13 built-ins and the v3 `update(id, body, options?)` / `patch(id, body, options?)` signatures as a live one. Beyond the definition and the error handling, call sites change too: flat filters and paging keys move under `{ query }`, and a function operation called positionally (`rename("1", "Ada")`) becomes a declarative operation called like any other (`rename({ name: "Ada" }, { params: { id: "1" } })`). See the [Mocking guide](../features/mocking.md) and the [`apixa/mocking` README](../../../../packages/mocking/README.md).
 
 ## 3. Unified `middleware` hook lists (with attempt hooks)
 
@@ -150,7 +206,7 @@ const api = defineApi({
   URLs, and `response.request` / `error.request` metadata (`request.query` wins on conflicts),
   and are re-validated against `schema.query` and pagination collision rules before dispatch.
 - `onAttempt({ request, attempt })` runs before each live HTTP transport attempt with an isolated
-  per-attempt `Headers` clone (`attempt` is 1-based).
+  per-attempt `Headers` clone (`attempt` is zero-based: `0` for the first attempt).
 - `onAttemptResponse({ request, attempt, response, retry })` runs after each live HTTP transport
   attempt before retry evaluation; calling `retry()` requests a bounded retry within the remaining
   `retry.count` and timeout budget.

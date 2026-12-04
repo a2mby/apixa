@@ -2,7 +2,7 @@
  * Mocking scenarios shared by tests/mocking/mocking-demo.test.ts.
  */
 import { defineApi, resetMock } from "@apixa/core";
-import { defineMockApi, loadDataset, MockApiError } from "@apixa/mocking";
+import { loadDataset } from "@apixa/mocking";
 import { users as directUsers } from "@apixa/mocking/datasets/users";
 import "@apixa/mocking/register";
 
@@ -148,23 +148,6 @@ export async function runCustomOperations() {
     after: after.map((p) => p.id),
     stats,
     first: await api.pets.first(),
-  };
-}
-
-/** Standalone mocks: no `defineApi`, no network. Same list/pagination contract as a Core mock. */
-export async function runStandalone() {
-  const api = defineMockApi({
-    users: "users-mock",
-    comments: { type: "comments-mock", paginationConfig: true },
-  });
-  const page = await api.comments.getAll({ page: 1, pageSize: 3 });
-  const error = await defineMockApi({ users: "users-mock" })
-    .users.getById("missing")
-    .catch((e: unknown) => e);
-  return {
-    users: (await api.users.getAll()).length,
-    page: { total: page.total, rows: page.data.length },
-    error: error instanceof MockApiError ? error.code : String(error),
   };
 }
 

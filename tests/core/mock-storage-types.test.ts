@@ -8,7 +8,6 @@ import {
   type MockFixtureRef,
   type MockStorageOptions,
 } from "@apixa/core";
-import { defineMockApi } from "@apixa/mocking";
 import { expectTypeOf, it } from "vitest";
 
 it("infers fixture-backed entity fields and keeps File/Blob write signatures", async () => {
@@ -44,14 +43,21 @@ it("infers fixture-backed entity fields and keeps File/Blob write signatures", a
   >();
 });
 
-it("types adapter writes separately from returned references", () => {
-  const api = defineMockApi({
-    resources: { users: { type: "users-mock", fileFields: ["email"] } },
+it("types named-dataset file writes separately from returned references", () => {
+  const api = defineApi({
+    baseURL: "https://example.test",
+    resources: {
+      users: {
+        path: "/users",
+        fileFields: ["email"],
+        mock: { data: "users-mock" as const },
+      },
+    },
   });
   type Input = Parameters<typeof api.users.patch>[1];
-  expectTypeOf<Input["email"]>().toEqualTypeOf<string | File | Blob | undefined>();
+  expectTypeOf<Input["email"]>().toEqualTypeOf<File | Blob | undefined>();
   expectTypeOf<Awaited<ReturnType<typeof api.users.getById>>["email"]>().toEqualTypeOf<string>();
-  expectTypeOf(mockFiles(api.users)).toEqualTypeOf<MockFileStorage>();
+  expectTypeOf(mockFiles(api)).toEqualTypeOf<MockFileStorage>();
 });
 
 // Compile-only negative cases. No invalid runtime configurations are executed.
@@ -74,11 +80,18 @@ function invalid() {
   };
   // @ts-expect-error storage configuration is typed
   defineApi(badConfig);
-  const badAdapter = {
-    resources: { users: { type: "users-mock" as const, fileFields: ["unknown-field"] as const } },
+  const badDatasetField = {
+    baseURL: "https://example.test",
+    resources: {
+      users: {
+        path: "/users",
+        fileFields: ["unknown-field"] as const,
+        mock: { data: "users-mock" as const },
+      },
+    },
   };
-  // @ts-expect-error adapter file fields must exist on its dataset entity
-  defineMockApi(badAdapter);
+  // @ts-expect-error file fields must exist on the dataset entity
+  defineApi(badDatasetField);
   void options;
 }
 void invalid;

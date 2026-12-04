@@ -259,7 +259,7 @@ it("counts repeated fixture occurrences against per-field limits", async () => {
   expect(mockFiles(api).size).toBe(1);
 });
 
-it("aborts fixture initialization without late publication and can retry", async () => {
+it("a call aborted during fixture initialization stops waiting while the shared seed still completes once", async () => {
   let began!: () => void;
   let release!: () => void;
   const started = new Promise<void>((r) => {

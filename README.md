@@ -67,7 +67,7 @@ File rules are opt-in too: size, count, MIME, extension and response limits next
 typed `ValidationError` before any request — developer experience, not security ([details](packages/core/README.md#file-validation-opt-in)).
 
 ```ts
-import { defineApi, defineApis, defineMockApi } from "apixa";
+import { defineApi, defineApis } from "apixa";
 import { MockStore } from "apixa/core";
 import "apixa/mocking/register";
 import { users } from "apixa/mocking/datasets/users";
@@ -248,38 +248,32 @@ Unified `middleware` hook lists (`{ onRequest?, onAttempt?, onAttemptResponse?, 
 
 ### Simple Mocking (implemented)
 
-Standalone, in-memory mock API from local datasets — no `defineApi()`, no network, no backend:
-
-```ts
-import { defineMockApi } from "apixa/mocking";
-
-const mockApi = defineMockApi({
-  resources: {
-    users: { type: "users-mock" },
-    products: { type: "products-mock", slice: 50 },
-    comments: { type: "comments-mock", paginationConfig: true },
-  },
-});
-
-const { data, total } = await mockApi.comments.getAll({ page: 1, pageSize: 10 });
-```
-
-Typed data: `import { users, type User } from "apixa/mocking/datasets"`.
-
-Or mock individual resources of a Core client (register the included lazy dataset loader):
+`defineApi()` is the one way to define resources. Give a resource a `mock` and it runs in memory — no
+network, no backend — with the same operations, validation and pagination as a live one. `mock` is
+inline records, a provider, or a named dataset (register the included lazy dataset loader once):
 
 ```ts
 import { defineApi } from "apixa";
-import "apixa/mocking/register";
+import "apixa/mocking/register"; // only needed for named datasets
 
 const api = defineApi({
   baseURL: "https://api.example.com",
   resources: {
-    users: { path: "/users", mock: "users-mock", paginationConfig: "page" },
+    pets: { path: "/pets", mock: [{ id: "1", name: "Rex" }] }, // inline records
+    users: { path: "/users", mock: "users-mock" }, // named dataset, loaded on first call
+    products: { path: "/products", mock: "products-mock", slice: 50 }, // cap the getAll list
+    comments: { path: "/comments", mock: "comments-mock", paginationConfig: "page" },
     payments: { path: "/payments" }, // real network
   },
 });
+
+const { data, total } = await api.comments.getAll({ query: { page: 1, pageSize: 10 } });
 ```
+
+`apixa/mocking` is dataset infrastructure, not a second way to define APIs: the catalog and lazy
+`loadDataset`, typed data (`import { users, type User } from "apixa/mocking/datasets"`), `register`,
+and Node dataset utilities. The standalone `defineMockApi()` was removed in v3
+([migration](./docs/guides/humans/migrations/v2-to-v3.md#definemockapi-removed)).
 
 See [`datasets/`](./datasets/) and [`packages/mocking`](./packages/mocking).
 
@@ -327,7 +321,7 @@ API methods are intended to return native promises, allowing them to work natura
 src/                # the single public `apixa` facade (re-exports only)
 packages/
   core/             # API definitions and execution
-  mocking/          # Local datasets and standalone mock APIs
+  mocking/          # Dataset catalog, lazy loaders, `register`, Node dataset utilities
   react/            # Private React integration
   internal/shared/  # Private, never published: framework-neutral integration helpers
 datasets/           # Version-controlled JSON fixtures

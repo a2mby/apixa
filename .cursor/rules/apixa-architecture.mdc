@@ -16,7 +16,7 @@ Source of truth: `docs/architecture.md` (contract), `docs/public-api.md` (export
 | Feature                                                        | Package                           |
 | -------------------------------------------------------------- | --------------------------------- |
 | Definitions, operations, request lifecycle, errors, types      | `packages/core`                   |
-| Datasets, `defineMockApi`, dataset loading, Node utilities     | `packages/mocking`                |
+| Datasets, dataset loading, `register`, Node utilities          | `packages/mocking`                |
 | Framework-neutral algorithm reused by integrations (Core only) | `packages/internal/shared`        |
 | Hooks, `QueryClient`/TanStack logic, provider, hydration       | `packages/react` (`@apixa/react`) |
 | Entry points that only re-export                               | the `apixa` facade (`src/`)       |

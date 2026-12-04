@@ -22,8 +22,12 @@ export interface MockStoreHandle<E extends object> {
   /** One record, or rejects with `MOCK_NOT_FOUND`. */
   get(id: Id): E;
   exists(id: Id): boolean;
-  /** Records whose fields equal every given value (an array value means "any of"). */
-  list(query?: Partial<E>): E[];
+  /**
+   * Records whose fields equal every given value, compared exactly. An array value means "any of":
+   * `list({ role: ["admin", "editor"] })` returns records with either role. A field a record does
+   * not have never matches.
+   */
+  list(query?: { [K in keyof E]?: E[K] | readonly E[K][] }): E[];
   /** Appends. A missing id is generated; a taken id rejects with `MOCK_DUPLICATE_ID`. */
   create(input: Partial<E>): E;
   /** Replaces the record, keeping its id. */
@@ -36,9 +40,11 @@ export interface MockStoreHandle<E extends object> {
 
 export interface OperationMockContext<E extends object, Params, Query, Body> {
   /**
-   * A snapshot copy of every record, taken when you first read this property. Reading it copies the
-   * whole resource, so prefer `store.list(query)` for a large filtered read, and ignore it when you
-   * only write. Editing the snapshot does not change the store.
+   * A copy of every record. Every access returns a **fresh** copy (nothing is cached, and it shows
+   * the call's own earlier `store` writes), so read it once into a variable instead of indexing
+   * `records` in a loop. Reading it copies the whole resource, so prefer `store.list(query)` for a
+   * large filtered read and ignore it when you only write. Editing the returned array never changes
+   * the store: write through `store`.
    */
   readonly records: readonly E[];
   readonly store: MockStoreHandle<E>;

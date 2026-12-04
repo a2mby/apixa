@@ -21,12 +21,19 @@ describe("managed storage commit boundaries", () => {
     expect(mockFiles(api).has(ref)).toBe(false);
   });
 
-  it("a late bulk generated-ID collision never commits an earlier row", async () => {
+  it("a bulk create that fails on a later row never commits an earlier row", async () => {
     const store = new MockStore(normalizeMockSource("docs", [{ id: 1 }]));
     await store.ready();
-    await expect(Promise.resolve().then(() => store.createMany([{}, { id: 2 }]))).rejects.toThrow();
+    // The later explicit id is taken: the whole batch is rejected, including the id-less row before it.
+    await expect(Promise.resolve().then(() => store.createMany([{}, { id: 1 }]))).rejects.toThrow();
     expect(store.list()).toEqual([{ id: 1 }]);
     expect(store.create({}).id).toBe(2);
+  });
+  it("generated ids in a bulk create skip an explicit id later in the same batch", async () => {
+    const store = new MockStore(normalizeMockSource("docs", [{ id: 1 }]));
+    await store.ready();
+    expect(store.createMany([{}, { id: 2 }])).toEqual([{ id: 3 }, { id: 2 }]);
+    expect(store.list()).toEqual([{ id: 1 }, { id: 3 }, { id: 2 }]);
   });
 
   it("reset invalidates an upload paused while reading bytes", async () => {
@@ -55,7 +62,7 @@ describe("managed storage commit boundaries", () => {
 });
 
 describe("handler transactions and concurrency", () => {
-  it("discards a managed record/file write on handler throw or response validation failure", async () => {
+  it("discards a managed write on handler throw, but keeps a committed one when only the client's response limit fails", async () => {
     const api = defineApi({
       baseURL: "https://example.test",
       resources: {
@@ -89,8 +96,13 @@ describe("handler transactions and concurrency", () => {
       },
     });
     await expect(api.docs.fail({})).rejects.toThrow("failed");
-    await expect(api.docs.limited({})).rejects.toMatchObject({ code: "VALIDATION" });
     expect(await api.docs.getAll()).toEqual([{ id: 1, file: "" }]);
+    // The client's response limit rejects the reply, but the server-side write already committed.
+    await expect(api.docs.limited({})).rejects.toMatchObject({ code: "VALIDATION" });
+    expect(await api.docs.getAll()).toEqual([
+      { id: 1, file: "" },
+      { id: 2, file: "value" },
+    ]);
     expect(mockFiles(api).size).toBe(0);
   });
   it("revokes late handler writes after abort without claiming external-side-effect rollback", async () => {

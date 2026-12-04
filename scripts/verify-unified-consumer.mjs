@@ -265,8 +265,6 @@ assert.equal(root.getOperationMetadata(api.users), core.getOperationMetadata(api
 // Registration through the facade reaches the Core the app runs; datasets load lazily.
 const mocked = root.defineApi({ baseURL: "https://example.test", resources: { users: { path: "/users", mock: "users-mock" } } });
 assert.ok((await mocked.users.getAll()).length > 0, "registered named dataset");
-const mockApi = root.defineMockApi({ resources: { users: { type: "users-mock", operations: "read" } } });
-assert.ok((await mockApi.users.getAll()).length > 0, "defineMockApi from the root");
 assert.ok((await mocking.loadDataset("users-mock")).length > 0);
 
 // File handling: automatic multipart, the SerializationError, and the virtual file store.
@@ -481,18 +479,14 @@ console.log("root-only runtime ok (Node " + process.versions.node + ")");
   const facadeOnly = await staticClosure(
     'import { defineApi } from "apixa"; console.log(defineApi);',
   );
-  const facadeMock = await staticClosure(
-    'import { defineApi, defineMockApi } from "apixa"; console.log(defineApi, defineMockApi);',
-  );
-  const mockingOnly = await staticClosure(
-    'import { defineMockApi } from "apixa/mocking"; console.log(defineMockApi);',
+  const datasetLoader = await staticClosure(
+    'import { loadDataset } from "apixa/mocking"; console.log(loadDataset);',
   );
   console.log("\nBundle impact (esbuild, browser, minified, code-split):");
   for (const [label, m] of [
     ["apixa/core only", coreOnly],
     ["apixa: defineApi only", facadeOnly],
-    ["apixa: defineApi + defineMockApi", facadeMock],
-    ["apixa/mocking: defineMockApi", mockingOnly],
+    ["apixa/mocking: loadDataset", datasetLoader],
   ]) {
     console.log(
       `  ${label.padEnd(36)} initial ${kb(m.initial).padStart(9)}   lazy ${String(m.lazyChunks).padStart(2)} chunks ${kb(m.lazyBytes).padStart(9)}   unreferenced ${String(m.orphanChunks).padStart(2)} chunks ${kb(m.orphanBytes).padStart(9)}`,
@@ -503,35 +497,34 @@ console.log("root-only runtime ok (Node " + process.versions.node + ")");
     "importing only defineApi from apixa must stay close to Core's own size",
   );
   assert.ok(
-    facadeMock.initial < 400 * 1024,
-    "initial JavaScript for the root must not contain dataset contents",
+    datasetLoader.initial < 400 * 1024,
+    "initial JavaScript for the dataset loader must not contain dataset contents",
   );
   assert.equal(coreOnly.lazyChunks, 0, "a Core-only import reaches no dataset chunk");
   assert.equal(
     facadeOnly.lazyChunks,
     0,
-    "importing defineApi from apixa must not make any dataset chunk loadable (an unused defineMockApi is tree-shaken)",
+    "importing defineApi from apixa must not make any dataset chunk loadable",
   );
   assert.equal(
-    facadeMock.lazyChunks,
+    datasetLoader.lazyChunks,
     15,
-    "defineMockApi keeps every built-in dataset lazily loadable",
+    "loadDataset keeps every built-in dataset lazily loadable",
   );
-  // The mock engine is included once: mocking with the facade is not larger than mocking directly.
-  assert.ok(facadeMock.initial <= mockingOnly.initial + coreOnly.initial + 8192);
 
   // Edge-style bundle: no Node built-ins, single file (dynamic imports inlined), run without
   // process/require/Buffer in a bare context.
   const edge = await build({
     stdin: {
-      contents: `import { defineApi, defineMockApi, HttpError } from "apixa";
+      contents: `import { defineApi, HttpError } from "apixa";
+import "apixa/mocking/register";
 globalThis.__done = (async () => {
   const api = defineApi({ baseURL: "https://edge.test", resources: { users: { path: "/users", mock: [{ id: "1", name: "Ada" }] } } });
   const users = await api.users.getAll();
   const http = defineApi({ baseURL: "https://edge.test", transport: { request: async () => ({ status: 500, headers: new Headers(), raw: new Response(null), body: "{}" }) }, resources: { users: { path: "/users" } } });
   const error = await http.users.getAll().catch((e) => e);
-  const mock = defineMockApi({ resources: { users: { type: "users-mock", operations: "read" } } });
-  return JSON.stringify({ users, http: error instanceof HttpError, named: (await mock.users.getAll()).length > 0 });
+  const namedApi = defineApi({ baseURL: "https://edge.test", resources: { users: { path: "/users", mock: "users-mock" } } });
+  return JSON.stringify({ users, http: error instanceof HttpError, named: (await namedApi.users.getAll()).length > 0 });
 })();`,
       resolveDir: consumer,
       loader: "js",
@@ -566,9 +559,9 @@ globalThis.__done = (async () => {
   const edgeWithoutBytes = edgeWithout.outputFiles[0].text.length;
   assert.ok(
     edgeWithoutBytes <= coreOnly.initial * 1.1 + 2048,
-    "a single-file bundle that never calls defineMockApi contains no dataset contents",
+    "a single-file bundle that only imports defineApi contains no dataset contents",
   );
-  console.log(`Worker-style single-file bundle without defineMockApi: ${kb(edgeWithoutBytes)}`);
+  console.log(`Worker-style single-file bundle with defineApi only: ${kb(edgeWithoutBytes)}`);
   assert.ok(
     !/require\(["']node:|from ["']node:/.test(edgeCode),
     "no node: imports in the edge bundle",
@@ -610,7 +603,7 @@ globalThis.__done = (async () => {
   write(
     consumer,
     "consumer.ts",
-    `import { defineApi, defineApis, defineMockApi, ApiError, HttpError, getOperationMetadata, createFetchTransport, type ApiClient, type OperationMetadata, type Transport } from "apixa";
+    `import { defineApi, defineApis, ApiError, HttpError, getOperationMetadata, createFetchTransport, type ApiClient, type OperationMetadata, type Transport } from "apixa";
 import { MockStore, resetMock, createIdempotencyKey } from "apixa/core";
 import { listDatasetIds, loadDataset } from "apixa/mocking";
 import { users, type User } from "apixa/mocking/datasets";
@@ -662,7 +655,7 @@ custom.accounts.archive(1);
 // @ts-expect-error unknown operations do not exist on the client
 custom.accounts.destroyEverything();
 void archived;
-void [all, one, transport, metadata, client, failure, first, usersOnly, MockStore, resetMock, createIdempotencyKey, defineMockApi, listDatasetIds, loadDataset, listDatasets];
+void [all, one, transport, metadata, client, failure, first, usersOnly, MockStore, resetMock, createIdempotencyKey, listDatasetIds, loadDataset, listDatasets];
 `,
   );
   const versions = ["5.5.4", "latest"];
@@ -894,7 +887,7 @@ console.log("React ${major}: identity, SSR hydration and single-request prefetch
     write(
       dir,
       "probe-b.js",
-      'import { defineApi, defineMockApi } from "apixa"; console.log(defineApi, defineMockApi);\n',
+      'import { loadDataset } from "apixa/mocking"; console.log(loadDataset);\n',
     );
     write(
       dir,
@@ -907,9 +900,9 @@ const measure = async (input) => {
 };
 const a = await measure("probe-a.js");
 const b = await measure("probe-b.js");
-console.log("Vite/Rollup: defineApi only", JSON.stringify(a), "| with defineMockApi", JSON.stringify(b));
-if (a.chunks !== 1) { console.error("Rollup emitted dataset chunks for an unused defineMockApi"); process.exit(1); }
-if (b.chunks < 16) { console.error("defineMockApi lost its lazy dataset chunks"); process.exit(1); }
+console.log("Vite/Rollup: defineApi only", JSON.stringify(a), "| loadDataset", JSON.stringify(b));
+if (a.chunks !== 1) { console.error("Rollup emitted dataset chunks for defineApi alone"); process.exit(1); }
+if (b.chunks < 16) { console.error("loadDataset lost its lazy dataset chunks"); process.exit(1); }
 `,
     );
     run("node", ["probe.mjs"], dir);

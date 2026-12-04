@@ -230,10 +230,10 @@ scripts/, tests/, datasets/ # verification scripts, tests + internal fixtures, d
 The intended responsibilities are:
 
 - `core`: API definitions, type inference, operation generation, execution, the client-scoped mock engine, file validation, streaming and advanced transfers.
-- `mocking`: built-in datasets, lazy registration, the standalone `defineMockApi()` adapter and Node filesystem loaders. It depends on Core; Core never imports it.
+- `mocking`: dataset infrastructure — the built-in dataset catalog, lazy loaders and registration, and Node filesystem loaders. It defines no resources or clients (`defineMockApi()` was removed in v3; `defineApi()` with an inline `mock` is the only way to define a resource). It depends on Core; Core never imports it.
 - `react`: **Implemented** — `apixa/react`, the optional React integration (hooks, `ApixaProvider`, `QueryClient`, hydration, framework file handling); TanStack Query is its engine, not its public name.
 - `internal/shared`: **Implemented, private** — framework-neutral integration helpers bundled into integrations, never published.
-- `mocking` is an explicit, client-scoped branch of the one execution pipeline (ADR 003): resource `mock` is a data source (`"<dataset-id>"`, inline records, a provider, or `{ data, idKey, seed }`) executed by Core's client-scoped engine. A declarative custom operation on a mock runs its own inline `mock` handler, or fails with `MOCK_UNSUPPORTED` when it has none; builtins and function operations are simulated by Core. `defineMockApi()` uses the same engine.
+- `mocking` is an explicit, client-scoped branch of the one execution pipeline (ADR 003): resource `mock` is a data source (`"<dataset-id>"`, inline records, a provider, or `{ data, idKey, seed }`) executed by Core's client-scoped engine. A declarative custom operation on a mock runs its own inline `mock` handler, or fails with `MOCK_UNSUPPORTED` when it has none; builtins and function operations are simulated by Core. There is no second engine or standalone mock-client API.
 - The root `apixa` package is the only npm publication. Its facade compiles private Core, Mocking, React and shared sources into one code-split distribution; React peers remain optional. All workspace implementation modules are private.
 - `transport-fetch`, `client`, `server` and `openapi`: **not implemented**. Fetch stays inside Core until an ADR and milestone say otherwise.
 

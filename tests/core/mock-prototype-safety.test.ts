@@ -69,7 +69,6 @@ describe("queries read own properties only", () => {
     await store.ready();
     expect(store.list({ role: "admin" })).toEqual([]);
     expect(store.count({ role: "admin" })).toBe(0);
-    expect(store.search({ role: "adm" })).toEqual([]);
     expect(store.findFirst({ role: "admin" })).toBeNull();
     expect(store.getBy("role", "admin")).toBeNull();
     expect(store.count({ name: "A" })).toBe(1);

@@ -1,7 +1,8 @@
-import { createResource, defineApi } from "@apixa/core";
+import { createResource, defineApi, defineApis } from "@apixa/core";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import type { CreateBodyOf } from "../helpers/types.js";
 import { createFakeTransport } from "../helpers/fake-transport.js";
+import { z } from "zod";
 
 type User = { id: string; name: string; email: string };
 type Other = { id: string; name: string; email: string; role: string };
@@ -50,5 +51,85 @@ describe("createResource", () => {
     });
 
     expectTypeOf(await api.users.getById("1")).toEqualTypeOf<unknown>();
+  });
+
+  it("checks mock data against the carried entity, like defineApi<ApiState>() does", async () => {
+    const base = { baseURL: "https://api.example.com" } as const;
+    const ok = defineApi({
+      ...base,
+      resources: {
+        users: createResource<User>()({
+          path: "/users",
+          mock: [{ id: "1", name: "Ada", email: "ada@example.com" }],
+        }),
+      },
+    });
+    expectTypeOf(await ok.users.getById("1")).toEqualTypeOf<User>();
+    expect((await ok.users.getAll()).map((user) => user.name)).toEqual(["Ada"]);
+
+    const check = () => {
+      defineApi({
+        ...base,
+        resources: {
+          // @ts-expect-error mock ids are numbers but the entity declares string ids
+          users: createResource<User>()({
+            path: "/users",
+            mock: [{ id: 1, name: "Ada", email: "ada@example.com" }],
+          }),
+        },
+      });
+      defineApi({
+        ...base,
+        resources: {
+          // @ts-expect-error a mock provider is checked the same way
+          users: createResource<User>()({
+            path: "/users",
+            mock: async () => [{ id: 1, name: "Ada", email: "ada@example.com" }],
+          }),
+        },
+      });
+      defineApis({
+        one: {
+          ...base,
+          resources: {
+            // @ts-expect-error defineApis checks the carried entity too
+            users: createResource<User>()({
+              path: "/users",
+              mock: [{ id: 1, name: "Ada", email: "ada@example.com" }],
+            }),
+          },
+        },
+      });
+    };
+    expect(check).toBeTypeOf("function");
+  });
+
+  it("checks schema.response against the carried entity and still lets the schema carry it", () => {
+    const check = () => {
+      defineApi({
+        baseURL: "https://api.example.com",
+        resources: {
+          // @ts-expect-error the schema output is not the declared entity
+          users: createResource<User>()({
+            path: "/users",
+            schema: { response: z.object({ id: z.number() }) },
+          }),
+        },
+      });
+      const schemaOnly = defineApi({
+        baseURL: "https://api.example.com",
+        resources: {
+          users: createResource({
+            path: "/users",
+            schema: { response: z.object({ id: z.string(), name: z.string() }) },
+          }),
+        },
+      });
+      expectTypeOf(schemaOnly.users.getById).returns.resolves.toEqualTypeOf<{
+        id: string;
+        name: string;
+      }>();
+    };
+    expect(check).toBeTypeOf("function");
   });
 });

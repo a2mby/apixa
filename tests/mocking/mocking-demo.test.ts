@@ -7,7 +7,6 @@ import {
   runIsolation,
   runLazyLoad,
   runPaginationAndSlice,
-  runStandalone,
 } from "../helpers/mocking-demo.js";
 
 describe("mocking scenarios", () => {
@@ -46,9 +45,7 @@ describe("mocking scenarios", () => {
     expect(r.first).toMatchObject({ id: "1" });
   });
 
-  it("standalone mocks and isolation", async () => {
-    const s = await runStandalone();
-    expect(s).toMatchObject({ users: 100, page: { total: 100, rows: 3 }, error: "NOT_FOUND" });
+  it("keeps module-scoped clients isolated from a fresh client", async () => {
     const first = await runIsolation();
     const second = await runIsolation();
     expect(first.freshCount).toBe(2);

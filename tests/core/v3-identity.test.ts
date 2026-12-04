@@ -45,6 +45,20 @@ describe("resource identity", () => {
     ]);
   });
 
+  it("accepts mock.idKey when it repeats the resource idKey", async () => {
+    const api = defineApi<State>()({
+      baseURL: "https://api.example.com",
+      resources: {
+        products: {
+          path: "/products",
+          idKey: "sku",
+          mock: { idKey: "sku", data: [{ sku: "sku-1", name: "Cable" }] },
+        },
+      },
+    });
+    await expect(api.products.getById("sku-1")).resolves.toEqual({ sku: "sku-1", name: "Cable" });
+  });
+
   it("rejects inconsistent or invalid identity settings", () => {
     expect(() =>
       defineApi({
@@ -53,6 +67,7 @@ describe("resource identity", () => {
           products: {
             path: "/products",
             idKey: "sku",
+            // @ts-expect-error mock.idKey repeats the resource idKey and must agree with it
             mock: { idKey: "id", data: [{ id: 1, sku: "sku-1" }] },
           },
         },
