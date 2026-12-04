@@ -9,9 +9,13 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 assert.equal(manifest.name, "apixa");
-assert.match(manifest.version, /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
+assert.match(
+  manifest.version,
+  /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/,
+  "Official Apixa releases require a numeric MAJOR.MINOR.PATCH version. See docs/guides/humans/contributing/publish-a-release.md.",
+);
 assert.deepEqual(manifest.publishConfig, { access: "public", tag: "latest" });
-for (const dir of ["core", "mocking", "react", "internal/shared"]) {
+for (const dir of ["core", "mocking", "react", "validation", "internal/shared"]) {
   assert.equal(
     JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8")).private,
     true,
@@ -88,7 +92,7 @@ console.log(
   "Only apixa is publishable. No npm scope or coordinated package publication is required.",
 );
 console.log(
-  "Nothing was published. Manual release command, after authorization: pnpm --dir . publish --tag latest --access public",
+  "Nothing was published. See docs/guides/humans/contributing/publish-a-release.md for the release procedure.",
 );
 if (blockers.length) {
   console.error(`Publication blockers:\n${blockers.map((b) => `- ${b}`).join("\n")}`);

@@ -1,8 +1,6 @@
 # Test a local build in a consumer app
 
-Use this for every fix you want to try in a real app. Publishing to npm (including the
-`experimental` dist-tag) is **not** part of routine development; keep it for testing by people outside
-this checkout.
+Use this for every fix you want to try in a real app. Share the packed tarball with testers who need to install it outside your checkout.
 
 ```sh
 pnpm consumer:local
@@ -56,10 +54,4 @@ has no runtime `dependencies`; its peers are the consumer's own.
 - The local build has the same version number as `package.json`. The record of what is installed
   (tarball hash, git state) is in `<consumer>/node_modules/.apixa-local-pack.json`.
 - This does not replace `pnpm verify`, `pnpm verify:consumers` or the release steps in
-  [Publish Apixa to npm latest](./publish-a-release.md).
-
-## When to publish to `experimental` instead
-
-Only when someone without this checkout needs the build. Pick a fresh patch version, publish the
-packed tarball with `npm publish <tarball> --tag experimental --access public`, and leave `latest`
-alone. Never needed for your own testing.
+  [Apixa versioning and release policy](./publish-a-release.md).

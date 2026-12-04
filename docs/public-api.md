@@ -7,7 +7,7 @@ area and what must stay compatible. Checks: `tests/facade/`, `pnpm check:archite
 
 ## Distribution and private modules
 
-Only `apixa` is published (`2.0.0` is current on npm `latest`; `3.0.0-rc.0` is the prepared release candidate in this repository, ESM, Node.js >=22). `packages/core`, `packages/mocking`,
+Only `apixa` is published (ESM, Node.js >=22). The v3 repository contract can include changes beyond the published `3.0.0-rc.0` preview. `packages/core`, `packages/mocking`,
 `packages/react` and `packages/internal/shared` are private workspace modules. Their `@apixa/*`
 names are for development; the public distribution imports none of those names. The facade in
 `src/` only re-exports canonical implementations, compiled together into shared runtime chunks.
@@ -138,7 +138,7 @@ No symbol or import path changed; the generated export snapshot is unchanged. On
   a type error with a migration message. Migration: [schemas guide](./guides/humans/features/schemas.md) and
   [ADR-007](./decisions/ADR-007-apixa-v3-unified-api-contract.md).
 
-## v3.0.0-rc.0 changes (Core overhaul; release candidate prepared, not npm-published)
+## v3.0.0-rc.0 changes (Core overhaul; published v3 preview)
 
 Coordinated breaking v3 release candidate consolidating operation selection, typed signatures,
 query/body serialization, response processing, transforms, middleware and per-operation pagination:

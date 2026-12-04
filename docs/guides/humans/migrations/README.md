@@ -11,4 +11,4 @@ Adoption is driven by the agent set in [../../agents/migrations/](../../agents/m
 
 Examples in these guides illustrate the documented `createResource` / `defineApi` shape. Before changing a consumer, confirm the version installed there. When that release includes unified `settings`, put it on `defineApis` options, `defineApi`, or a resource. Operations do not take a `settings` object. Do not add other optional configuration until that syntax is confirmed in the installed release.
 
-The published npm `latest` package remains `apixa@2.0.0` while `3.0.0-rc.0` is prepared in this repository. Say which one the consumer is on.
+Check whether the consumer uses stable v2 (`apixa@2.0.0`), the published v3 preview (`apixa@3.0.0-rc.0`), or a build from the repository.
