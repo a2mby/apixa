@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { defineApi } from "@apixa/core";
 import { describe, expect, it } from "vitest";
 import { dehydrate, prefetchResourceQuery } from "../../packages/react/src/advanced.js";
@@ -85,5 +86,41 @@ describe("dehydrate and binary data (F3)", () => {
       operation: "list",
     } as never);
     expect(dehydrate(client).queries).toHaveLength(1);
+  });
+
+  it("omits typed arrays, views, and nested binaries, and keeps plain JSON", () => {
+    const client = new QueryClient();
+    client.setQueryData(["bytes"], new Uint8Array([1, 2, 3]));
+    client.setQueryData(["buffer"], Buffer.from([1, 2, 3]));
+    client.setQueryData(["view"], new DataView(new ArrayBuffer(4)));
+    client.setQueryData(["nested-blob"], { attachment: new Blob(["x"]) });
+    client.setQueryData(["nested-view"], [{ page: { bytes: new Uint8Array([9]) } }]);
+    client.setQueryData(["plain"], { ok: true, items: [1, "a"] });
+    client.setQueryData(["raw-buffer"], new ArrayBuffer(4));
+    expect(dehydrate(client).queries.map((query) => query.queryKey[0])).toEqual(["plain"]);
+  });
+
+  it("dehydrates a cycle with no binary and omits a cycle that contains a Blob", () => {
+    const client = new QueryClient();
+    const plain: { name: string; self?: unknown } = { name: "ok" };
+    plain.self = plain;
+    const withFile: { self?: unknown; file?: Blob } = {};
+    withFile.self = withFile;
+    withFile.file = new Blob(["x"]);
+    client.setQueryData(["cycle"], plain);
+    client.setQueryData(["cycle-blob"], withFile);
+    expect(() => dehydrate(client)).not.toThrow();
+    expect(dehydrate(client).queries.map((query) => query.queryKey[0])).toEqual(["cycle"]);
+  });
+
+  it("keeps the caller predicate as an additional requirement", () => {
+    const client = new QueryClient();
+    client.setQueryData(["keep"], { ok: true });
+    client.setQueryData(["drop"], { ok: true });
+    client.setQueryData(["bytes"], new Uint8Array([1]));
+    const state = dehydrate(client, {
+      shouldDehydrateQuery: (query) => query.queryKey[0] !== "drop",
+    });
+    expect(state.queries.map((query) => query.queryKey[0])).toEqual(["keep"]);
   });
 });
