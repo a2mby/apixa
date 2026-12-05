@@ -288,10 +288,7 @@ await posts.fetchNextPage();
 await posts.fetchPreviousPage();
 ```
 
-- Any read works (`operation: "feed"`). `infinite.query(pageParam)` fills Core's query for
-  operations whose signature Core owns; `infinite.args(pageParam, context)` builds the exact
-  argument tuple for anything else (forward `context.signal` yourself there). Page-number APIs use
-  `initialPageParam: 1` and `getNextPageParam: (last) => last.page < last.totalPages ? last.page + 1 : undefined`.
+- `infinite.query(pageParam)` fills Core's `RequestOptions.query` only when that options object is the operation's first argument (`getAll`, `findFirst`, `count`, or a custom read with no earlier parameter). `getById`, `getMany`, `getBy`, and any read whose options come later must use `infinite.args(pageParam, context)` and return the full argument tuple; forward `context.signal` yourself. A function operation Core does not own also uses `infinite.args`. Page-number APIs use `initialPageParam: 1` and `getNextPageParam: (last) => last.page < last.totalPages ? last.page + 1 : undefined`.
 - The key is `[...scope, ...queryKey, "infinite", operation, ...keyParts]`: never shared with a
   regular list (`InfiniteData` vs `T[]`) and never including the page parameter. Put filters that
   change results in `queryKey` or `keyParts`.
