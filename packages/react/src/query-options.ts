@@ -176,6 +176,7 @@ export function buildResourceQueryOptions(
     : undefined;
   const preparedQuery =
     query === undefined ? undefined : listQueryOf(normalizeIdentity(staticArgs ?? [], info), info);
+  if (keyParts !== undefined) guardKeyParts(keyParts, presignedUrlIn(staticArgs, info));
 
   const keys = createResourceKeys({ queryKey, scope });
   const identity = keyParts ?? normalizeIdentity(staticArgs ?? [], info);
@@ -301,6 +302,9 @@ export function withOptions(
   return result;
 }
 
+/** Same bound for the binary walk and the presigned-URL walk. */
+const IDENTITY_WALK_DEPTH = 16;
+
 const BINARY_KINDS: ReadonlyArray<[string, (value: unknown) => boolean]> = [
   ["Blob/File", (v) => typeof Blob !== "undefined" && v instanceof Blob],
   ["ArrayBuffer", (v) => v instanceof ArrayBuffer],
@@ -318,7 +322,7 @@ function assertNoBinaryIdentity(identity: readonly unknown[]): void {
   const walk = (value: unknown, depth: number): string | undefined => {
     if (value === null || typeof value !== "object") return undefined;
     for (const [name, test] of BINARY_KINDS) if (test(value)) return name;
-    if (depth > 16 || seen.has(value)) return undefined;
+    if (depth > IDENTITY_WALK_DEPTH || seen.has(value)) return undefined;
     seen.add(value);
     for (const child of Array.isArray(value) ? value : Object.values(value)) {
       const found = walk(child, depth + 1);
@@ -366,6 +370,44 @@ export function normalizeIdentity(values: readonly unknown[], info: OperationInf
   while (result.length > 0 && result[result.length - 1] === undefined) result.pop();
   assertNoBinaryIdentity(result);
   return result;
+}
+
+/**
+ * `keyParts` replaces generated identity, so it must pass the same binary check. A presigned URL
+ * copied into those parts would also become the cache key. Only the URL on this call is refused.
+ */
+function guardKeyParts(keyParts: QueryKey, signedUrl?: string): void {
+  assertNoBinaryIdentity(keyParts);
+  if (signedUrl !== undefined && containsExactString(keyParts, signedUrl)) {
+    throw new Error("Presigned queries require explicit keyParts without signed URLs.");
+  }
+}
+
+function presignedUrlIn(
+  values: readonly unknown[] | undefined,
+  info: OperationInfo,
+): string | undefined {
+  if (values === undefined || info.optionsIndex === null) return undefined;
+  const options = values[info.optionsIndex];
+  if (!isPlainObject(options)) return undefined;
+  const presigned = options.presigned;
+  if (!isPlainObject(presigned) || typeof presigned.url !== "string") return undefined;
+  return presigned.url;
+}
+
+function containsExactString(value: unknown, target: string): boolean {
+  const seen = new Set<object>();
+  const walk = (current: unknown, depth: number): boolean => {
+    if (typeof current === "string") return current === target;
+    if (current === null || typeof current !== "object") return false;
+    if (depth > IDENTITY_WALK_DEPTH || seen.has(current)) return false;
+    seen.add(current);
+    for (const child of Array.isArray(current) ? current : Object.values(current)) {
+      if (walk(child, depth + 1)) return true;
+    }
+    return false;
+  };
+  return walk(value, 0);
 }
 
 /** `getAll({ query })` with nothing else keeps the compatible `[..., "list", query]` key. */
@@ -531,6 +573,8 @@ export function buildResourceInfiniteQueryOptions(
       `infinite.query needs Core's RequestOptions slot; ${operation} has a signature Core does not own — use infinite.args.`,
     );
   }
+  // Page arguments are a function. Do not call them just to look for a signed URL.
+  if (keyParts !== undefined) guardKeyParts(keyParts);
   const keys = createResourceKeys({ queryKey, scope });
   const { query: pageQuery, args: pageArgs, initialPageParam, maxPages } = infinite;
 
