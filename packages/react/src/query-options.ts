@@ -568,10 +568,17 @@ export function buildResourceInfiniteQueryOptions(
   if (info.kind !== "read") {
     throw new Error(`Operation ${operation} is not a read; declare kind: "read" in Core.`);
   }
-  if (infinite.query !== undefined && info.optionsIndex === null && operation !== "getAll") {
-    throw new Error(
-      `infinite.query needs Core's RequestOptions slot; ${operation} has a signature Core does not own — use infinite.args.`,
-    );
+  if (infinite.query !== undefined && info.optionsIndex !== 0) {
+    if (info.optionsIndex === null && operation !== "getAll") {
+      throw new Error(
+        `infinite.query needs Core's RequestOptions slot; ${operation} has a signature Core does not own — use infinite.args.`,
+      );
+    }
+    if (info.optionsIndex !== null) {
+      throw new Error(
+        `infinite.query only applies when RequestOptions is the first argument of ${operation}; use infinite.args.`,
+      );
+    }
   }
   // Page arguments are a function. Do not call them just to look for a signed URL.
   if (keyParts !== undefined) guardKeyParts(keyParts);

@@ -417,3 +417,154 @@ describe("infinite mode of useResourceQuery", () => {
       }));
   });
 });
+
+describe("infinite.query only when RequestOptions is the first argument", () => {
+  type User = { id: string; name: string };
+
+  function usersApi() {
+    const requests: TransportRequest[] = [];
+    let hold = Promise.resolve();
+    const api = defineApi<{ users: User }>()({
+      baseURL: "https://api.example.com",
+      transport: createFakeTransport(async (request) => {
+        requests.push(request);
+        await hold;
+        const url = new URL(request.url);
+        if (url.pathname === "/users/42") return { body: { id: "42", name: "Ada" } satisfies User };
+        const ids = url.searchParams.getAll("id");
+        if (ids.length > 0)
+          return { body: ids.map((id) => ({ id, name: "Ada" })) satisfies User[] };
+        if (url.searchParams.has("name")) return { body: { id: "42", name: "Ada" } satisfies User };
+        return { body: [{ id: "42", name: "Ada" }] satisfies User[] };
+      }),
+      resources: { users: { path: "/users" } },
+    });
+    return {
+      api,
+      requests,
+      pause() {
+        let release!: () => void;
+        hold = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return release;
+      },
+    };
+  }
+
+  async function callPage(
+    requests: TransportRequest[],
+    run: (signal: AbortSignal) => Promise<unknown>,
+  ) {
+    const before = requests.length;
+    const controller = new AbortController();
+    const pending = run(controller.signal);
+    await waitFor(() => expect(requests.length).toBe(before + 1));
+    const request = requests[requests.length - 1]!;
+    expect(request.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(request.signal?.aborted).toBe(true);
+    await pending.catch(() => undefined);
+    return request;
+  }
+
+  const pageQuery = {
+    initialPageParam: 0,
+    getNextPageParam: () => undefined,
+    query: (page: number) => ({ cursor: page, include: "posts" }),
+  };
+
+  it("getAll still sends the page query and the TanStack signal", async () => {
+    const { api, requests, pause } = usersApi();
+    const release = pause();
+    const options = createResourceInfiniteQueryOptions(api.users, {
+      queryKey: ["users"],
+      infinite: pageQuery,
+    });
+    const request = await callPage(requests, (signal) =>
+      (options.queryFn as (context: never) => Promise<unknown>)({
+        pageParam: 3,
+        signal,
+        queryKey: options.queryKey,
+      } as never),
+    );
+    release();
+    const url = new URL(request.url);
+    expect(url.pathname).toBe("/users");
+    expect(url.searchParams.get("cursor")).toBe("3");
+    expect(url.searchParams.get("include")).toBe("posts");
+  });
+
+  it.each(["getById", "getMany", "getBy"] as const)(
+    "%s rejects infinite.query while building options and sends no request",
+    (operation) => {
+      const { api, requests } = usersApi();
+      expect(() =>
+        createResourceInfiniteQueryOptions(api.users, {
+          queryKey: ["users"],
+          operation,
+          infinite: pageQuery,
+        } as never),
+      ).toThrow(
+        new RegExp(
+          `infinite\\.query only applies when RequestOptions is the first argument of ${operation}; use infinite\\.args`,
+        ),
+      );
+      expect(requests).toHaveLength(0);
+    },
+  );
+
+  it("getById, getMany, and getBy still call Core through infinite.args, including the signal", async () => {
+    const { api, requests, pause } = usersApi();
+    const release = pause();
+    const call = (queryFn: (context: never) => Promise<unknown>, pageParam: number) =>
+      callPage(requests, (signal) => queryFn({ pageParam, signal, queryKey: ["users"] } as never));
+
+    const byId = createResourceInfiniteQueryOptions(api.users, {
+      queryKey: ["users"],
+      operation: "getById",
+      infinite: {
+        initialPageParam: 0,
+        getNextPageParam: () => undefined,
+        args: (page, ctx) => ["42", { signal: ctx.signal, query: { cursor: page } }],
+      },
+    });
+    const many = createResourceInfiniteQueryOptions(api.users, {
+      queryKey: ["users"],
+      operation: "getMany",
+      infinite: {
+        initialPageParam: 0,
+        getNextPageParam: () => undefined,
+        args: (page, ctx) => [["a", "b"], { signal: ctx.signal, query: { cursor: page } }],
+      },
+    });
+    const by = createResourceInfiniteQueryOptions(api.users, {
+      queryKey: ["users"],
+      operation: "getBy",
+      infinite: {
+        initialPageParam: 0,
+        getNextPageParam: () => undefined,
+        args: (page, ctx) =>
+          ["name", "Ada", { signal: ctx.signal, query: { cursor: page } }] as [
+            "name",
+            string,
+            { signal: AbortSignal; query: { cursor: number } },
+          ],
+      },
+    });
+
+    const first = await call(byId.queryFn as never, 4);
+    const second = await call(many.queryFn as never, 5);
+    const third = await call(by.queryFn as never, 6);
+    release();
+
+    expect(new URL(first.url).pathname).toBe("/users/42");
+    expect(new URL(first.url).searchParams.get("cursor")).toBe("4");
+    expect(new URL(second.url).pathname).toBe("/users");
+    expect(new URL(second.url).searchParams.getAll("id")).toEqual(["a", "b"]);
+    expect(new URL(second.url).searchParams.get("cursor")).toBe("5");
+    expect(new URL(third.url).pathname).toBe("/users");
+    expect(new URL(third.url).searchParams.get("name")).toBe("Ada");
+    expect(new URL(third.url).searchParams.get("cursor")).toBe("6");
+  });
+});
