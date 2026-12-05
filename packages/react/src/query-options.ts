@@ -336,8 +336,12 @@ function assertNoBinaryIdentity(identity: readonly unknown[]): void {
 }
 
 /**
- * Data-defining identity: exact arguments minus transport-only request controls, with an empty options
- * object and trailing `undefined`s dropped so equivalent calls share one cache entry.
+ * Data-defining identity: exact arguments minus transport-only request controls (`signal`,
+ * `timeout`, `retry`, `idempotencyKey`, `onTransfer`, `transfer`, `maxResponseSize`, `headers`,
+ * and `meta`), with an empty options object and trailing `undefined`s dropped so equivalent calls
+ * share one cache entry. Per-call headers and meta still go out on the request; they are not
+ * identity, so a credential cannot become a cache key or a dehydrated payload. Put a non-secret
+ * variant (locale, tenant, flag) in `scope` or `keyParts`. `params` and `query` stay.
  */
 export function normalizeIdentity(values: readonly unknown[], info: OperationInfo): unknown[] {
   const result = [...values];
@@ -353,6 +357,8 @@ export function normalizeIdentity(values: readonly unknown[], info: OperationInf
       onTransfer: _onTransfer,
       transfer: _transfer,
       maxResponseSize: _maxResponseSize,
+      headers: _headers,
+      meta: _meta,
       ...rest
     } = result[index] as Record<string, unknown>;
     result[index] = Object.keys(rest).length === 0 ? undefined : rest;
