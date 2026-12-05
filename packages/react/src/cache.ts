@@ -6,7 +6,18 @@ export type CompleteEntityMapping<T> = (
   response: T,
 ) => { id: unknown; entity: unknown } | undefined;
 
-/** Invalidate lists. A caller may explicitly map a complete entity to seed its detail. */
+/**
+ * Lists and infinite lists are one invalidation. Details, custom reads, and other resources
+ * are not included; callers still seed or invalidate a detail explicitly.
+ */
+function invalidateListsAndInfinites(client: QueryClient, keys: ResourceKeyFactory): Promise<void> {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: keys.lists() }),
+    client.invalidateQueries({ queryKey: keys.infinites() }),
+  ]).then(() => undefined);
+}
+
+/** Invalidate lists and infinite lists. A caller may explicitly map a complete entity to seed its detail. */
 export async function syncCacheAfterCreate<T>(
   client: QueryClient,
   keys: ResourceKeyFactory,
@@ -15,10 +26,10 @@ export async function syncCacheAfterCreate<T>(
 ): Promise<void> {
   const mapped = mapEntity?.(data);
   if (mapped && mapped.id != null) client.setQueryData(keys.detail(mapped.id), mapped.entity);
-  await client.invalidateQueries({ queryKey: keys.lists() });
+  await invalidateListsAndInfinites(client, keys);
 }
 
-/** Invalidate detail and lists unless the caller explicitly supplies a complete entity. */
+/** Invalidate detail and lists (including infinite lists) unless the caller explicitly supplies a complete entity. */
 export async function syncCacheAfterUpdate<T>(
   client: QueryClient,
   keys: ResourceKeyFactory,
@@ -35,15 +46,15 @@ export async function syncCacheAfterUpdate<T>(
   } else if (variables.id != null) {
     await client.invalidateQueries({ queryKey: keys.detail(variables.id) });
   }
-  await client.invalidateQueries({ queryKey: keys.lists() });
+  await invalidateListsAndInfinites(client, keys);
 }
 
-/** Remove the deleted detail and invalidate lists. */
+/** Remove the deleted detail and invalidate lists and infinite lists. */
 export async function syncCacheAfterDelete(
   client: QueryClient,
   keys: ResourceKeyFactory,
   id: unknown,
 ): Promise<void> {
   await client.removeQueries({ queryKey: keys.detail(id) });
-  await client.invalidateQueries({ queryKey: keys.lists() });
+  await invalidateListsAndInfinites(client, keys);
 }

@@ -203,7 +203,7 @@ Use native `useQuery` with the Core operation directly when a full response is r
 
 ## Keys, filters, pagination, and cache
 
-List keys remain `[...scope, ...queryKey, "list", query?]`; detail keys remain `[...scope, ...queryKey, "detail", id]` (extra arguments follow the id). Other reads use `[...scope, ...queryKey, "operation", name, ...identity]`. Identity is the exact argument tuple minus the signal; an empty options object and trailing `undefined`s are dropped, so `getById("42")` and `getById("42", {})` share one entry, and `invalidateDetail("42")` also covers keyed variants such as `[..., "detail", "42", { query }]`. `query: { active: true }` is a short form for the ordinary `getAll({ query })` call and is included in the list key. Use either `query` or `args`, not both. With `args`, all tuple values except top-level AbortSignals are included by default. `keyParts` overrides that derivation and is mandatory for argument builders.
+List keys remain `[...scope, ...queryKey, "list", query?]`; detail keys remain `[...scope, ...queryKey, "detail", id]` (extra arguments follow the id). Other reads use `[...scope, ...queryKey, "operation", name, ...identity]`. Identity is the exact argument tuple minus transport-only controls: `signal`, `timeout`, `retry`, `idempotencyKey`, `onTransfer`, `transfer`, `maxResponseSize`, `headers`, and `meta`. An empty options object and trailing `undefined`s are dropped, so `getById("42")` and `getById("42", {})` share one entry, and `invalidateDetail("42")` also covers keyed variants such as `[..., "detail", "42", { query }]`. `params` and `query` stay in the key. Per-call `headers` and `meta` are sent on the request and are not part of the key, so two `Authorization` tokens for the same arguments share one entry and neither token is written into dehydrated state. `query: { active: true }` is a short form for the ordinary `getAll({ query })` call and is included in the list key. Use either `query` or `args`, not both. With `args`, tuple values are included except those transport-only controls. `keyParts` overrides that derivation and is mandatory for argument builders.
 
 ```tsx
 const page = useResourceQuery(api.users, {
@@ -215,7 +215,7 @@ const page = useResourceQuery(api.users, {
 // For cursor pagination, use query: { cursor } instead. Core's page/cursor envelope is preserved.
 ```
 
-Use distinct scopes for clients, tenants, backends, or authorization contexts. If headers or request context change the response, include that context in `scope` or `keyParts`. Apixa does not infer identity from arbitrary runtime objects. Keys are copied, never mutated. TanStack's default deterministic hashing handles equivalent serializable objects.
+Use distinct scopes for clients, tenants, backends, or authorization contexts. If a non-secret header or request context changes the response (a locale, a tenant, a feature flag), include that context in `scope` or `keyParts`. Do not put secrets in `scope` or `keyParts`: those values are the cache key and are dehydrated. Apixa does not infer identity from arbitrary runtime objects. Keys are copied, never mutated. TanStack's default deterministic hashing handles equivalent serializable objects.
 
 ```tsx
 await users.invalidate(); // all resource queries; active ones normally refetch
@@ -295,7 +295,7 @@ await posts.fetchPreviousPage();
 - The key is `[...scope, ...queryKey, "infinite", operation, ...keyParts]`: never shared with a
   regular list (`InfiniteData` vs `T[]`) and never including the page parameter. Put filters that
   change results in `queryKey` or `keyParts`.
-- `invalidate()`, `invalidateLists()`, and mutation `invalidate: "lists"` include infinite lists.
+- `invalidate()`, `invalidateLists()`, and mutation `invalidate: "lists"` include infinite lists. The advanced write helpers do the same: `syncCacheAfterCreate`, `syncCacheAfterUpdate`, `syncCacheAfterDelete`, and `createOptions` / `updateOptions` / `deleteOptions`.
 - The mode is fixed for a mounted component: switching `infinite` on or off throws (hook order
   never changes). Use a different component or React `key`.
 
@@ -364,7 +364,17 @@ escape hatch. A [working SSR verification fixture](../../tests/fixtures/browser-
 
 ## Cancellation, retries, and errors
 
-TanStack's signal is forwarded to standard Core read operations (and infinite pages), so a key change (search, page), an unmount, or `users.cancel()` aborts the obsolete request; TanStack reverts the query state instead of reporting an error, and an intentional abort is not retried. Core combines it with its timeout and preserves its own `HttpError`, `TimeoutError`, `AbortError`, and other error classes. Cancelling through `queryClient.cancelQueries` aborts an in-flight request. A custom read's argument builder must forward `signal` explicitly. Core retry and TanStack retry are separate layers: a Core retry repeats a transport attempt within one operation call; a TanStack retry repeats the operation call. Set one layer deliberately if exact attempt counts matter. Native `throwOnError` supports React error boundaries.
+TanStack's signal is forwarded to standard Core read operations (and infinite pages), so a key change (search, page), an unmount, or `users.cancel()` aborts the obsolete request; TanStack reverts the query state instead of reporting an error, and an intentional abort is not retried. Core combines it with its timeout and preserves its own `HttpError`, `TimeoutError`, `AbortError`, and other error classes. Cancelling through `queryClient.cancelQueries` aborts an in-flight request. A custom read's argument builder must forward `signal` explicitly. Native `throwOnError` supports React error boundaries.
+
+Query retries and transport retries are separate budgets. Apixa leaves TanStack's numeric defaults in place.
+
+A mounted query observer uses TanStack's retryer. In the browser (`window` is defined and the runtime is not Deno) the default is 3 retries after the first failure, so four `queryFn` calls. On the server (no `window`, or a Deno global) that same observer retries 0 times: one `queryFn` call. The default predicate does not look at status or error class, so a 404, a 400, and a `SchemaValidationError` are retried in the browser. The delay is TanStack's default: 1s, then 2s, then 4s, capped at 30s, unless you set `retryDelay`. `new QueryClient()` does not set `retry`. Pass `retry: false` or a predicate on the client or the query when you want a different budget.
+
+`prefetchQuery` and `fetchQuery` set `retry: false` when `retry` is left unset, and `prefetchResourceQuery` / `prefetchResourceInfiniteQuery` go through those methods. A failed prefetch or imperative fetch does not retry unless you pass `retry`. A query that misses in the browser after hydration still uses the mounted observer default of 3.
+
+Core `retry` is off unless the operation or the call sets it. It adds transport attempts inside one `queryFn` call. `count` is the number of additional attempts after the first. `POST` and `PATCH` are not included unless the policy lists them. Each TanStack attempt is one Core call, and each Core call may perform `1 + count` HTTP attempts for a method Core will retry. A browser observer left at its default of 3, with Core `retry: { count: 2 }`, can make `(1 + 3) × (1 + 2)` HTTP attempts (12). A write stays at one HTTP attempt per TanStack try unless `POST` or `PATCH` is listed.
+
+Mutations retry only when you set `retry`. TanStack's mutation default is 0. Set it only for a write that is safe to repeat. A create without Core `idempotency` would send another POST. When the operation has `idempotency`, Apixa creates one key per call and reuses it on every TanStack retry (`options.idempotencyKey`); a key you pass in the call options wins. Core transport retries inside one attempt reuse that key too.
 
 ## Mutations: `useResourceMutation`
 
@@ -372,7 +382,7 @@ TanStack's signal is forwarded to standard Core read operations (and infinite pa
 const users = useResourceMutation(api.users, {
   queryKey: ["users"],
   mutations: {
-    create: { onSuccess: (user) => toast(user.name), retry: 1 },
+    create: { onSuccess: (user) => toast(user.name) },
     update: { invalidate: "lists" },
     archive: { onError: (error) => console.error(error) },
     exportUser: { mutationFn: async (id: string) => exporter.run(id) }, // client-only
@@ -412,10 +422,13 @@ users.states.exportUser.data;
   `MutationObserver`s) and follows QueryClient, resource, and option changes.
 - Mutation keys: `[...scope, ...queryKey, "mutation", op]`. Apixa's `scope` is the key prefix;
   TanStack's serial-execution `scope: { id }` belongs inside an operation's config.
-- Writes are not retried unless configured (TanStack's default). When the Core operation has
-  `idempotency` configured, Apixa creates one key per call and passes it on every TanStack retry
-  (`options.idempotencyKey`), so retries of one logical write share a key. Core transport retries
-  inside an attempt reuse it too. A key you pass in the call options wins.
+- Writes are not retried unless you set `retry` (TanStack's mutation default is 0). Retry a
+  write only when repeating it is safe; leave `retry` unset on a create that has no Core
+  `idempotency`, or the retry is another POST. When `idempotency` is configured, Apixa creates
+  one key per call and passes it on every TanStack retry (`options.idempotencyKey`), so retries
+  of one logical write share a key. Core transport retries inside an attempt reuse it too. A key
+  you pass in the call options wins. Query budgets are under
+  [Cancellation, retries, and errors](#cancellation-retries-and-errors).
 
 **Invalidation** (after success only, awaited before your `onSuccess`): writes and client-only
 operations default to `"all"` (every query under the resource key). Reads use `useResourceQuery`.
