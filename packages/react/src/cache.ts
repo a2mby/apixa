@@ -1,21 +1,36 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { ResourceKeyFactory } from "./types.js";
 
+/**
+ * TanStack 5 invalidates every match, then refetches only active observers. That refetch
+ * cancels a fetch already in flight (`cancelRefetch` defaults to true). An inactive query
+ * that is already fetching is left running. Its pre-write response then lands through
+ * `setData`, which clears `isInvalidated` and replaces the cache. Cancel those inactive
+ * fetches first. `revert` restores the entry to the state from before that fetch and drops
+ * a response that resolves later. Idle inactive queries are not fetched. Active observers
+ * stay on TanStack's own refetch.
+ */
+async function invalidateListsAndInfinites(
+  client: QueryClient,
+  keys: ResourceKeyFactory,
+): Promise<void> {
+  const inFlight = [keys.lists(), keys.infinites()].flatMap((queryKey) =>
+    client
+      .getQueryCache()
+      .findAll({ queryKey })
+      .filter((query) => !query.isActive() && query.state.fetchStatus !== "idle"),
+  );
+  await Promise.all(inFlight.map((query) => query.cancel({ revert: true })));
+  await Promise.all([
+    client.invalidateQueries({ queryKey: keys.lists() }),
+    client.invalidateQueries({ queryKey: keys.infinites() }),
+  ]);
+}
+
 /** Explicitly map a response to a complete entity and its cache identity. */
 export type CompleteEntityMapping<T> = (
   response: T,
 ) => { id: unknown; entity: unknown } | undefined;
-
-/**
- * Lists and infinite lists are one invalidation. Details, custom reads, and other resources
- * are not included; callers still seed or invalidate a detail explicitly.
- */
-function invalidateListsAndInfinites(client: QueryClient, keys: ResourceKeyFactory): Promise<void> {
-  return Promise.all([
-    client.invalidateQueries({ queryKey: keys.lists() }),
-    client.invalidateQueries({ queryKey: keys.infinites() }),
-  ]).then(() => undefined);
-}
 
 /** Invalidate lists and infinite lists. A caller may explicitly map a complete entity to seed its detail. */
 export async function syncCacheAfterCreate<T>(
