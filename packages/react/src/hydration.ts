@@ -8,25 +8,44 @@ import type { QueryClient } from "./query-client.js";
 
 export type { DehydratedState, DehydrateOptions };
 
-/**
- * Data that must not be handed to a Server -> Client boundary: a stream is single-use (serializing
- * it consumes it), a `Blob` / `File` / `ArrayBuffer` copies its bytes into the page payload, and
- * React 18 or older Next versions cannot serialize them at all. The client fetches such queries
- * itself; everything else is dehydrated exactly as before.
- */
-function isBinary(value: unknown): boolean {
-  if (value === null || typeof value !== "object") return false;
+/** Do not walk past this depth. A cycle is skipped, not thrown. */
+const DEHYDRATE_WALK_DEPTH = 16;
+
+function isBinaryLeaf(value: object): boolean {
   return (
     (typeof Blob !== "undefined" && value instanceof Blob) ||
     value instanceof ArrayBuffer ||
-    (typeof ReadableStream !== "undefined" && value instanceof ReadableStream)
+    (typeof ReadableStream !== "undefined" && value instanceof ReadableStream) ||
+    (typeof FormData !== "undefined" && value instanceof FormData) ||
+    ArrayBuffer.isView(value)
   );
 }
 
 /**
- * Serialize a (typically request-scoped) client's cache for `ApixaHydrationBoundary`. Queries whose
- * data is binary (`Blob`, `File`, `ArrayBuffer`) or a stream are left out; a `shouldDehydrateQuery`
- * option still applies on top (both must agree).
+ * Data that must not be handed to a Server -> Client boundary: a stream is single-use (serializing
+ * it consumes it), and a `Blob` / `File` / `ArrayBuffer` / typed array / `FormData` copies bytes
+ * into the page payload or collapses to `{}`. Nested values count. The client fetches such queries
+ * itself; everything else is dehydrated exactly as before.
+ */
+function isBinary(value: unknown): boolean {
+  const seen = new Set<object>();
+  const walk = (current: unknown, depth: number): boolean => {
+    if (current === null || typeof current !== "object") return false;
+    if (isBinaryLeaf(current)) return true;
+    if (depth > DEHYDRATE_WALK_DEPTH || seen.has(current)) return false;
+    seen.add(current);
+    for (const child of Array.isArray(current) ? current : Object.values(current)) {
+      if (walk(child, depth + 1)) return true;
+    }
+    return false;
+  };
+  return walk(value, 0);
+}
+
+/**
+ * Serialize a (typically request-scoped) client's cache for `ApixaHydrationBoundary`. A query is
+ * left out when its data is, or contains, a blob, binary view, `ArrayBuffer`, `FormData`, or stream.
+ * A `shouldDehydrateQuery` option still applies on top (both must agree).
  */
 export function dehydrate(client: QueryClient, options?: DehydrateOptions): DehydratedState {
   const shouldDehydrateQuery = options?.shouldDehydrateQuery ?? defaultShouldDehydrateQuery;
