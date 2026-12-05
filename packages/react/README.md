@@ -468,6 +468,38 @@ to entries that already have data (it never invents an entry), runs the Core ope
 native mutation lifecycle, and on failure removes **only that call's change**. Updaters receive
 raw cached data (not `select` output) and must return new objects.
 
+Updaters must be **pure**: no side effects, no mutation of their input, and the same output for the
+same input. Apixa may run an updater again whenever it recomputes an entry (a rollback, or server
+data arriving while calls are pending).
+
+Preparation is atomic. Apixa computes every affected value before it writes anything, so an updater
+that throws leaves every cache entry and Apixa's own bookkeeping exactly as they were. The error is
+rethrown as-is, the Core operation is never sent, and your `onMutate` does not run (`onError` does).
+The only side effect of a failed preparation is that fetches in flight for the targets were already
+cancelled. There is never a half-applied state to roll back, and no observer sees one.
+
+`optimistic.list` runs the same updater on **every** cached list under the resource's `list` prefix
+(plain lists and any `list(params)` variant), so those entries must share one raw shape. If one list
+is an array and another is a paginated object such as `{ items, total }`, an updater written for
+arrays throws on the object and the whole call fails to prepare. Give differently shaped entries
+their own updater with explicit `targets`:
+
+```ts
+optimistic: {
+  targets: ([body], keys) => [
+    { queryKey: keys.list(), exact: true, update: (users: User[]) => [...users, body] },
+    {
+      queryKey: keys.list({ page: 1 }),
+      exact: true,
+      update: (page: Page) => ({ items: [...page.items, body], total: page.total + 1 }),
+    },
+  ],
+},
+```
+
+Targets that match the same entry (a prefix and an exact key, say) apply in the order you list them,
+each on the previous result, and are rolled back together as one change.
+
 Concurrency: each entry keeps its last server data plus an ordered stack of optimistic changes.
 A failing call is removed from the stack and the entry is recomputed, so it never restores a stale
 snapshot over another call's change (A fails after B succeeded → B's change stays). Server data

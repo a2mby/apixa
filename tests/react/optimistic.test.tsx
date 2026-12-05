@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
-import type { QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
-import { OptimisticLayers } from "../../packages/react/src/optimistic.js";
+import { createResourceKeys } from "../../packages/react/src/keys.js";
+import { OptimisticLayers, type OptimisticTarget } from "../../packages/react/src/optimistic.js";
 import { createResourceQueryOptions } from "../../packages/react/src/query-options.js";
 import { useResource } from "../../packages/react/src/use-resource.js";
 import { useResourceMutation } from "../../packages/react/src/use-resource-mutation.js";
@@ -517,5 +518,391 @@ describe("callback composition", () => {
           update: { optimistic: { detail: ([id]) => id } },
         },
       }));
+  });
+});
+
+const keys = createResourceKeys({ queryKey: ["users"] });
+const ada: User = { id: "1", name: "Ada", role: "dev" };
+const grace: User = { id: "2", name: "Grace", role: "dev" };
+const linus = { name: "Linus", role: "dev" };
+type Page = { items: User[]; total: number };
+
+/** Records every data write (fetch result or `setQueryData`), by query hash. */
+function recordDataWrites(client: QueryClient) {
+  const writes: string[] = [];
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.action.type === "success") {
+      writes.push(event.query.queryHash);
+    }
+  });
+  return { writes, unsubscribe };
+}
+
+const rowIds = (client: QueryClient, key: readonly unknown[]) =>
+  client.getQueryData<User[]>(key)!.map((u) => u.id);
+
+describe("atomic optimistic preparation (declarative)", () => {
+  const first = keys.list(); // cached first, so its update is prepared first
+  const second = keys.list({ page: 1 });
+
+  /** `list` updaters that only understand arrays, with spies on the consumer's callbacks. */
+  function setupLists(seedCache: (client: QueryClient) => void) {
+    const backend = controlledServer();
+    const client = newClient();
+    seedCache(client);
+    const onMutate = vi.fn();
+    const onError = vi.fn();
+    const hook = renderHook(
+      () =>
+        useResourceMutation(backend.resource, {
+          queryKey: ["users"],
+          mutations: {
+            create: {
+              invalidate: false,
+              optimistic: { list: (users, [body]) => [...users, { id: "temp", ...body }] },
+              onMutate,
+              onError,
+            },
+            delete: {
+              invalidate: false,
+              optimistic: { list: (users, [id]) => users.filter((u) => u.id !== id) },
+            },
+          },
+        }),
+      { wrapper: wrap(client) },
+    );
+    return { ...backend, client, hook, onMutate, onError };
+  }
+
+  it("updates every cached list with a compatible shape, and rolls them all back together", async () => {
+    const { client, hook, pending } = setupLists((c) => {
+      c.setQueryData(first, [ada]);
+      c.setQueryData(second, [grace]);
+    });
+    const { writes, unsubscribe } = recordDataWrites(client);
+    await start(() => hook.result.current.create(linus));
+    expect(rowIds(client, first)).toEqual(["1", "temp"]);
+    expect(rowIds(client, second)).toEqual(["2", "temp"]);
+    expect(writes).toHaveLength(2); // the recorder does see real writes
+    await act(() => pending[0]!.fail());
+    expect(rowIds(client, first)).toEqual(["1"]);
+    expect(rowIds(client, second)).toEqual(["2"]);
+    expect(layers(client)).toBe(0);
+    unsubscribe();
+  });
+
+  // Whichever list is prepared first, the incompatible one must not leave the other half-updated.
+  it.each([
+    ["array list cached first", [first, second]],
+    ["paginated list cached first", [second, first]],
+  ] as const)("an incompatible shape changes nothing (%s)", async (_name, order) => {
+    const array = [ada];
+    const paged: Page = { items: [grace], total: 1 };
+    const { client, hook, resource, onMutate, onError } = setupLists((c) => {
+      for (const key of order) c.setQueryData(key, key === first ? array : paged);
+    });
+    const { writes, unsubscribe } = recordDataWrites(client);
+
+    const [call] = await start(() => hook.result.current.create(linus));
+    // `[...users]` over a `{ items, total }` object: the updater throws a TypeError.
+    await expect(call).rejects.toBeInstanceOf(TypeError);
+
+    expect(client.getQueryData(first)).toBe(array); // same reference: never rewritten
+    expect(client.getQueryData(second)).toBe(paged);
+    expect(writes).toEqual([]); // no temporary partial write, not even one that was rolled back
+    expect(layers(client)).toBe(0); // no layer registered
+    expect(resource.create).not.toHaveBeenCalled(); // no transport request
+    expect(onMutate).not.toHaveBeenCalled(); // the consumer's onMutate runs after preparation
+    expect(onError).toHaveBeenCalledTimes(1); // the failure still reaches onError
+    expect(onError.mock.calls[0]![0]).toBeInstanceOf(TypeError);
+    unsubscribe();
+  });
+
+  it("keeps an earlier concurrent mutation intact when a later one fails to prepare", async () => {
+    const { client, hook, resource, pending } = setupLists((c) => {
+      c.setQueryData(first, [ada, grace]);
+    });
+    const [deleted] = await start(() => hook.result.current.delete("1")); // A
+    expect(rowIds(client, first)).toEqual(["2"]);
+    // B's list now contains an incompatible entry, so B cannot prepare (and so does not send).
+    const paged: Page = { items: [], total: 0 };
+    act(() => {
+      client.setQueryData(second, paged);
+    });
+    const [created] = await start(() => hook.result.current.create(linus));
+    await expect(created).rejects.toBeInstanceOf(TypeError);
+    expect(resource.create).not.toHaveBeenCalled();
+    expect(rowIds(client, first)).toEqual(["2"]); // A's change is untouched
+    expect(layers(client)).toBe(1); // only A's entry is registered
+    await act(() => pending[0]!.fail()); // A's rollback is independent of B's failure
+    await expect(deleted).rejects.toThrow("delete failed");
+    expect(rowIds(client, first)).toEqual(["1", "2"]);
+    expect(client.getQueryData(second)).toBe(paged);
+    expect(layers(client)).toBe(0);
+  });
+
+  it("independent concurrent mutations roll back independently across lists", async () => {
+    const { client, hook, pending } = setupLists((c) => {
+      c.setQueryData(first, [ada, grace]);
+      c.setQueryData(second, [ada, grace]);
+    });
+    await start(() => hook.result.current.create(linus)); // A
+    await start(() => hook.result.current.delete("1")); // B
+    expect(rowIds(client, first)).toEqual(["2", "temp"]);
+    expect(rowIds(client, second)).toEqual(["2", "temp"]);
+    await act(() => pending[0]!.fail()); // A fails: only A's change goes
+    expect(rowIds(client, first)).toEqual(["2"]);
+    expect(rowIds(client, second)).toEqual(["2"]);
+    await act(() => pending[1]!.ok());
+    expect(rowIds(client, first)).toEqual(["2"]);
+    expect(layers(client)).toBe(0);
+  });
+
+  it("different list shapes use explicit targets, each with its own updater", async () => {
+    const backend = controlledServer();
+    const client = newClient();
+    const infinite: InfiniteData<User[]> = { pages: [[ada], [grace]], pageParams: [0, 1] };
+    const paged: Page = { items: [ada], total: 1 };
+    client.setQueryData(first, [ada]);
+    client.setQueryData(second, paged);
+    client.setQueryData(keys.infinite("getAll"), infinite);
+    const { result } = renderHook(
+      () =>
+        useResourceMutation(backend.resource, {
+          queryKey: ["users"],
+          mutations: {
+            create: {
+              invalidate: false,
+              optimistic: {
+                targets: (_args, k) => [
+                  {
+                    queryKey: k.list(),
+                    exact: true,
+                    update: (users: User[]) => [...users, { id: "temp", ...linus }],
+                  },
+                  {
+                    queryKey: k.list({ page: 1 }),
+                    exact: true,
+                    update: (page: Page) => ({
+                      items: [...page.items, { id: "temp", ...linus }],
+                      total: page.total + 1,
+                    }),
+                  },
+                  {
+                    queryKey: k.infinites(),
+                    update: (data: InfiniteData<User[]>) => ({
+                      ...data,
+                      pages: [
+                        [{ id: "temp", ...linus }, ...data.pages[0]!],
+                        ...data.pages.slice(1),
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      { wrapper: wrap(client) },
+    );
+    await start(() => result.current.create(linus));
+    expect(rowIds(client, first)).toEqual(["1", "temp"]);
+    expect(client.getQueryData<Page>(second)).toMatchObject({ total: 2 });
+    expect(
+      client.getQueryData<InfiniteData<User[]>>(keys.infinite("getAll"))!.pages[0],
+    ).toHaveLength(2);
+    await act(() => backend.pending[0]!.fail());
+    expect(client.getQueryData(first)).toEqual([ada]);
+    expect(client.getQueryData(second)).toEqual(paged);
+    expect(client.getQueryData(keys.infinite("getAll"))).toEqual(infinite);
+    expect(layers(client)).toBe(0);
+  });
+
+  it("a failing explicit target also leaves the other targets untouched", async () => {
+    const backend = controlledServer();
+    const client = newClient();
+    const array = [ada];
+    client.setQueryData(first, array);
+    client.setQueryData(["users", "operation", "stats"], { total: 1 });
+    const { result } = renderHook(
+      () =>
+        useResourceMutation(backend.resource, {
+          queryKey: ["users"],
+          mutations: {
+            create: {
+              invalidate: false,
+              optimistic: {
+                targets: (_args, k) => [
+                  { queryKey: k.list(), exact: true, update: (u: User[]) => [...u, ada] },
+                  {
+                    queryKey: k.operation("stats" as never),
+                    update: () => {
+                      throw new Error("stats updater failed");
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      { wrapper: wrap(client) },
+    );
+    const [call] = await start(() => result.current.create(linus));
+    await expect(call).rejects.toThrow("stats updater failed");
+    expect(client.getQueryData(first)).toBe(array);
+    expect(backend.resource.create).not.toHaveBeenCalled();
+    expect(layers(client)).toBe(0);
+  });
+});
+
+describe("OptimisticLayers.begin used directly", () => {
+  const listKey = keys.list();
+  const otherKey = keys.list({ page: 1 });
+  const add = (n: number) => (data: number[]) => [...data, n];
+  const target = (queryKey: readonly unknown[], update: OptimisticTarget["update"], exact = true) =>
+    ({ queryKey, exact, update }) satisfies OptimisticTarget;
+  const boom = new Error("updater failed");
+  const explode = () => {
+    throw boom;
+  };
+
+  it("rejects with the original error and leaves cache and registry unchanged", async () => {
+    const client = newClient();
+    const a = [1];
+    const b = [2];
+    client.setQueryData(listKey, a);
+    client.setQueryData(otherKey, b);
+    const { writes, unsubscribe } = recordDataWrites(client);
+    const registry = OptimisticLayers.for(client);
+
+    await expect(
+      registry.begin({}, [target(listKey, add(9)), target(otherKey, explode)]),
+    ).rejects.toBe(boom);
+
+    expect(client.getQueryData(listKey)).toBe(a);
+    expect(client.getQueryData(otherKey)).toBe(b);
+    expect(writes).toEqual([]);
+    expect(registry.size).toBe(0);
+    unsubscribe();
+  });
+
+  it("does not disturb layers other mutations already hold, and stays usable afterwards", async () => {
+    const client = newClient();
+    client.setQueryData(listKey, [1]);
+    client.setQueryData(otherKey, [1]);
+    const registry = OptimisticLayers.for(client);
+    const a = {};
+    await registry.begin(a, [target(listKey, add(2))]);
+    const visible = client.getQueryData(listKey);
+
+    const b = {};
+    await expect(
+      registry.begin(b, [target(listKey, add(3)), target(otherKey, explode)]),
+    ).rejects.toBe(boom);
+    expect(client.getQueryData(listKey)).toBe(visible); // A's value, not rewritten
+    expect(client.getQueryData(otherKey)).toEqual([1]);
+    expect(registry.size).toBe(1);
+
+    registry.settle(b, false); // settling a mutation that never registered is a no-op
+    expect(client.getQueryData(listKey)).toEqual([1, 2]);
+
+    await registry.begin(b, [target(listKey, add(3))]); // a later, valid begin works
+    expect(client.getQueryData(listKey)).toEqual([1, 2, 3]);
+    registry.settle(a, false);
+    expect(client.getQueryData(listKey)).toEqual([1, 3]);
+    registry.settle(b, true);
+    expect(registry.size).toBe(0);
+  });
+
+  it("checks an existing layer stack too: a throw anywhere in the preparation changes nothing", async () => {
+    const client = newClient();
+    client.setQueryData(listKey, [1]);
+    const registry = OptimisticLayers.for(client);
+    await registry.begin({}, [target(listKey, add(2))]);
+    const before = client.getQueryData(listKey);
+    await expect(registry.begin({}, [target(listKey, explode)])).rejects.toBe(boom);
+    expect(client.getQueryData(listKey)).toBe(before);
+    expect(registry.size).toBe(1);
+  });
+
+  it("skips entries without data and does nothing when no target matches", async () => {
+    const client = newClient();
+    const registry = OptimisticLayers.for(client);
+    await registry.begin({}, [target(["users", "list", "missing"], explode)]);
+    expect(registry.size).toBe(0);
+  });
+});
+
+describe("overlapping optimistic targets", () => {
+  const listKey = keys.list();
+  const add = (n: number) => (data: number[]) => [...data, n];
+  // The prefix target matches the same entry as the exact one below it.
+  const overlapping = (): OptimisticTarget[] => [
+    { queryKey: keys.lists(), update: add(2) },
+    { queryKey: listKey, exact: true, update: add(3) },
+    { queryKey: keys.lists(), update: (data: number[]) => data.map((n) => n * 10) },
+  ];
+
+  it("applies the updaters in target order, each on the previous result", async () => {
+    const client = newClient();
+    client.setQueryData(listKey, [1]);
+    const registry = OptimisticLayers.for(client);
+    await registry.begin({}, overlapping());
+    expect(client.getQueryData(listKey)).toEqual([10, 20, 30]);
+  });
+
+  it.each([
+    ["fails", false, [1]],
+    ["succeeds", true, [10, 20, 30]],
+  ] as const)(
+    "one mutation owns one layer per entry: settling when it %s",
+    async (_n, ok, expected) => {
+      const client = newClient();
+      client.setQueryData(listKey, [1]);
+      const registry = OptimisticLayers.for(client);
+      const token = {};
+      await registry.begin(token, overlapping());
+      registry.settle(token, ok);
+      expect(client.getQueryData(listKey)).toEqual(expected);
+      expect(registry.size).toBe(0); // nothing leaks, even though three targets matched
+    },
+  );
+
+  it("stacks on layers other mutations hold, and removes only its own", async () => {
+    const client = newClient();
+    client.setQueryData(listKey, [1]);
+    const registry = OptimisticLayers.for(client);
+    const a = {};
+    const b = {};
+    await registry.begin(a, [{ queryKey: listKey, exact: true, update: add(2) }]);
+    await registry.begin(b, [
+      { queryKey: keys.lists(), update: add(3) },
+      { queryKey: listKey, exact: true, update: add(4) },
+    ]);
+    expect(client.getQueryData(listKey)).toEqual([1, 2, 3, 4]);
+    registry.settle(a, false);
+    expect(client.getQueryData(listKey)).toEqual([1, 3, 4]);
+    registry.settle(b, false);
+    expect(client.getQueryData(listKey)).toEqual([1]);
+    expect(registry.size).toBe(0);
+  });
+
+  it("overlapping targets spanning several entries prepare each entry independently", async () => {
+    const client = newClient();
+    const other = keys.list({ page: 1 });
+    client.setQueryData(listKey, [1]);
+    client.setQueryData(other, [5]);
+    const registry = OptimisticLayers.for(client);
+    const token = {};
+    await registry.begin(token, [
+      { queryKey: keys.lists(), update: add(2) }, // both entries
+      { queryKey: other, exact: true, update: add(3) }, // only `other`
+    ]);
+    expect(client.getQueryData(listKey)).toEqual([1, 2]);
+    expect(client.getQueryData(other)).toEqual([5, 2, 3]);
+    registry.settle(token, false);
+    expect(client.getQueryData(listKey)).toEqual([1]);
+    expect(client.getQueryData(other)).toEqual([5]);
+    expect(registry.size).toBe(0);
   });
 });
