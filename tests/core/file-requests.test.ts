@@ -107,6 +107,73 @@ describe("automatic multipart on builtin writes", () => {
     ]);
   });
 
+  it("createMany applies fileFields aliases and multipart.jsonFields to every item, like create", async () => {
+    const { api, seen } = setup({
+      fileFields: { avatar: { name: "profile_image" }, documents: {}, banner: {} },
+      multipart: { jsonFields: ["firstName"] },
+    });
+    const record = (name: string, extra: Record<string, unknown> = {}) => ({
+      firstName: { given: name },
+      ...extra,
+    });
+    await api.users.create!(record("A", { avatar: file("1.txt") }));
+    await api.users.createMany!([
+      record("A", { avatar: file("1.txt"), documents: [file("d1.txt"), file("d2.txt")] }),
+      record("B"),
+    ]);
+    expect(entries(form(seen[0]!))).toEqual([
+      ["firstName", '{"given":"A"}'],
+      ["profile_image", "File(1.txt)"],
+    ]);
+    expect(entries(form(seen[1]!))).toEqual([
+      ["items[0][firstName]", '{"given":"A"}'],
+      ["items[0][profile_image]", "File(1.txt)"],
+      ["items[0][documents]", "File(d1.txt)"],
+      ["items[0][documents]", "File(d2.txt)"],
+      ["items[1][firstName]", '{"given":"B"}'],
+    ]);
+  });
+
+  it("createMany follows request key transforms for item keys, aliases and jsonFields", async () => {
+    const { api, seen } = setup(
+      {
+        fileFields: { avatar: { name: "ProfileImage" }, documents: {}, banner: {} },
+        multipart: { jsonFields: ["firstName"] },
+      },
+      { transforms: { request: { keys: "snake_case" } } },
+    );
+    await api.users.createMany!([
+      { firstName: { given: "A" }, avatar: file("1.txt"), documents: [file("d.txt")] },
+      { firstName: { given: "B" } },
+    ]);
+    expect(entries(form(seen[0]!))).toEqual([
+      ["items[0][first_name]", '{"given":"A"}'],
+      ["items[0][ProfileImage]", "File(1.txt)"],
+      ["items[0][documents]", "File(d.txt)"],
+      ["items[1][first_name]", '{"given":"B"}'],
+    ]);
+  });
+
+  it("createMany with dataFormat multipart and no files still uses the field rules", async () => {
+    const { api, seen } = setup({
+      fileFields: { avatar: { name: "profile_image" }, documents: {}, banner: {} },
+      operations: { createMany: { dataFormat: "multipart" } },
+    });
+    await api.users.createMany!([{ firstName: "A" }, { firstName: "B" }]);
+    expect(entries(form(seen[0]!))).toEqual([
+      ["items[0][firstName]", "A"],
+      ["items[1][firstName]", "B"],
+    ]);
+  });
+
+  it("createMany without binary values stays JSON, untouched by aliases", async () => {
+    const { api, seen } = setup({
+      fileFields: { avatar: { name: "profile_image" }, documents: {}, banner: {} },
+    });
+    await api.users.createMany!([{ firstName: "A", avatar: "kept" }]);
+    expect(seen[0]!.body).toBe('[{"firstName":"A","avatar":"kept"}]');
+  });
+
   it("does not touch bodyless operations", async () => {
     const { api, seen } = setup();
     await api.users.getAll!();

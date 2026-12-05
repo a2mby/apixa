@@ -136,6 +136,120 @@ describe("serializeMultipart rules", () => {
     ]);
   });
 
+  describe("top-level array body (createMany) applies the same field rules to every item", () => {
+    const rules = runtime({
+      aliases: new Map([["avatar", "profile_image"]]),
+      jsonFields: new Set(["meta"]),
+    });
+
+    it("applies verbatim aliases inside items[i][...]", () => {
+      const form = serializeMultipart(
+        [
+          { name: "a", avatar: file("1.txt") },
+          { name: "b", avatar: file("2.txt") },
+        ],
+        rules,
+      );
+      expect(parts(form)).toEqual([
+        ["items[0][name]", "a"],
+        ["items[0][profile_image]", "File(1.txt)"],
+        ["items[1][name]", "b"],
+        ["items[1][profile_image]", "File(2.txt)"],
+      ]);
+    });
+
+    it("sends jsonFields as one JSON part per item", () => {
+      const form = serializeMultipart(
+        [
+          { name: "a", meta: { k: [1, 2] } },
+          { name: "b", meta: { k: [] } },
+        ],
+        rules,
+      );
+      expect(parts(form)).toEqual([
+        ["items[0][name]", "a"],
+        ["items[0][meta]", '{"k":[1,2]}'],
+        ["items[1][name]", "b"],
+        ["items[1][meta]", '{"k":[]}'],
+      ]);
+    });
+
+    it("handles items with and without the configured fields", () => {
+      const form = serializeMultipart(
+        [{ name: "a" }, { avatar: file("1.txt"), meta: undefined }, { avatar: null, meta: null }],
+        rules,
+      );
+      expect(parts(form)).toEqual([
+        ["items[0][name]", "a"],
+        ["items[1][profile_image]", "File(1.txt)"],
+        ["items[2][profile_image]", ""],
+        ["items[2][meta]", "null"],
+      ]);
+    });
+
+    it("renames only an item's own keys, not nested keys or other items' values", () => {
+      const form = serializeMultipart([{ nested: { avatar: file("n.txt") }, tags: ["x"] }], rules);
+      expect(parts(form)).toEqual([
+        ["items[0][nested][avatar]", "File(n.txt)"],
+        ["items[0][tags][]", "x"],
+      ]);
+    });
+
+    it("keeps the previous encoding for items that are not plain objects", () => {
+      const form = serializeMultipart(["a", 1, null, file("f.txt"), [file("g.txt")]], rules);
+      expect(parts(form)).toEqual([
+        ["items[0]", "a"],
+        ["items[1]", "1"],
+        ["items[2]", ""],
+        ["items[3]", "File(f.txt)"],
+        ["items[4]", "File(g.txt)"],
+      ]);
+    });
+
+    it("keeps item notation under the other multipart options", () => {
+      const form = serializeMultipart(
+        [{ tags: ["a", "b"], note: null, avatar: [file("1"), file("2")] }],
+        { ...rules, options: { nulls: "omit", arrays: "indices" } },
+      );
+      expect(parts(form)).toEqual([
+        ["items[0][tags][0]", "a"],
+        ["items[0][tags][1]", "b"],
+        ["items[0][profile_image]", "File(1)"],
+        ["items[0][profile_image]", "File(2)"],
+      ]);
+    });
+
+    it("reports errors by item path without leaking values", () => {
+      expect(() =>
+        serializeMultipart([{ name: "a" }, { meta: { f: file("secret.txt") } }], rules),
+      ).toThrow(
+        expect.objectContaining({
+          name: "SerializationError",
+          path: "$[1].meta",
+          message: expect.not.stringContaining("secret"),
+        }),
+      );
+      expect(() => serializeMultipart([{ meta: { n: 1n } }], rules)).toThrow(SerializationError);
+      expect(() => serializeMultipart([{ fn: () => 1 }], rules)).toThrow(
+        expect.objectContaining({ path: "$[0].fn" }),
+      );
+    });
+
+    it("rejects an item that contains itself", () => {
+      const item: Record<string, unknown> = { name: "a" };
+      item.self = item;
+      expect(() => serializeMultipart([item], rules)).toThrow(
+        expect.objectContaining({ path: "$[0].self" }),
+      );
+    });
+
+    it("does not mutate the items", () => {
+      const items = [{ avatar: file("a"), meta: { k: 1 } }];
+      serializeMultipart(items, rules);
+      expect(Object.keys(items[0]!)).toEqual(["avatar", "meta"]);
+    });
+  });
+
   it("does not mutate the caller's body", () => {
     const body = { avatar: file("a"), nested: { list: ["x"] } };
     const snapshot = structuredClone({ nested: body.nested });

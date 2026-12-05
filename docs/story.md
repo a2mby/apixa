@@ -2,6 +2,10 @@
 
 Project log. Newest entry first.
 
+## 2026-12-05 — Files: `createMany` applies aliases and `jsonFields`
+
+A Files audit of `12b8142` found that almost the whole file feature (v1.1–v1.8) already exists in v3, and that the remaining work is correctness, backend compatibility and documentation, not a new subsystem. The first confirmed defect: the multipart serializer sent a top-level array body (`createMany`) through the generic value encoder, so `fileFields[name].name` aliases and `multipart.jsonFields`, which `create` honored, were skipped. `create` sent `profile_image`; `createMany` sent `items[0][avatar]`. Each item now goes through the same field rules (`items[i][<alias>]`, one JSON part per `jsonFields` entry); other item kinds and every body without aliases or `jsonFields` encode as before. Observable wire change for existing alias users; see `CHANGELOG.md`. Still open from the audit: mock/live serialization parity, a clear error for buffers in file fields, rejecting a per-call `dataFormat`, and optional file-array naming.
+
 ## 2026-12-04 — Numeric versioning policy
 
 Adopted the [versioning and release policy](./guides/humans/contributing/publish-a-release.md)

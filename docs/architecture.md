@@ -284,12 +284,13 @@ A stored `string` is not accepted as a file input — omit the key to keep the f
 | array of scalars                                                | `key[]`; `multipart.arrays` → `"indices"` (`key[0]`) / `"repeat"` |
 | array of objects                                                | `key[0][field]`                                                   |
 | array of files                                                  | repeated `key` (or alias)                                         |
-| top-level array body (`createMany`)                             | `items[0][field]`                                                 |
+| top-level array body (`createMany`)                             | `items[0][field]`; aliases and `jsonFields` apply per item        |
 | `multipart.jsonFields` entry                                    | one part with `JSON.stringify(value)`                             |
 | function, symbol, class instance, `FileList`, cycle, depth > 32 | `SerializationError` with the path only                           |
 
-`fileFields[name].name` aliases a top-level part name verbatim; `multipart` (resource, overridable
-per operation) holds `jsonFields`, `nulls` and `arrays`. Aliases and `jsonFields` use public field
+`fileFields[name].name` aliases a top-level part name verbatim (inside `items[i][...]` for a
+`createMany` body, so `create` and `createMany` send the same field names); `multipart` (resource,
+overridable per operation) holds `jsonFields`, `nulls` and `arrays`. Aliases and `jsonFields` use public field
 names and follow the request key transform. Serialization runs once per logical call: the built
 `FormData` is reused by every retry attempt, `ReadableStream` bodies are never retried, and the
 caller's object is never mutated. Convert a `FileList` explicitly (`Array.from(input.files)`) before
