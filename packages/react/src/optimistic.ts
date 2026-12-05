@@ -19,6 +19,22 @@ type Entry = {
   layers: Layer[];
 };
 
+/** What `begin` has worked out for one entry before it writes anything. */
+type PlannedEntry = {
+  query: Query;
+  /** The registry entry when other mutations already hold layers on this query. */
+  existing: Entry | undefined;
+  /** This mutation's updaters for the entry, in target order. */
+  updates: Array<(data: unknown) => unknown>;
+  /** The data the entry will show once this mutation's updaters have run. */
+  visible: unknown;
+};
+
+/** What the entry shows: its base with every layer applied in order. */
+function visibleData(entry: Entry): unknown {
+  return entry.layers.reduce<unknown>((data, layer) => layer.apply(data), entry.base);
+}
+
 /** A cache entry an optimistic update targets, and how it changes. */
 export type OptimisticTarget = {
   queryKey: QueryKey;
@@ -96,6 +112,16 @@ export class OptimisticLayers {
     return this.#entries.size;
   }
 
+  /**
+   * Applies one mutation's optimistic changes atomically: every affected value is computed before
+   * the cache or the registry is touched, so an updater that throws (for example a list updater
+   * meeting a cached shape it does not support) leaves both exactly as they were and its error
+   * propagates unchanged. In-flight fetches of the targets are cancelled first; that is the only
+   * effect a failed `begin` can have, and it never changes cached data.
+   *
+   * An entry matched by several targets gets one layer per mutation: the updaters run in target
+   * order, each seeing the previous one's result on top of the entry's existing layers.
+   */
   async begin(token: object, targets: readonly OptimisticTarget[]): Promise<void> {
     const cache = this.client.getQueryCache();
     const matches: Array<{ query: Query; update: (current: unknown) => unknown }> = [];
@@ -112,19 +138,37 @@ export class OptimisticLayers {
         this.client.cancelQueries({ queryKey: query.queryKey, exact: true }),
       ),
     );
+
+    // Prepare: pure, no await. Cache and registry stay untouched until every update has run.
+    const planned = new Map<string, PlannedEntry>();
     for (const { query, update } of matches) {
-      let entry = this.#entries.get(query.queryHash);
-      if (!entry) {
-        if (query.state.data === undefined) continue; // never invent data for an empty entry
-        entry = { query, base: query.state.data, layers: [] };
-        this.#entries.set(query.queryHash, entry);
+      let plan = planned.get(query.queryHash);
+      if (!plan) {
+        const existing = this.#entries.get(query.queryHash);
+        if (existing) {
+          plan = { query, existing, visible: visibleData(existing), updates: [] };
+        } else if (query.state.data !== undefined) {
+          plan = { query, existing: undefined, visible: query.state.data, updates: [] };
+        } else {
+          continue; // never invent data for an empty entry
+        }
+        planned.set(query.queryHash, plan);
       }
+      const apply = (data: unknown) => (data === undefined ? data : update(data));
+      plan.updates.push(apply);
+      plan.visible = apply(plan.visible);
+    }
+
+    // Commit: nothing below runs user code, so it cannot fail halfway through.
+    for (const [hash, plan] of planned) {
+      const entry = plan.existing ?? { query: plan.query, base: plan.query.state.data, layers: [] };
       entry.layers.push({
         token,
         committed: false,
-        apply: (data) => (data === undefined ? data : update(data)),
+        apply: (data) => plan.updates.reduce((value, apply) => apply(value), data),
       });
-      this.#write(entry);
+      this.#entries.set(hash, entry);
+      this.#writeValue(entry, plan.visible);
     }
     this.#subscribe();
   }
@@ -156,7 +200,10 @@ export class OptimisticLayers {
   }
 
   #write(entry: Entry): void {
-    const visible = entry.layers.reduce<unknown>((data, layer) => layer.apply(data), entry.base);
+    this.#writeValue(entry, visibleData(entry));
+  }
+
+  #writeValue(entry: Entry, visible: unknown): void {
     this.#writing = true;
     try {
       this.client.setQueryData(entry.query.queryKey, visible);
