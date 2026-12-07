@@ -29,6 +29,20 @@ During the v3 transition, `2.0.0` is the newest published stable version and npm
 - **Function operations:** `ctx.request()` with a method that does not match the operation's `kind`
   now rejects (a rejected promise, like `ctx.transfer()`) instead of throwing synchronously, so
   `ctx.request(...).catch(...)` sees the `ConfigError`.
+- **Files:** a `createMany` body sent as multipart now applies `fileFields` aliases and
+  `multipart.jsonFields` to every item, like `create` does. Before, aliases and `jsonFields` were
+  skipped for array bodies: with `fileFields: { avatar: { name: "profile_image" } }`, `create` sent
+  `profile_image` but `createMany` sent `items[0][avatar]`. **Observable wire change:** items now use
+  `items[0][profile_image]`, and a `jsonFields` entry becomes one JSON part per item. Backends that
+  worked around the old names must be updated. Resources without aliases or `jsonFields` are unchanged.
+- **Files:** per-field file rules (`fileFields[field].min` / `max`) now count each record of a
+  `createMany` on its own. Before, files were counted across the whole request, so
+  `docs: { max: 1 }` rejected two records that held one file each. A violation names the record
+  (`$[1].docs`) instead of `$.docs`. `fileLimits` (`maxFiles`, `maxTotalSize`, `maxBodySize`) still
+  count the whole request, single-record writes are unchanged, and only the builtin `createMany` is
+  read as a list of records: custom operations with an array body keep request-wide counting. Live and
+  mocked resources behave the same. Code that matched `error.violations[].path === "$.docs"` for a
+  bulk write must use the record path.
 
 ### Documentation and tests
 

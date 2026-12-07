@@ -172,9 +172,12 @@ export interface FileRules {
   minSize?: number;
   /** Largest allowed size in bytes per file. */
   maxSize?: number;
-  /** Fewest files of this field. Checked only when the field is present (not `undefined`/`null`). */
+  /**
+   * Fewest files of this field in one record. Checked only when the field is present (not
+   * `undefined`/`null`). In a `createMany` body every record is checked on its own.
+   */
   min?: number;
-  /** Most files of this field. */
+  /** Most files of this field in one record (each record of a `createMany` body on its own). */
   max?: number;
   /**
    * Allow-list, like an `<input accept>`: MIME types (`"application/pdf"`), wildcards (`"image/*"`)
@@ -195,7 +198,10 @@ export interface FileRules {
   filename?: "strict";
 }
 
-/** Request-level limits across all files (and raw bodies) of one call. */
+/**
+ * Request-level limits across all files (and raw bodies) of one call. They count the whole request,
+ * including every record of a `createMany`; per-field `min` / `max` are per record.
+ */
 export interface FileLimits {
   /** Sum of all file sizes (and of a raw `Blob` / buffer / stream body) in bytes. */
   maxTotalSize?: number;

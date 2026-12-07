@@ -1,6 +1,6 @@
 import { MAX_VIOLATIONS } from "../errors/validation-error.js";
 import type { FileViolation } from "../types/errors.js";
-import { collectFiles, type FoundFile } from "./collect.js";
+import { collectFiles, type CollectOptions, type FoundFile } from "./collect.js";
 import {
   baseMime,
   extMatches,
@@ -87,39 +87,58 @@ function checkFile(file: FoundFile, rules: ResolvedFieldRules, out: FileViolatio
 /**
  * Evaluate a request body against resolved rules. Reads metadata only. Returns every violation
  * (the caller caps the list); an empty array means nothing configured was broken.
+ *
+ * Per-field `min` / `max` count the files of one field in one body. With `options.records` (a bulk
+ * body such as `createMany`) each record is its own body: counts are per record and violation paths
+ * carry the record (`$[1].docs`). `fileLimits` (`maxFiles`, `maxTotalSize`, `maxBodySize`) always
+ * apply to the whole request.
  */
 export function validateRequestFiles(
   body: unknown,
   rules: ResolvedFileRules,
   metadata?: ReadonlyMap<Blob, { name: string; size: number; type: string }>,
+  options?: CollectOptions,
 ): FileViolation[] {
-  const found = collectFiles(body, rules.partNames, metadata);
+  const found = collectFiles(body, rules.partNames, metadata, options);
   const out: FileViolation[] = [];
-  const byField = new Map<string, FoundFile[]>();
+  // One group per record in a bulk body, otherwise one group for the whole body (key `undefined`).
+  const groups = new Map<number | undefined, Map<string, FoundFile[]>>();
   for (const file of found.files) {
+    const byField = groups.get(file.record) ?? new Map<string, FoundFile[]>();
     const list = byField.get(file.field) ?? [];
     list.push(file);
     byField.set(file.field, list);
+    groups.set(file.record, byField);
     const fieldRules = rules.fields.get(file.field);
     if (fieldRules) checkFile(file, fieldRules, out);
   }
-  for (const [field, fieldRules] of rules.fields) {
-    const files = byField.get(field) ?? [];
-    if (fieldRules.min !== undefined && found.present.has(field) && files.length < fieldRules.min) {
-      out.push({
-        code: "TOO_FEW_FILES",
-        path: `$.${field}`,
-        limit: fieldRules.min,
-        actual: files.length,
-      });
-    }
-    if (fieldRules.max !== undefined && files.length > fieldRules.max) {
-      out.push({
-        code: "TOO_MANY_FILES",
-        path: `$.${field}`,
-        limit: fieldRules.max,
-        actual: files.length,
-      });
+  const scopes: Array<number | undefined> = found.presentByRecord
+    ? [...new Set([...groups.keys(), ...found.presentByRecord.keys()])].sort(
+        (a, b) => (a ?? 0) - (b ?? 0),
+      )
+    : [undefined];
+  for (const record of scopes) {
+    const byField = groups.get(record);
+    const present = record === undefined ? found.present : found.presentByRecord?.get(record);
+    const prefix = record === undefined ? "$" : `$[${record}]`;
+    for (const [field, fieldRules] of rules.fields) {
+      const count = byField?.get(field)?.length ?? 0;
+      if (fieldRules.min !== undefined && present?.has(field) && count < fieldRules.min) {
+        out.push({
+          code: "TOO_FEW_FILES",
+          path: `${prefix}.${field}`,
+          limit: fieldRules.min,
+          actual: count,
+        });
+      }
+      if (fieldRules.max !== undefined && count > fieldRules.max) {
+        out.push({
+          code: "TOO_MANY_FILES",
+          path: `${prefix}.${field}`,
+          limit: fieldRules.max,
+          actual: count,
+        });
+      }
     }
   }
   const { maxFiles, maxTotalSize, maxBodySize } = rules.limits;

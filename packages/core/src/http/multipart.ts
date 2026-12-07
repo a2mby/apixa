@@ -122,8 +122,15 @@ export function serializeMultipart(
     }
   };
 
-  const appendRoot = (key: string, value: unknown, path: string) => {
-    const name = runtime.aliases.get(key) ?? key;
+  /**
+   * One field of a record: the body itself (`prefix` absent) or one `items[i]` of a top-level array.
+   * Aliases and `jsonFields` are keyed by the record's own field names, so both kinds of record
+   * share them; an alias replaces the field's name inside the item (`items[0][profile_image]`).
+   */
+  const appendField = (key: string, value: unknown, path: string, prefix?: string) => {
+    const field = runtime.aliases.get(key) ?? key;
+    const name = prefix === undefined ? field : `${prefix}[${field}]`;
+    const depth = prefix === undefined ? 1 : 2;
     if (runtime.jsonFields.has(key)) {
       if (value === undefined) return;
       if (containsBinary(value)) {
@@ -138,13 +145,28 @@ export function serializeMultipart(
       if (json !== undefined) form.append(name, json);
       return;
     }
-    appendValue(name, value, path, 1);
+    appendValue(name, value, path, depth);
+  };
+
+  const appendItem = (item: unknown, index: number) => {
+    const name = `items[${index}]`;
+    const path = `$[${index}]`;
+    // Only a plain object has fields to alias; any other item keeps the generic encoding.
+    if (!isPlainObject(item)) return appendValue(name, item, path, 1);
+    active.add(item);
+    try {
+      for (const [key, value] of Object.entries(item)) {
+        appendField(key, value, `${path}.${key}`, name);
+      }
+    } finally {
+      active.delete(item);
+    }
   };
 
   if (Array.isArray(body)) {
-    body.forEach((item, i) => appendValue(`items[${i}]`, item, `$[${i}]`, 1));
+    body.forEach(appendItem);
   } else if (isPlainObject(body)) {
-    for (const [key, value] of Object.entries(body)) appendRoot(key, value, `$.${key}`);
+    for (const [key, value] of Object.entries(body)) appendField(key, value, `$.${key}`);
   } else {
     unsupported("$", "a body that is not a plain object or array");
   }

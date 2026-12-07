@@ -721,6 +721,7 @@ function builtinOperation(
     } else if (name === "count") {
       call.fromHttp = (data, _status, response) => normalizeCount(data, response);
     } else if (name === "createMany") {
+      call.bulk = true;
       call.fromHttp = (data, _status, response) => toArray(data, response);
     } else if (name === "getById" || name === "create" || name === "update" || name === "patch") {
       call.fromHttp = (data, status, response) => {

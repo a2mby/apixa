@@ -257,6 +257,11 @@ export interface CallInput {
   intent?: (wire: { query?: Record<string, unknown>; body?: unknown }) => BuiltinIntent;
   /** The call came from `ctx.request()` inside a function operation: mocks route it by method + path. */
   routed?: boolean;
+  /**
+   * The body is a list of independent records (the builtin `createMany`): per-field file counts
+   * apply to each record. Any other array body keeps request-wide counting.
+   */
+  bulk?: boolean;
   /** Body encoding for this call (from `ctx.request`); overrides the operation's. */
   dataFormat?: DataFormat;
   /** Treat an HTTP 404 as a successful response for `fromHttp` to interpret (used by `exists`). */
@@ -1079,7 +1084,9 @@ export async function runOperation(
     const limitState: { error?: ValidationError } = {};
     let sendBody = hasBody ? wireBody : undefined;
     if (op.fileRules && hasBody) {
-      const violations = validateRequestFiles(wireBody, op.fileRules);
+      const violations = validateRequestFiles(wireBody, op.fileRules, undefined, {
+        records: call.bulk === true,
+      });
       if (violations.length > 0) throw fileValidationError(violations, { request });
       if (typeof ReadableStream !== "undefined" && wireBody instanceof ReadableStream) {
         const cap = streamLimit(op.fileRules);
