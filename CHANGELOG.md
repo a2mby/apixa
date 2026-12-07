@@ -43,6 +43,22 @@ During the v3 transition, `2.0.0` is the newest published stable version and npm
   read as a list of records: custom operations with an array body keep request-wide counting. Live and
   mocked resources behave the same. Code that matched `error.violations[].path === "$.docs"` for a
   bulk write must use the record path.
+- **Files, mocking:** a mocked request is now judged by the same encoding rules as a live one. Before,
+  `BigInt`, circular values, an invalid `Date`, `NaN` / `Infinity`, a `Map` or class instance, a
+  function or symbol, a `File` under `dataFormat: "json"`, a `File` inside a `jsonFields` entry, and raw
+  bytes in a file field were accepted by a mocked resource (raw bytes were stored as-is in the record)
+  and rejected with `SerializationError` once the real request ran. They now fail the same way on both,
+  before any record, id or virtual file changes. A test that passed against a mock with such a body
+  now fails and shows the bug the real request would have hit.
+- **Files:** raw bytes (`Uint8Array`, `ArrayBuffer`, typed arrays, `DataView`, `Buffer`,
+  `SharedArrayBuffer`) inside a body are rejected with one clear `SerializationError` (path, type, "wrap
+  the bytes in `new Blob([bytes])`") whether or not the body also holds a `File`; before, the text said
+  `as JSON` or `as multipart/form-data` depending on a sibling. A raw `Uint8Array` / `Blob` as the whole
+  body is still valid. Message text changed; the class, code and path did not.
+- **Files, mocking:** a builtin write on a mocked resource with a raw body (`Uint8Array`, `ArrayBuffer`,
+  `Blob`, `FormData`, `URLSearchParams`, a stream) is refused with `MOCK_INVALID_INPUT`. Before it stored
+  a meaningless record such as `{ "0": 1, "1": 2 }`. Nested files in a mocked write keep their explicit
+  `MOCK_INVALID_INPUT` refusal (documented in `docs/architecture.md`).
 
 ### Documentation and tests
 

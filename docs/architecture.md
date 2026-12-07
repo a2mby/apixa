@@ -283,20 +283,21 @@ A stored `string` is not accepted as a file input — omit the key to keep the f
 
 **Multipart encoding** (`http/multipart.ts`):
 
-| Value                                                           | Wire                                                              |
-| --------------------------------------------------------------- | ----------------------------------------------------------------- |
-| string, number, boolean, bigint                                 | text part (`String(value)`)                                       |
-| `Date`                                                          | ISO-8601 text                                                     |
-| `File` / `Blob`                                                 | file part; name, type, bytes kept (a bare `Blob` is `blob`)       |
-| `undefined`                                                     | omitted                                                           |
-| `null`                                                          | empty text part; `multipart.nulls: "omit"` drops it               |
-| nested object                                                   | `parent[child]`, recursively                                      |
-| array of scalars                                                | `key[]`; `multipart.arrays` → `"indices"` (`key[0]`) / `"repeat"` |
-| array of objects                                                | `key[0][field]`                                                   |
-| array of files                                                  | repeated `key` (or alias)                                         |
-| top-level array body (`createMany`)                             | `items[0][field]`; aliases and `jsonFields` apply per item        |
-| `multipart.jsonFields` entry                                    | one part with `JSON.stringify(value)`                             |
-| function, symbol, class instance, `FileList`, cycle, depth > 32 | `SerializationError` with the path only                           |
+| Value                                                                | Wire                                                              |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| string, number, boolean, bigint                                      | text part (`String(value)`)                                       |
+| `Date`                                                               | ISO-8601 text                                                     |
+| `File` / `Blob`                                                      | file part; name, type, bytes kept (a bare `Blob` is `blob`)       |
+| `undefined`                                                          | omitted                                                           |
+| `null`                                                               | empty text part; `multipart.nulls: "omit"` drops it               |
+| nested object                                                        | `parent[child]`, recursively                                      |
+| array of scalars                                                     | `key[]`; `multipart.arrays` → `"indices"` (`key[0]`) / `"repeat"` |
+| array of objects                                                     | `key[0][field]`                                                   |
+| array of files                                                       | repeated `key` (or alias)                                         |
+| top-level array body (`createMany`)                                  | `items[0][field]`; aliases and `jsonFields` apply per item        |
+| `multipart.jsonFields` entry                                         | one part with `JSON.stringify(value)`                             |
+| function, symbol, class instance, `FileList`, cycle, depth > 32      | `SerializationError` with the path only                           |
+| `Uint8Array`, `ArrayBuffer`, any view, `Buffer`, `SharedArrayBuffer` | `SerializationError` naming the path and type (see below)         |
 
 `fileFields[name].name` aliases a top-level part name verbatim (inside `items[i][...]` for a
 `createMany` body, so `create` and `createMany` send the same field names); `multipart` (resource,
@@ -306,6 +307,41 @@ names and follow the request key transform. Serialization runs once per logical 
 caller's object is never mutated. Convert a `FileList` explicitly (`Array.from(input.files)`) before
 passing it; Core takes native `File` values only, so form libraries such as React Hook Form work
 without an adapter.
+
+**File inputs.** A file is a `File` or a `Blob`, nothing else, in the types and at runtime. Raw
+bytes (`Uint8Array`, `ArrayBuffer`, `DataView`, any typed array, a Node `Buffer`, a
+`SharedArrayBuffer`) inside a body are rejected, live and mocked, with one `SerializationError`
+that names the path and the type and tells the caller to wrap them: `Unsupported binary value
+(Uint8Array) at $.avatar. Only File and Blob can be sent as files: wrap the bytes in new Blob([bytes])
+(or a File) first.` Core does not convert them: a `Blob` needs a `type`, and a `File` a name, which
+only the caller knows. The same values are valid as the **whole** body (`create(new Uint8Array())`,
+a raw upload) and as the content of a `Blob`.
+
+**One encodability contract for live and mocked requests** (`http/body.ts`). `planBody` resolves
+how a body is encoded (empty, caller-built form, raw, text, JSON, multipart, or the
+binary-under-`"json"` conflict). `serializeBody` encodes by that plan; `assertEncodable` judges by
+the same plan and the same walkers (`assertJsonSerializable`, and the multipart walker whose output
+sink is simply left empty) and throws the same `SerializationError`, without building a `FormData`,
+a JSON string, reading, copying or slicing a file, or touching a stream. A live call encodes once,
+in `sendWithRetry`; a mocked call is judged at the shared checkpoint in `runOperation`, after the
+file rules and before any record, id or virtual file is touched, with the effective (transformed,
+middleware-edited) body and the resolved `dataFormat` / `multipart` of the operation or of the
+`ctx.request` that made the call. `tests/core/encodability.test.ts` proves the two agree over a
+body corpus, and `tests/core/file-serialization-parity.test.ts` runs every case against a live and a
+mocked client.
+
+This is parity of what a body **may contain**, not of the transport. Intentional differences stay:
+a mock never serializes or sends anything (so a failure only the wire can cause, such as a `toJSON`
+that throws, does not occur), a presigned call and an advanced transfer are refused with
+`MOCK_UNSUPPORTED`, and a mock stores **records**: it takes a plain object for a builtin write (a
+raw `Uint8Array`, `Blob`, `FormData` or `URLSearchParams` body is valid on the wire and to a custom
+operation, but is refused as a record with `MOCK_INVALID_INPUT`), file values only in declared
+`fileFields` and only as a `File`, a `Blob` or an array of them. **Nested files** (`docs:
+[{ file, title }]`, `docs: { a: { b: file } }`) and files in undeclared fields encode fine live but
+are refused by the mock with `MOCK_INVALID_INPUT`, before anything changes. Supporting them means
+ownership, replacement, deletion, seeding and reset would have to follow files inside arbitrary
+structures, and the record read type for a nested file field has no contract; that is a redesign of
+the mock file store, not a small extension, so the explicit refusal stays.
 
 **Mock file storage** (`mock/files.ts`, `mock/files-exec.ts`, `mock/transaction.ts`). Each client
 has one in-memory `MockFileStorage`. UUID refs remain `mock-file://<id>/<encoded-name>`; IDs, not

@@ -48,47 +48,86 @@ function unsupported(path: string, what: string): never {
   });
 }
 
+/** A raw byte container: an `ArrayBuffer`, `SharedArrayBuffer` or any view (typed array, `DataView`, `Buffer`). */
+export function isBinaryView(value: unknown): boolean {
+  return (
+    value instanceof ArrayBuffer ||
+    ArrayBuffer.isView(value) ||
+    (typeof SharedArrayBuffer !== "undefined" && value instanceof SharedArrayBuffer)
+  );
+}
+
 /**
- * Encode a plain object (or a top-level array, as `items[i][field]`) as `FormData`. Never mutates
- * the input; binary parts keep their bytes, name and type. Errors name paths, never values.
+ * A body that is the payload itself rather than a set of fields: a `Blob`, a byte container, a
+ * `FormData`, a `URLSearchParams` or a stream. Valid on the wire; no record can be built from it.
  */
-export function serializeMultipart(
-  body: unknown,
-  runtime: MultipartRuntime = DEFAULT_MULTIPART,
-): FormData {
-  const form = new FormData();
+export function isRawBody(value: unknown): boolean {
+  return (
+    isBlob(value) ||
+    isBinaryView(value) ||
+    (typeof FormData !== "undefined" && value instanceof FormData) ||
+    (typeof URLSearchParams !== "undefined" && value instanceof URLSearchParams) ||
+    (typeof ReadableStream !== "undefined" && value instanceof ReadableStream)
+  );
+}
+
+/**
+ * A raw byte container nested in a body. Only a `File` or `Blob` is sent as a file, so this is
+ * rejected in every encoding (JSON, multipart, live and mocked) with the same words. A raw body (the
+ * whole body is the bytes) is a different thing and is not subject to this. Names the path and the
+ * type, never the bytes.
+ */
+export function unsupportedBinary(path: string, value: unknown): never {
+  const type = (value as object).constructor?.name ?? "binary";
+  throw new SerializationError(
+    `Unsupported binary value (${type}) at ${path}. Only File and Blob can be sent as files: wrap the bytes in new Blob([bytes]) (or a File) first.`,
+    { path },
+  );
+}
+
+/** Receives one multipart part; `filename` accompanies a `Blob`. */
+type EmitPart = (name: string, value: string | Blob, filename?: string) => void;
+
+/**
+ * The one multipart encoder: it validates `body` against the multipart rules and reports every part
+ * to `emit`. `serializeMultipart` emits into `FormData`; `assertMultipartEncodable` emits nothing,
+ * so a mocked request is judged by exactly the rules a live request is serialized by. Never mutates
+ * the input. Errors name paths, never values.
+ */
+function walkMultipart(body: unknown, runtime: MultipartRuntime, emit: EmitPart): void {
   const { nulls, arrays } = runtime.options;
   const active = new Set<object>();
 
   const appendBlob = (name: string, blob: Blob) => {
-    if (typeof File !== "undefined" && blob instanceof File) form.append(name, blob, blob.name);
-    else form.append(name, blob, "blob");
+    if (typeof File !== "undefined" && blob instanceof File) emit(name, blob, blob.name);
+    else emit(name, blob, "blob");
   };
 
   const appendValue = (name: string, value: unknown, path: string, depth: number): void => {
     if (value === undefined) return;
     if (value === null) {
-      if (nulls === "empty") form.append(name, "");
+      if (nulls === "empty") emit(name, "");
       return;
     }
     if (isBlob(value)) return appendBlob(name, value);
     switch (typeof value) {
       case "string":
-        return void form.append(name, value);
+        return void emit(name, value);
       case "number":
       case "boolean":
       case "bigint":
-        return void form.append(name, String(value));
+        return void emit(name, String(value));
       case "function":
       case "symbol":
         return unsupported(path, typeof value);
     }
     if (value instanceof Date) {
       if (Number.isNaN(value.getTime())) return unsupported(path, "an invalid Date");
-      return void form.append(name, value.toISOString());
+      return void emit(name, value.toISOString());
     }
     const isArray = Array.isArray(value);
     if (!isArray && !isPlainObject(value)) {
+      if (isBinaryView(value)) return unsupportedBinary(path, value);
       return unsupported(path, `a ${(value as object).constructor?.name ?? "non-plain"} value`);
     }
     if (depth > MAX_DEPTH) return unsupported(path, "a value nested too deeply");
@@ -142,7 +181,7 @@ export function serializeMultipart(
       } catch {
         return unsupported(path, "a value that is not JSON-serializable");
       }
-      if (json !== undefined) form.append(name, json);
+      if (json !== undefined) emit(name, json);
       return;
     }
     appendValue(name, value, path, depth);
@@ -170,5 +209,31 @@ export function serializeMultipart(
   } else {
     unsupported("$", "a body that is not a plain object or array");
   }
+}
+
+/**
+ * Encode a plain object (or a top-level array, as `items[i][field]`) as `FormData`. Never mutates
+ * the input; binary parts keep their bytes, name and type. Errors name paths, never values.
+ */
+export function serializeMultipart(
+  body: unknown,
+  runtime: MultipartRuntime = DEFAULT_MULTIPART,
+): FormData {
+  const form = new FormData();
+  walkMultipart(body, runtime, (name, value, filename) => {
+    if (typeof value === "string") form.append(name, value);
+    else form.append(name, value, filename);
+  });
   return form;
+}
+
+/**
+ * Throw the `SerializationError` {@link serializeMultipart} would throw for `body`, without building
+ * a `FormData`: no part is created, no file is read or copied, nothing is consumed.
+ */
+export function assertMultipartEncodable(
+  body: unknown,
+  runtime: MultipartRuntime = DEFAULT_MULTIPART,
+): void {
+  walkMultipart(body, runtime, () => {});
 }

@@ -139,6 +139,13 @@ and each record follows the same rules as a single `create`: an aliased file fie
 Mocked resources keep uploaded bytes in a virtual file store: `mockFiles(api).list()`. A `FileList`
 from an `<input>` must be converted first (`Array.from(input.files)`).
 
+A file is a `File` or a `Blob`. Raw bytes (`Uint8Array`, `ArrayBuffer`, a typed array, `DataView`, a Node
+`Buffer`) are rejected with a `SerializationError` that names the field and says to wrap them:
+`avatar: new Blob([bytes], { type: "image/png" })`. The same rules decide whether a body can be encoded on a live
+and on a mocked resource, so a payload a mock accepts is one the real request can send (the mock still refuses
+nested files and raw bodies as records; see `docs/architecture.md`). A raw `Uint8Array` / `Blob` is fine as the
+whole body of a custom operation.
+
 ## File downloads and binary responses
 
 A download is an ordinary operation. `responseType` (`"json"` default, `"text"`, `"blob"`,
