@@ -132,7 +132,10 @@ const user = await api.users.getById("1"); // user.avatar: string
 Use `fileFields: { avatar: { name: "profile_image" } }` for a different part name,
 `multipart: { jsonFields, nulls, arrays }` for encoding overrides, and `dataFormat: "json" |
 "multipart"` on an operation for backend quirks. Nested objects use `a[b]`, scalar arrays `tags[]`,
-file lists repeat the field name. See `docs/architecture.md` ("File handling") for every rule.
+file lists repeat the field name. A `createMany` body is sent as `items[0][field]`, `items[1][field]`, …,
+and each record follows the same rules as a single `create`: an aliased file field keeps its alias
+(`items[0][profile_image]`) and a `jsonFields` entry is one JSON part per record. See
+`docs/architecture.md` ("File handling") for every rule.
 Mocked resources keep uploaded bytes in a virtual file store: `mockFiles(api).list()`. A `FileList`
 from an `<input>` must be converted first (`Array.from(input.files)`).
 
@@ -250,7 +253,11 @@ An invalid file rejects **before any request** (and before a mocked write) with 
 contents or file names. Precedence: operation `fileFields[field]` / `fileLimits` override the resource's key by key (a
 defined value, including `0`, wins). `accept`/`reject` take MIME types, wildcards and `.ext` entries (case-insensitive);
 an allow-list rejects a file with no declared type unless `unknownType: "allow"`. `min` applies only when the field is
-present. A raw `Blob` / buffer / string / `ReadableStream` body is bounded by `maxBodySize` / `maxTotalSize`; a stream is
+present. Per-field `min` / `max` count the files of **one record**: in a `createMany` every record is checked on its
+own (`docs: { max: 1 }` accepts `[{ docs: [a] }, { docs: [b] }]`) and a violation names the record
+(`TOO_MANY_FILES` at `$[1].docs`). `fileLimits` (`maxFiles`, `maxTotalSize`, `maxBodySize`) always count the whole
+request, so a `createMany` is bounded as one upload (path `$`). Only the builtin `createMany` is read as a list of
+records; any other operation with an array body keeps request-wide counting. A raw `Blob` / buffer / string / `ReadableStream` body is bounded by `maxBodySize` / `maxTotalSize`; a stream is
 counted as it flows (never buffered or read to validate), and a cut-off stream errors with `ValidationError`.
 `maxResponseSize` (per operation, or narrowed per call) rejects early from a trustworthy `Content-Length` and otherwise counts bytes
 while reading (blob, arrayBuffer, text, json and stream), without breaking cancellation, timeouts or backpressure (a per-call `maxResponseSize` larger than the operation's ceiling is rejected with `ConfigError`);

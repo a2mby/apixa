@@ -52,6 +52,10 @@ Rules are **opt-in** (`maxSize`, `accept`, `reject`, `max`, `fileLimits`, `maxRe
 before any request is sent, with identical results for live and mocked resources. A violation is a
 `ValidationError` whose `violations` are typed and never contain file contents or names.
 
+- **Per record, or per request.** Per-field `min` / `max` count the files of one record, so each
+  record of a `createMany` is checked on its own and a violation names it (`$[1].docs`).
+  `fileLimits` (`maxFiles`, `maxTotalSize`) count the whole request, `createMany` included, so a bulk
+  upload is still bounded as one request.
 - **This is not security.** `File.type` and `File.name` are chosen by the caller; extensions do not
   prove content. Your backend must validate again.
 - **Responses are unbounded by default.** `maxResponseSize` is opt-in (a per-call `maxResponseSize` may only tighten an operation's limit, never widen it). Set it on every operation that

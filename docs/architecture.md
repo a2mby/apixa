@@ -235,6 +235,16 @@ write and no transfer event, and is thrown as the existing `ValidationError` wit
 apply to files in declared fields (and caller `FormData` parts, by alias); raw `Blob` / buffer /
 string / stream bodies are governed by `maxBodySize` / `maxTotalSize` only.
 
+Scope of the counts. Per-field `min` / `max` count the files of one field in **one record**. The
+builtin `createMany` marks its call `bulk`, so `validateRequestFiles(body, rules, metadata, { records: true })`
+tags every file and present field with the index of its record and checks each record on its own;
+a violation path names the record (`$[1].docs`, with the wire field name like every other path). The
+request-wide limits `maxFiles`, `maxTotalSize` and `maxBodySize` always count the whole request
+(path `$`), so a bulk write is still bounded as one upload. The marker is set only by the builtin
+`createMany`: a custom operation, a `ctx.request` call or any other array body keeps request-wide
+counting, because Core cannot know what its records mean. A single record (`create`, `update`,
+`patch`) is unchanged, and a mocked write is validated at the same checkpoint with the same result.
+
 Streams and responses are bounded by the v1.3.0 counting stream, which gained a byte `limit`
 (pull-based, no buffering): a request stream is wrapped by the pipeline (the original error is kept
 and surfaced instead of fetch's generic failure), buffered response types are counted in the fetch
