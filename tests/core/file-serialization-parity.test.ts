@@ -596,6 +596,59 @@ describe("a raw body is a valid request but never a mocked record", () => {
   });
 });
 
+describe("what the mock does not do: wire-only failures", () => {
+  const withToJson = (toJSON: () => unknown) => {
+    const date = new Date(0);
+    (date as unknown as { toJSON: () => unknown }).toJSON = toJSON;
+    return date;
+  };
+
+  it("a plain object with a toJSON method is refused the same way live and mocked", async () => {
+    await expectRejectedEqually("create", () => ({ meta: { toJSON: () => 1 } }), {
+      path: "$.meta.toJSON",
+    });
+  });
+
+  it("a Date whose own toJSON throws fails only on the wire; the mock never calls it", async () => {
+    let calls = 0;
+    const make = () =>
+      withToJson(() => {
+        calls++;
+        throw new Error("boom");
+      });
+    const live = build("live");
+    const liveResult = await outcome(() => live.api.items.create!({ when: make() }));
+    expect(liveResult).toMatchObject({ ok: false, name: "SerializationError", path: "$" });
+    expect(calls).toBeGreaterThan(0); // JSON.stringify ran the hook live
+    expect(live.calls).toHaveLength(0);
+
+    calls = 0;
+    const mock = build("mock");
+    expect(await outcome(() => mock.api.items.create!({ when: make() }))).toEqual({ ok: true });
+    expect(calls).toBe(0); // no serialization hook runs in the mock
+  });
+
+  it("a value the mock cannot clone (a Proxy) is a mock-only refusal, before anything changes", async () => {
+    const { api, files } = build("mock");
+    const result = await outcome(() => api.items.create!({ p: new Proxy({ a: 1 }, {}) }));
+    expect(result).toMatchObject({ ok: false, name: "MockError", code: "MOCK_INVALID_INPUT" });
+    expect(files!.size).toBe(0);
+    expect(((await api.items.create!({ name: "probe" })) as { id: number }).id).toBe(2);
+  });
+
+  it("a getter that throws surfaces the same error on both, from the shared walker", async () => {
+    const make = () => ({
+      get boom(): never {
+        throw new Error("getter");
+      },
+    });
+    const live = await outcome(() => build("live").api.items.create!(make()));
+    const mock = await outcome(() => build("mock").api.items.create!(make()));
+    expect(live).toMatchObject({ ok: false, message: "getter" });
+    expect(mock).toEqual(live);
+  });
+});
+
 describe("file rules and serialization errors keep their own classes", () => {
   it("never turns an encoding problem into a validation or mock error", async () => {
     const { liveOutcome, mockOutcome } = await both("create", () => ({ n: 1n }));

@@ -231,7 +231,15 @@ before serialization, the transport and mock execution, runs `validateRequestFil
 body: a bounded, cycle-safe walk reading metadata only (`size`, `type`, `name`, never bytes). The
 mock branch passes through the same step, so a rejected request makes no transport call, no mock
 write and no transfer event, and is thrown as the existing `ValidationError` with typed
-`violations` (`code`, `path`, `limit`, `actual`, `rule`; no file names or contents). Field rules
+`violations` (`code`, `path`, `limit`, `actual`, `rule`; no file names or contents). A `path` is
+built from the keys **as sent**, after request key transforms: with `snake_case`, a declared
+`extraDocs` is reported as `$[1].extra_docs`, and keys below it as the wire has them. This is the
+same convention as `SerializationError.path`, so one call never mixes two. A part-name alias
+(`fileFields[x].name`) renames the part, not the path. Showing the declared name instead would need a
+developer-facing field on the violation or a reliable reverse of every transform; neither is part of
+this contract. A response-limit failure is the same `ValidationError` and code but says what
+happened: `Response validation failed: the body is larger than maxResponseSize (10 bytes, at least
+12 bytes)`; file rules keep `File validation failed (…)`. Field rules
 apply to files in declared fields (and caller `FormData` parts, by alias); raw `Blob` / buffer /
 string / stream bodies are governed by `maxBodySize` / `maxTotalSize` only.
 
@@ -269,7 +277,22 @@ entity (compile time) and must be `string` / `string[]` fields (nullable allowed
 those types. Eligible writes (`create`, `update`, `patch`, `createMany`) accept
 `File | Blob` and `readonly (File | Blob)[]` for them, preserving optionality and `null`. Explicit
 body types and `dataFormat: "json"` keep the entity types; custom operations are not rewritten.
-A stored `string` is not accepted as a file input — omit the key to keep the file.
+
+**Uploaded files and stored references.** A declared file field's _type_ takes uploaded content
+only: `File | Blob` (arrays for list fields), plus `null` / omission where the entity allows them. A
+string is a persisted reference, and the types deliberately do not offer it (`update(id, { avatar:
+"https://…" })` is a compile error; a custom operation's body is not rewritten). The _runtime_ is
+more tolerant, on purpose and under test: a string is never validated, uploaded or fetched, and passes
+through unchanged. Live, it is an ordinary JSON value, or a text part next to an uploaded file
+(`docs[]=stored:1`, `docs[]=<file>`). On a mocked resource a `mock-file://` reference the record
+already holds keeps its virtual file alive when it is sent back (`update` / `patch` / a second record
+sharing it) and is mixed with new files in one array; any other string (a URL, a reference this store
+does not hold) is stored verbatim and creates no file. To pass a reference the application holds,
+cast it (`avatar: ref as never`); to keep a file, omit the key (a mocked `update` replaces the record
+and drops it, a `patch` keeps it; what a real backend does with an omitted key is its own contract);
+`null` clears a nullable field and frees the mocked file once no record references it. Widening the
+write types to strings, or adding a reference type, would change inference for every consumer and is
+a public API decision, not part of this contract.
 
 **Choosing the format** (at serialization, after middleware and key transforms):
 
@@ -279,7 +302,10 @@ A stored `string` is not accepted as a file input — omit the key to keep the f
    `File` / `Blob` anywhere; `dataFormat: "multipart"` always encodes.
 3. `dataFormat: "json"` with binary values throws `SerializationError`. Binary values are never
    JSON-stringified. `dataFormat` exists on write operations only; `ctx.request({ dataFormat })`
-   offers the same override to function operations.
+   offers the same override to function operations. The only values are `"json"` and `"multipart"`:
+   anything else (a typo, another case, `null`, `""`) is a `ConfigError` before the request is built,
+   live and mocked, and never a silent fall back to the automatic choice. A generated operation's call
+   options have no `dataFormat`.
 
 **Multipart encoding** (`http/multipart.ts`):
 
@@ -331,8 +357,10 @@ body corpus, and `tests/core/file-serialization-parity.test.ts` runs every case 
 mocked client.
 
 This is parity of what a body **may contain**, not of the transport. Intentional differences stay:
-a mock never serializes or sends anything (so a failure only the wire can cause, such as a `toJSON`
-that throws, does not occur), a presigned call and an advanced transfer are refused with
+a mock never serializes or sends anything (so the one failure only the wire can cause, a `Date`
+that carries its own throwing `toJSON`, does not occur, and no serialization hook ever runs in a
+mock; a plain object with a `toJSON` method is refused by both), a value the mock cannot structured-
+clone (a `Proxy`) is refused as `MOCK_INVALID_INPUT`, a presigned call and an advanced transfer are refused with
 `MOCK_UNSUPPORTED`, and a mock stores **records**: it takes a plain object for a builtin write (a
 raw `Uint8Array`, `Blob`, `FormData` or `URLSearchParams` body is valid on the wire and to a custom
 operation, but is refused as a record with `MOCK_INVALID_INPUT`), file values only in declared

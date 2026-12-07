@@ -52,6 +52,9 @@ Rules are **opt-in** (`maxSize`, `accept`, `reject`, `max`, `fileLimits`, `maxRe
 before any request is sent, with identical results for live and mocked resources. A violation is a
 `ValidationError` whose `violations` are typed and never contain file contents or names.
 
+- **A string in a file field is a reference, not an upload.** The types take `File | Blob`; a stored
+  URL or `mock-file://` reference is never fetched or uploaded, and passes through as a plain value
+  (cast it, or omit the key to leave the file alone).
 - **Files are `File` or `Blob`.** Bytes in a `Uint8Array`, `ArrayBuffer`, typed array or Node
   `Buffer` are rejected (live and mocked, `SerializationError` with the path and type): wrap them,
   `new Blob([bytes], { type })`. Core does not guess a type or name for you.
@@ -184,7 +187,9 @@ Backend-issued, temporary destinations only; signing and secrets stay on your se
 
 - The destination origin must be allow-listed explicitly; requests to it carry **no** ambient
   credentials, ignore inherited headers/metadata, never follow redirects, and appear as
-  `[presigned destination]` in errors and logs (the signed query string is never exposed).
+  `[presigned destination]` in errors and logs (the signed query string is never exposed: not in the
+  message, `cause`, `request`, abort events or a failed stream, even if your own abort reason or the
+  transport's error contains the URL). Keep signed URLs out of the reasons you pass to `abort()`.
 - An S3-compatible multipart upload is a **multi-request session protocol** (initiate, presigned
   part URLs, ETags, complete), not HTTP `multipart/form-data`. The tracked
   [S3 recipe](../../../../tests/helpers/s3-transfer.ts) needs no AWS SDK. CORS must

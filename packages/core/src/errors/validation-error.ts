@@ -21,12 +21,33 @@ export class ValidationError extends ApiError {
   }
 }
 
-/** A file-rule failure: the message lists codes and locations, never values. */
+/** What a response-limit violation says. Numbers only: never the body. */
+function describeResponseViolation(violation: FileViolation): string {
+  if (violation.code === "RESPONSE_TOO_LARGE") {
+    const seen = violation.actual !== undefined ? `, at least ${violation.actual} bytes` : "";
+    return `the body is larger than maxResponseSize (${violation.limit} bytes${seen})`;
+  }
+  return "the Content-Type is not accepted by responseAccept";
+}
+
+/**
+ * A file-rule or response-limit failure: the message lists codes and locations (or, for a response,
+ * the limit that was hit), never values. The class, code and `violations` are the same for both.
+ */
 export function fileValidationError(
   violations: readonly FileViolation[],
   options?: NonNullable<ConstructorParameters<typeof ApiError>[1]>,
 ): ValidationError {
   const shown = violations.slice(0, MAX_VIOLATIONS);
+  if (
+    shown.length > 0 &&
+    shown.every((v) => v.code === "RESPONSE_TOO_LARGE" || v.code === "RESPONSE_TYPE_NOT_ALLOWED")
+  ) {
+    return new ValidationError(
+      `Response validation failed: ${shown.map(describeResponseViolation).join("; ")}`,
+      { ...options, violations: shown },
+    );
+  }
   const list = shown.map((v) => `${v.code} at ${v.path}`).join(", ");
   return new ValidationError(
     `File validation failed (${violations.length > shown.length ? `${shown.length}+` : shown.length} violation${shown.length === 1 ? "" : "s"}): ${list}`,

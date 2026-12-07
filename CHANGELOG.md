@@ -59,6 +59,24 @@ During the v3 transition, `2.0.0` is the newest published stable version and npm
   `Blob`, `FormData`, `URLSearchParams`, a stream) is refused with `MOCK_INVALID_INPUT`. Before it stored
   a meaningless record such as `{ "0": 1, "1": 2 }`. Nested files in a mocked write keep their explicit
   `MOCK_INVALID_INPUT` refusal (documented in `docs/architecture.md`).
+- **Files, security:** a presigned call no longer hands the caller's abort reason back. Aborting with a
+  reason that contains the signed URL (or a part of it) used to put it in `error.cause`, in
+  `error.request.signal.reason`, in the `reason` of the `onTransfer` abort event, and, for a streamed
+  download, in the stream's error and the request attached to it. Those are now clean; the error
+  class, code, cancellation and event phases are unchanged. A transport error that fails a presigned
+  stream while it is read is reported as `Presigned request failed.` Ordinary requests keep the
+  caller's reason as `error.cause`.
+- **Files:** `ctx.request({ dataFormat })` (and a protocol step) with anything but `"json"` or
+  `"multipart"` is now a `ConfigError` on live and mocked resources. Before, it silently fell back to
+  the automatic choice. Valid values and generated operations are unchanged.
+- **Files:** a response-limit failure (`maxResponseSize`, `responseAccept`) now reads `Response
+validation failed: the body is larger than maxResponseSize (10 bytes, at least 12 bytes)` instead of
+  `File validation failed (1 violation): RESPONSE_TOO_LARGE at $`. Same `ValidationError`, `VALIDATION`
+  code and `violations`; only the message changed.
+- **Docs:** the contract for a string in a declared file field (a stored reference: typed out,
+  tolerated at runtime, never uploaded or fetched), the violation-path convention (keys as sent), and
+  the exact wire-only limitation of the mock (a `Date` with its own throwing `toJSON`; a `Proxy`) are
+  now written down. No type or path changed.
 
 ### Documentation and tests
 
