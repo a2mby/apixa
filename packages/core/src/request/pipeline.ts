@@ -23,6 +23,7 @@ import {
 } from "../errors/index.js";
 import { parseUnwrapPath, requiredKind } from "../api/validate.js";
 import {
+  assertEncodable,
   assertSameOrigin,
   buildQueryString,
   buildUrl,
@@ -1105,6 +1106,19 @@ export async function runOperation(
         }
       }
     }
+    // The operation as it encodes this call: a `ctx.request` may choose its own `dataFormat`. One
+    // resolution serves the live send and the mocked check below.
+    const encodingOp = call.dataFormat ? { ...op, dataFormat: call.dataFormat } : op;
+    // A mocked call sends nothing, so nothing serializes its body; judge it by the rules a live call
+    // is serialized by (same format resolution, same walker, no multipart built, no stream touched),
+    // after the file rules as live does, and before anything is staged or written. A presigned call
+    // and an advanced transfer are refused by the mock below without reading a body.
+    if (resource.mock && hasBody && !delegated && !op.transfer) {
+      assertEncodable(wireBody, {
+        dataFormat: encodingOp.dataFormat,
+        multipart: encodingOp.multipart,
+      });
+    }
 
     let status: number;
     let responseHeaders: Headers;
@@ -1402,7 +1416,7 @@ export async function runOperation(
       else assertSameOrigin(request.url, origin!);
       const response = await sendWithRetry({
         client,
-        op: call.dataFormat ? { ...op, dataFormat: call.dataFormat } : op,
+        op: encodingOp,
         request,
         wireBody: sendBody,
         options,

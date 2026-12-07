@@ -52,6 +52,9 @@ Rules are **opt-in** (`maxSize`, `accept`, `reject`, `max`, `fileLimits`, `maxRe
 before any request is sent, with identical results for live and mocked resources. A violation is a
 `ValidationError` whose `violations` are typed and never contain file contents or names.
 
+- **Files are `File` or `Blob`.** Bytes in a `Uint8Array`, `ArrayBuffer`, typed array or Node
+  `Buffer` are rejected (live and mocked, `SerializationError` with the path and type): wrap them,
+  `new Blob([bytes], { type })`. Core does not guess a type or name for you.
 - **Per record, or per request.** Per-field `min` / `max` count the files of one record, so each
   record of a `createMany` is checked on its own and a violation names it (`$[1].docs`).
   `fileLimits` (`maxFiles`, `maxTotalSize`) count the whole request, `createMany` included, so a bulk
@@ -116,16 +119,19 @@ differ (Chromium cannot observe upload progress without changing the wire, so Ap
 Mocked resources keep uploaded bytes in a virtual, per-client store (`mockFiles(api)`), with disks,
 paths and reference-aware cleanup. Guarantees and differences from a live backend:
 
-| Behavior                      | Mock                                                                              | Live backend                          |
-| ----------------------------- | --------------------------------------------------------------------------------- | ------------------------------------- |
-| Managed write (record + file) | Atomic per client: a failure leaves records and files unchanged                   | Not provided; depends on the backend  |
-| Replacing a file              | Old file is removed when no record owns it any more                               | Backend decides (Apixa never deletes) |
-| Shared files                  | Kept while any record owns or pins them                                           | Backend decides                       |
-| `mockFiles(api).delete/clear` | Deliberate and unconditional: **records may keep a stale ref**                    | n/a                                   |
-| Concurrent storage change     | A managed write fails (`MOCK_INVALID_INPUT`) rather than committing partial state | n/a                                   |
-| Advanced (chunked) transfers  | `MOCK_UNSUPPORTED` — never fabricated; supply handlers to simulate                | Real protocol                         |
-| Paths and names               | Virtual; separators, `..` and control characters never become path segments       | Backend-defined                       |
-| Memory                        | Bytes are copied in and out (about 2–3× a file's size transiently)                | n/a                                   |
+| Behavior                      | Mock                                                                               | Live backend                          |
+| ----------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------- |
+| Managed write (record + file) | Atomic per client: a failure leaves records and files unchanged                    | Not provided; depends on the backend  |
+| Replacing a file              | Old file is removed when no record owns it any more                                | Backend decides (Apixa never deletes) |
+| Shared files                  | Kept while any record owns or pins them                                            | Backend decides                       |
+| `mockFiles(api).delete/clear` | Deliberate and unconditional: **records may keep a stale ref**                     | n/a                                   |
+| Concurrent storage change     | A managed write fails (`MOCK_INVALID_INPUT`) rather than committing partial state  | n/a                                   |
+| Advanced (chunked) transfers  | `MOCK_UNSUPPORTED` — never fabricated; supply handlers to simulate                 | Real protocol                         |
+| Request body encoding         | Same rules as live: an unencodable body is a `SerializationError` before any write | `SerializationError` before sending   |
+| Nested files                  | `MOCK_INVALID_INPUT` — only `File` / `Blob` / arrays of them in declared fields    | Encoded as `a[0][file]`               |
+| Raw body as a record          | `MOCK_INVALID_INPUT` — a record cannot be built from bytes or a form               | Sent as is                            |
+| Paths and names               | Virtual; separators, `..` and control characters never become path segments        | Backend-defined                       |
+| Memory                        | Bytes are copied in and out (about 2–3× a file's size transiently)                 | n/a                                   |
 
 Scaling: `put` costs time proportional to the number of stored files (measured ≈ 0.01–0.03 ms per
 `put` at 1,000–4,000 files). Mock storage is for tests and demos, not large fixture sets.

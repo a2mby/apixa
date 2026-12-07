@@ -1,5 +1,6 @@
 import { AbortError, MockError } from "../errors/index.js";
 import { abortable } from "./abort.js";
+import { isRawBody } from "../http/multipart.js";
 import { clone } from "./clone.js";
 import { validateRecords, type MockSource, type Row } from "./source.js";
 
@@ -314,6 +315,14 @@ export class MockStore {
   private input(value: unknown, what: string): Row {
     if (value === null || typeof value !== "object" || Array.isArray(value)) {
       throw this.fail("MOCK_INVALID_INPUT", `${what} must be a plain object`);
+    }
+    if (isRawBody(value)) {
+      // A raw body is valid on the wire, but no record can be built from it: storing its own
+      // enumerable properties would keep a meaningless `{ "0": 1, … }` or `{}` row.
+      throw this.fail(
+        "MOCK_INVALID_INPUT",
+        `${what} must be a plain object, not a raw ${(value as object).constructor?.name ?? "body"}; a mocked record cannot be built from raw bytes or a form body`,
+      );
     }
     let copy: Row;
     try {

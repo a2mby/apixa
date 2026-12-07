@@ -1,5 +1,5 @@
 import { MockError } from "../errors/index.js";
-import { containsBinary } from "../http/multipart.js";
+import { containsBinary, isRawBody } from "../http/multipart.js";
 import { MockFileStorage } from "./files.js";
 import { runBuiltin, type BuiltinIntent, type MockResult, type PaginationMode } from "./execute.js";
 import type { MockSource, Row } from "./source.js";
@@ -8,8 +8,10 @@ import type { MockStore } from "./store.js";
 const isBlob = (value: unknown): value is Blob =>
   typeof Blob !== "undefined" && value instanceof Blob;
 
+// A raw body is not a row: it passes untouched so the store refuses it (spreading it would turn
+// bytes or a form into a meaningless record).
 function isRow(value: unknown): value is Row {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && !isBlob(value);
+  return value !== null && typeof value === "object" && !Array.isArray(value) && !isRawBody(value);
 }
 
 const WRITES = new Set(["create", "createMany", "update", "patch"]);

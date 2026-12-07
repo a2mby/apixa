@@ -1,10 +1,13 @@
 import { SerializationError } from "../errors/index.js";
 import type { DataFormat } from "../types/definition.js";
 import {
+  assertMultipartEncodable,
   containsBinary,
+  isBinaryView,
   isPlainObject,
   MAX_DEPTH,
   serializeMultipart,
+  unsupportedBinary,
   type MultipartRuntime,
 } from "./multipart.js";
 
@@ -55,6 +58,7 @@ function assertJsonSerializable(value: unknown): void {
     }
     const isArray = Array.isArray(node);
     if (!isArray && !isPlainObject(node)) {
+      if (isBinaryView(node)) unsupportedBinary(path, node);
       invalidJson(path, `a ${(node as object).constructor?.name ?? "non-plain"} value`);
     }
     if (depth > MAX_DEPTH) invalidJson(path, "a value nested too deeply");
@@ -79,6 +83,68 @@ function assertJsonSerializable(value: unknown): void {
   walk(value, "$", 0);
 }
 
+/** How a body is encoded. Decided once, by {@link planBody}, for live and mocked requests alike. */
+type BodyPlan =
+  | "empty" // `undefined` / `null`: no body
+  | "form-data" // a caller-built FormData: sent as is, the runtime writes the boundary
+  | "raw" // URLSearchParams, Blob, ArrayBuffer or view, ReadableStream: sent as is
+  | "text" // a string, sent raw
+  | "json-string" // a string under `dataFormat: "json"`
+  | "string-multipart" // a string under `dataFormat: "multipart"` (cannot be encoded)
+  | "multipart" // a plain object / array as multipart/form-data
+  | "json"; // a plain object / array / scalar as JSON
+
+/**
+ * Resolve the encoding of `body` (the format, and the binary-under-JSON conflict). Pure and shared:
+ * `serializeBody` encodes by it and `assertEncodable` judges a mocked request by it, so the two
+ * cannot disagree about which rules apply.
+ */
+function planBody(body: unknown, encoding: BodyEncoding): BodyPlan {
+  if (body === undefined || body === null) return "empty";
+  if (body instanceof FormData) return "form-data";
+  if (typeof body === "string") {
+    if (encoding.dataFormat === "multipart") return "string-multipart";
+    return encoding.dataFormat === "json" ? "json-string" : "text";
+  }
+  if (
+    body instanceof URLSearchParams ||
+    body instanceof Blob ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body) ||
+    (typeof ReadableStream !== "undefined" && body instanceof ReadableStream)
+  ) {
+    return "raw";
+  }
+  const binary = containsBinary(body);
+  const format = encoding.dataFormat ?? (binary ? "multipart" : "json");
+  if (format === "multipart") return "multipart";
+  if (binary) {
+    throw new SerializationError(
+      'The request body contains binary values and cannot be sent as JSON (dataFormat: "json"). Remove dataFormat or use "multipart".',
+      { path: "$" },
+    );
+  }
+  return "json";
+}
+
+/**
+ * Throw the `SerializationError` that {@link serializeBody} would throw for `body`, and nothing
+ * else: no `FormData` is built, no JSON string is made, no file is read or copied and no stream is
+ * touched. A mocked request calls this with the effective (transformed) body and the operation's
+ * resolved encoding, so it is accepted or rejected by the rules a live request is encoded by.
+ * Failures that can only happen on the wire (a `toJSON` that throws, a transport) are not part of it.
+ */
+export function assertEncodable(body: unknown, encoding: BodyEncoding = {}): void {
+  switch (planBody(body, encoding)) {
+    case "string-multipart":
+    case "multipart":
+      assertMultipartEncodable(body, encoding.multipart);
+      return;
+    case "json":
+      assertJsonSerializable(body);
+  }
+}
+
 /**
  * Encode a request body.
  * - `FormData`: `Content-Type` is cleared so the transport generates the multipart boundary.
@@ -93,61 +159,36 @@ export function serializeBody(
   headers: Headers,
   encoding: BodyEncoding = {},
 ): BodyInit | null | undefined {
-  if (body === undefined || body === null) {
-    return body as null | undefined;
-  }
-
-  if (body instanceof FormData) {
-    headers.delete("content-type");
-    return body;
-  }
-
-  if (typeof body === "string") {
-    if (encoding.dataFormat === "multipart") {
+  switch (planBody(body, encoding)) {
+    case "empty":
+      return body as null | undefined;
+    case "form-data":
+      headers.delete("content-type");
+      return body as FormData;
+    case "string-multipart":
+    case "multipart": {
       const form = serializeMultipart(body, encoding.multipart);
       headers.delete("content-type");
       return form;
     }
-    if (encoding.dataFormat === "json") {
+    case "json-string":
       if (!headers.has("content-type")) headers.set("content-type", "application/json");
       return JSON.stringify(body);
+    case "text":
+      if (!headers.has("content-type")) headers.set("content-type", "text/plain");
+      return body as string;
+    case "raw":
+      return body as BodyInit;
+    case "json": {
+      assertJsonSerializable(body);
+      if (!headers.has("content-type")) {
+        headers.set("content-type", "application/json");
+      }
+      try {
+        return JSON.stringify(body);
+      } catch (cause) {
+        return invalidJson("$", "an unserializable value", cause);
+      }
     }
-    if (!headers.has("content-type")) headers.set("content-type", "text/plain");
-    return body;
-  }
-
-  if (
-    body instanceof URLSearchParams ||
-    body instanceof Blob ||
-    body instanceof ArrayBuffer ||
-    ArrayBuffer.isView(body) ||
-    (typeof ReadableStream !== "undefined" && body instanceof ReadableStream)
-  ) {
-    return body as BodyInit;
-  }
-
-  const binary = containsBinary(body);
-  const format = encoding.dataFormat ?? (binary ? "multipart" : "json");
-  if (format === "multipart") {
-    const form = serializeMultipart(body, encoding.multipart);
-    headers.delete("content-type");
-    return form;
-  }
-  if (binary) {
-    throw new SerializationError(
-      'The request body contains binary values and cannot be sent as JSON (dataFormat: "json"). Remove dataFormat or use "multipart".',
-      { path: "$" },
-    );
-  }
-
-  assertJsonSerializable(body);
-  if (!headers.has("content-type")) {
-    headers.set("content-type", "application/json");
-  }
-
-  try {
-    return JSON.stringify(body);
-  } catch (cause) {
-    return invalidJson("$", "an unserializable value", cause);
   }
 }
