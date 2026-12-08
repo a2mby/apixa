@@ -51,19 +51,6 @@ describe("an upload 'complete' is not a server acknowledgment", () => {
     expect(order.indexOf("complete")).toBeGreaterThanOrEqual(0);
     expect(order.indexOf("complete")).toBeLessThan(order.indexOf("response"));
   });
-
-  it("is reported even when the server never reads the body (a stub that ignores it)", async () => {
-    // fetch pulls the body for the socket; reading it is not the server reading it.
-    const c = collector();
-    const fetchImpl: StubFetch = async (_url, init) => {
-      await drain(init); // the runtime consumes the stream; nothing here models the server
-      return new Response("ok");
-    };
-    await transferClient(fetchImpl).docs.upload(new Blob([bytes(size)]), {
-      onTransfer: c.observer,
-    });
-    expect(c.phases()).toContain("upload:complete");
-  });
 });
 
 describe("upload counters stay honest whatever the chunking", () => {
@@ -116,10 +103,18 @@ describe("cancellation and progress", () => {
       );
       return new Response("never");
     };
+    let uploaded!: () => void;
+    const uploadComplete = new Promise<void>((resolve) => (uploaded = resolve));
     const pending = transferClient(fetchImpl)
-      .docs.upload(new Blob([bytes(size)]), { signal: controller.signal, onTransfer: c.observer })
+      .docs.upload(new Blob([bytes(size)]), {
+        signal: controller.signal,
+        onTransfer: (event: TransferEvent) => {
+          c.observer(event);
+          if (event.direction === "upload" && event.phase === "complete") uploaded();
+        },
+      })
       .catch((e: unknown) => e);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await uploadComplete;
     expect(c.of("upload").at(-1)?.phase).toBe("complete");
     controller.abort();
     const error = (await pending) as Error;

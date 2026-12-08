@@ -150,8 +150,9 @@ In `ctx.request({ dataFormat })` the only values are `"json"` and `"multipart"`;
 `ConfigError`. Raw bytes (`Uint8Array`, `ArrayBuffer`, a typed array, `DataView`, a Node
 `Buffer`) are rejected with a `SerializationError` that names the field and says to wrap them:
 `avatar: new Blob([bytes], { type: "image/png" })`. The same rules decide whether a body can be encoded on a live
-and on a mocked resource, so a payload a mock accepts is one the real request can send (the mock still refuses
-nested files and raw bodies as records; see `docs/architecture.md`). A raw `Uint8Array` / `Blob` is fine as the
+and on a mocked resource, so a payload a mock accepts is one the real request can send, except what only real
+serialization can cause (a `Date` with its own throwing `toJSON`; the mock never calls it) and what the mock
+itself refuses (nested files, files in undeclared fields and raw bodies as records; see `docs/architecture.md`). A raw `Uint8Array` / `Blob` is fine as the
 whole body of a custom operation.
 
 ## File downloads and binary responses

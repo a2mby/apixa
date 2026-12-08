@@ -191,10 +191,10 @@ stack. It does not count bytes a server received, stored or accepted.
 | Unsupported         | Chromium and workerd report `unsupported` for `Blob` / `File` / `FormData` (Apixa will not change the wire to count); streams need HTTP/2+ in browsers  | Supported on every runtime listed in §8                                                             |
 
 - **100% is not receipt.** `complete` fires when the last byte has been read, which can precede the
-  server's answer. In measurements a server that never read the body, and one that answered `413`,
-  both saw the upload reach 100%. Treat the HTTP response (or an advanced transfer's acknowledgments)
+  server's answer. On Node 24 over loopback, a server that never read the body, and one that answered
+  `413`, both saw the upload reach 100%. Treat the HTTP response (or an advanced transfer's acknowledgments)
   as the outcome, never the progress bar.
-- **In-memory files give coarse progress.** A `File` from an `<input>` is a single chunk on Node 24, so
+- **In-memory files give coarse progress.** An in-memory `File` / `Blob` on Node 24 is a single chunk, so
   expect `start`, one `progress` at `loaded === total`, then `complete`. Do not build a smooth progress
   bar on that. Apixa does not window a `Blob` and offers no per-byte upload progress where the runtime
   gives none. Granular, server-confirmed progress for a large file means an advanced chunked transfer (§5).
@@ -218,10 +218,12 @@ stack. It does not count bytes a server received, stored or accepted.
 
 ### Retries and timeouts
 
-- A write (`POST`, `PATCH`) is **not** retried unless `retry.methods` lists it; reads, `PUT` and
-  `DELETE` retry on `408`/`429`/`5xx` and network failures. A retried multipart call reuses the form it
-  built once (the file is read again), starts a new event sequence at `loaded: 0` with the next
-  `attempt`, and its `error` event says `willRetry`. A `ReadableStream` request body is never retried.
+- Nothing is retried unless `retry` is configured. Once it is, the default methods are
+  `GET`/`HEAD`/`OPTIONS`/`PUT`/`DELETE` (on `408`/`429`/`5xx`, network failures and per-attempt
+  timeouts), so a file `POST` or `PATCH` also needs `retry.methods`. A retried multipart call reuses
+  the form it built once (the file is read again), starts a new event sequence at `loaded: 0` with the
+  next `attempt`, and its `error` event says `willRetry`. A `ReadableStream` request body is never
+  retried.
 - `timeout: ms` (or `total`) covers the whole call including retries and backoff; `perAttempt` bounds
   each transport attempt. Both end as `TimeoutError`, never `AbortError`.
 - A retry after `complete` can deliver the file twice if the first attempt reached the server. Retry
