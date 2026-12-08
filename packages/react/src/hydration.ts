@@ -15,6 +15,7 @@ function isBinaryLeaf(value: object): boolean {
   return (
     (typeof Blob !== "undefined" && value instanceof Blob) ||
     value instanceof ArrayBuffer ||
+    (typeof SharedArrayBuffer !== "undefined" && value instanceof SharedArrayBuffer) ||
     (typeof ReadableStream !== "undefined" && value instanceof ReadableStream) ||
     (typeof FormData !== "undefined" && value instanceof FormData) ||
     ArrayBuffer.isView(value)
@@ -24,8 +25,8 @@ function isBinaryLeaf(value: object): boolean {
 /**
  * Data that must not be handed to a Server -> Client boundary: a stream is single-use (serializing
  * it consumes it), and a `Blob` / `File` / `ArrayBuffer` / typed array / `FormData` copies bytes
- * into the page payload or collapses to `{}`. Nested values count. The client fetches such queries
- * itself; everything else is dehydrated exactly as before.
+ * into the page payload or collapses to `{}` (a `SharedArrayBuffer` always does). Nested values
+ * count. The client fetches such queries itself; everything else is dehydrated exactly as before.
  */
 function isBinary(value: unknown): boolean {
   const seen = new Set<object>();

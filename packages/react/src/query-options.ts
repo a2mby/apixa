@@ -305,24 +305,50 @@ export function withOptions(
 /** Same bound for the binary walk and the presigned-URL walk. */
 const IDENTITY_WALK_DEPTH = 16;
 
-const BINARY_KINDS: ReadonlyArray<[string, (value: unknown) => boolean]> = [
+type IdentityKind = [name: string, test: (value: object) => boolean];
+
+const defined = (name: string) =>
+  typeof (globalThis as Record<string, unknown>)[name] === "function";
+
+/** Bytes, forms and streams: their content is never a cache key. */
+const BINARY_KINDS: readonly IdentityKind[] = [
   ["Blob/File", (v) => typeof Blob !== "undefined" && v instanceof Blob],
   ["ArrayBuffer", (v) => v instanceof ArrayBuffer],
+  ["SharedArrayBuffer", (v) => defined("SharedArrayBuffer") && v instanceof SharedArrayBuffer],
+  ["DataView", (v) => v instanceof DataView],
   ["FormData", (v) => typeof FormData !== "undefined" && v instanceof FormData],
   ["ReadableStream", (v) => typeof ReadableStream !== "undefined" && v instanceof ReadableStream],
 ];
 
+/** Built-ins whose state lives in internal slots: `JSON.stringify` writes `{}` for every instance. */
+const OPAQUE_KINDS: readonly IdentityKind[] = [
+  ["URLSearchParams", (v) => defined("URLSearchParams") && v instanceof URLSearchParams],
+  ["Map", (v) => v instanceof Map],
+  ["Set", (v) => v instanceof Set],
+  ["WeakMap", (v) => v instanceof WeakMap],
+  ["WeakSet", (v) => v instanceof WeakSet],
+  ["Headers", (v) => defined("Headers") && v instanceof Headers],
+  ["Request", (v) => defined("Request") && v instanceof Request],
+  ["Response", (v) => defined("Response") && v instanceof Response],
+];
+
+/** A typed array holds only numbers: nothing to find inside, so the walk does not visit each one. */
+const isTypedArray = (value: object) => ArrayBuffer.isView(value) && !(value instanceof DataView);
+
 /**
- * TanStack hashes a query key with `JSON.stringify`, which turns every `File`, `Blob`, `ArrayBuffer`,
- * `FormData` and stream into `{}`: two different files would share one cache entry and silently
- * return each other's data. Refuse them in a generated identity instead (bounded, cycle-safe walk).
+ * TanStack hashes a query key with `JSON.stringify`, which turns every value above into `{}`: two
+ * different files, maps or requests would share one cache entry and silently return each other's
+ * data. Refuse them in a generated identity and in `keyParts` instead (bounded, cycle-safe walk).
+ * Plain values, arrays, `Date`s, class instances with fields, values with `toJSON`, and typed arrays
+ * (hashed by content) are unchanged.
  */
 function assertNoBinaryIdentity(identity: readonly unknown[]): void {
   const seen = new Set<object>();
-  const walk = (value: unknown, depth: number): string | undefined => {
+  const walk = (value: unknown, depth: number): [string, boolean] | undefined => {
     if (value === null || typeof value !== "object") return undefined;
-    for (const [name, test] of BINARY_KINDS) if (test(value)) return name;
-    if (depth > IDENTITY_WALK_DEPTH || seen.has(value)) return undefined;
+    for (const [name, test] of BINARY_KINDS) if (test(value)) return [name, true];
+    for (const [name, test] of OPAQUE_KINDS) if (test(value)) return [name, false];
+    if (isTypedArray(value) || depth > IDENTITY_WALK_DEPTH || seen.has(value)) return undefined;
     seen.add(value);
     for (const child of Array.isArray(value) ? value : Object.values(value)) {
       const found = walk(child, depth + 1);
@@ -331,12 +357,14 @@ function assertNoBinaryIdentity(identity: readonly unknown[]): void {
     return undefined;
   };
   const found = walk(identity, 0);
-  if (found) {
-    throw new Error(
-      `A ${found} cannot be part of a query's identity: it would hash like {} and share one cache entry with every other value. ` +
-        "Send files with a mutation, or give the query an explicit identity with `keyParts` (for example a content hash or an id).",
-    );
-  }
+  if (!found) return;
+  const [name, binary] = found;
+  throw new Error(
+    `A ${name} cannot be part of a query's identity: it would hash like {} and share one cache entry with every other value. ` +
+      (binary
+        ? "Send files with a mutation, or give the query an explicit identity with `keyParts` (for example a content hash or an id)."
+        : "Pass a plain value instead (for example `Object.fromEntries(map)`, `[...set]` or `params.toString()`), or give the query an explicit identity with `keyParts`."),
+  );
 }
 
 /**

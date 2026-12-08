@@ -725,6 +725,12 @@ export async function runOperation(
    * other read failure. Identity, not type: a `ValidationError` from anywhere else is not trusted.
    */
   const ownLimitErrors = new WeakSet<Error>();
+  /**
+   * The refusal Apixa builds when a presigned call reaches a mocked resource. It is thrown before
+   * any request exists and names only the resource and operation, so its explanation survives the
+   * presigned redaction. Identity, not type: any other `MockError` is still redacted.
+   */
+  const ownMockRefusals = new WeakSet<Error>();
   const mocked = resource.mock !== undefined;
   let request: ApiRequest | undefined;
   let idempotencyKey = call.idempotencyKey;
@@ -1299,10 +1305,12 @@ export async function runOperation(
         // A presigned descriptor addresses a destination outside the resource, which a store cannot
         // simulate. Its empty relative path would otherwise be mistaken for the collection route
         // (`GET` -> getAll, `POST` -> create).
-        throw new MockError(
+        const refusal = new MockError(
           "MOCK_UNSUPPORTED",
           `${mockSource.label}: ${resource.name}.${op.name} cannot send a presigned request on a mocked resource; mocked resources never use the network.`,
         );
+        ownMockRefusals.add(refusal);
+        throw refusal;
       }
       if (responseType === "stream") {
         throw new MockError(
@@ -1757,7 +1765,10 @@ export async function runOperation(
     boundStream?.cancel(thrown).catch(() => {});
     if (delegated) {
       if (request) redactPresigned(request, signal);
-      if (thrown instanceof ApiError) {
+      if (thrown instanceof ApiError && ownMockRefusals.has(thrown)) {
+        // Apixa's own mock refusal: no destination in it, keep the explanation.
+        thrown.cause = undefined;
+      } else if (thrown instanceof ApiError) {
         thrown.message = "Presigned request failed.";
         thrown.stack = "Presigned request failed.";
         thrown.cause = undefined;
