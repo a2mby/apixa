@@ -1586,10 +1586,23 @@ type MockValidationEntity<M> =
           : unknown
     : unknown;
 
+/**
+ * Inline records are inferred deeply `readonly`, and a readonly array is never assignable to a
+ * mutable `T[]`. Drop `readonly` only (no widening: literals stay literals, so a value outside a
+ * union is still refused) before comparing with the declared entity.
+ */
+type MockWritable<T> = T extends Opaque
+  ? T
+  : T extends readonly (infer E)[]
+    ? MockWritable<E>[]
+    : T extends object
+      ? { -readonly [K in keyof T]: MockWritable<T[K]> }
+      : T;
+
 type MockMatchesMeta<M, Meta> = unknown extends Meta
   ? unknown
   : Known<MockValidationEntity<M>> extends true
-    ? MockValidationEntity<M> extends Meta
+    ? MockWritable<MockValidationEntity<M>> extends Meta
       ? unknown
       : ConfigTypeError<"mock data does not match the declared entity type">
     : unknown;
