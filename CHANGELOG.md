@@ -66,6 +66,17 @@ During the v3 transition, `2.0.0` is the newest published stable version and npm
   class, code, cancellation and event phases are unchanged. A transport error that fails a presigned
   stream while it is read is reported as `Presigned request failed.` Ordinary requests keep the
   caller's reason as `error.cause`.
+- **React, cache identity:** a `DataView`, `SharedArrayBuffer`, `URLSearchParams`, `Map`, `Set`,
+  `WeakMap`, `WeakSet`, `Headers`, `Request` or `Response` in a query's `args`, `query` shorthand or
+  `keyParts` (at any depth) now throws, like a `Blob` or `ArrayBuffer` already did. TanStack hashes
+  each of them as `{}`, so two different values silently shared one cache entry and returned each
+  other's data. Valid keys are unchanged; typed arrays and `Buffer` are still accepted.
+- **React, SSR:** `dehydrate` now leaves out query data that is or contains a `SharedArrayBuffer`, like
+  an `ArrayBuffer` (it serialized as `{}`).
+- **Mocking:** a presigned call on a mocked resource keeps its explanation (`… cannot send a presigned
+request on a mocked resource …`, `MOCK_UNSUPPORTED`) instead of the generic `Presigned request
+failed.`. It names only the resource and operation; any other error of a presigned call is still
+  redacted.
 - **Files:** `ctx.request({ dataFormat })` (and a protocol step) with anything but `"json"` or
   `"multipart"` is now a `ConfigError` on live and mocked resources. Before, it silently fell back to
   the automatic choice. Valid values and generated operations are unchanged.

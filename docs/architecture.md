@@ -231,7 +231,10 @@ Server -> Client payload. Unchanged by design: resource-wide mutation invalidati
 `invalidate` option), a stream held in the query cache is the app's to consume (Core's `timeout` bounds it), and flat
 reads through a hook are cached queries. Evidence: `tests/react/framework-files-*.test.tsx`, `query-identity-binary`,
 `ssr-binary-dehydrate`, the packed React 18/19 runtime (`scripts/file-consumer-runtime.mjs`) and the Chromium-driven
-`tests/fixtures/browser-next` `/files` scenario.
+`tests/fixtures/browser-next` `/files` scenario. Since 3.0.0 the same guard also refuses `SharedArrayBuffer`,
+`DataView` and the slot-based built-ins that hash as `{}` (`URLSearchParams`, `Map`, `Set`, `WeakMap`, `WeakSet`,
+`Headers`, `Request`, `Response`) in `args` and `keyParts`, and `dehydrate` omits `SharedArrayBuffer` data
+(`query-identity-non-plain`).
 
 ## File validation and safety (v1.4.0, implemented)
 

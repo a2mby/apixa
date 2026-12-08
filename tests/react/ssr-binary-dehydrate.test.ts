@@ -100,6 +100,14 @@ describe("dehydrate and binary data (F3)", () => {
     expect(dehydrate(client).queries.map((query) => query.queryKey[0])).toEqual(["plain"]);
   });
 
+  it("omits a SharedArrayBuffer, top-level and nested, like an ArrayBuffer (it serializes as {})", () => {
+    const client = new QueryClient();
+    client.setQueryData(["shared"], new SharedArrayBuffer(4));
+    client.setQueryData(["nested-shared"], { page: [{ bytes: new SharedArrayBuffer(2) }] });
+    client.setQueryData(["plain"], { ok: true });
+    expect(dehydrate(client).queries.map((query) => query.queryKey[0])).toEqual(["plain"]);
+  });
+
   it("dehydrates a cycle with no binary and omits a cycle that contains a Blob", () => {
     const client = new QueryClient();
     const plain: { name: string; self?: unknown } = { name: "ok" };
