@@ -41,9 +41,14 @@ function makeLive() {
       return new Response(null, { status: 200 });
     }
     if (String(input).startsWith("https://storage.example.com/down")) {
-      return new Response(stored.bytes ?? "", {
+      const response = new Response(stored.bytes ?? "", {
         headers: { "content-type": "application/octet-stream" },
       });
+      // As in a browser, `blob()` yields the page's own Blob. Under jsdom on some Node versions
+      // Node's Response returns a Node Blob, which jsdom's Blob/FileReader do not recognize.
+      const bytes = stored.bytes ?? "";
+      response.blob = async () => new Blob([bytes], { type: "application/octet-stream" });
+      return response;
     }
     return Response.json([{ id: 1, name: "report.pdf" }]);
   }) as unknown as typeof fetch;
