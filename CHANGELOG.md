@@ -30,7 +30,9 @@ During the v3 transition, `2.0.0` is the newest published stable version and npm
   array-valued field (`tags: []`, a list file field such as `docs: ["mock-file://…"]`) was a
   "mock data does not match the declared entity type" error and needed a cast. Only `readonly` is
   dropped for the comparison: a wrong element type or a literal outside a union is still an error.
-  No runtime change.
+  Tuple fields (`[string, number]`, optional and rest elements, nested tuples) are now accepted too
+  and keep their positions and length. Map, Set, binary values and class instances, including ones
+  with private members, keep their own type. No runtime change.
 - **Types:** a resource built with `createResource<T>()` now has its `mock` data and `schema.response`
   checked against `T`, exactly like an entry of `defineApi<ApiState>()` already was. Before, a
   mismatched mock (`id: 1` for an entity with string ids) compiled silently for `createResource`.

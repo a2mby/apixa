@@ -1590,13 +1590,20 @@ type MockValidationEntity<M> =
  * Inline records are inferred deeply `readonly`, and a readonly array is never assignable to a
  * mutable `T[]`. Drop `readonly` only (no widening: literals stay literals, so a value outside a
  * union is still refused) before comparing with the declared entity.
+ *
+ * - Arrays and tuples go through a homomorphic mapped type over `T` itself, so a tuple stays a
+ *   tuple: positions, length, optional and rest elements are kept (`readonly ["a", 1]` → `["a", 1]`).
+ * - An object whose plain copy is not assignable back to it (a class with `private` or `#private`
+ *   members) is left untouched, so its nominal identity survives. Opaque values are never walked.
  */
 type MockWritable<T> = T extends Opaque
   ? T
-  : T extends readonly (infer E)[]
-    ? MockWritable<E>[]
+  : T extends readonly unknown[]
+    ? { -readonly [K in keyof T]: MockWritable<T[K]> }
     : T extends object
-      ? { -readonly [K in keyof T]: MockWritable<T[K]> }
+      ? { [K in keyof T]: T[K] } extends T
+        ? { -readonly [K in keyof T]: MockWritable<T[K]> }
+        : T
       : T;
 
 type MockMatchesMeta<M, Meta> = unknown extends Meta
