@@ -21,7 +21,7 @@ import {
   ValidationError,
   fileValidationError,
 } from "../errors/index.js";
-import { parseUnwrapPath, requiredKind } from "../api/validate.js";
+import { assertDataFormat, parseUnwrapPath, requiredKind } from "../api/validate.js";
 import {
   assertEncodable,
   assertSameOrigin,
@@ -456,13 +456,21 @@ function nextChannel(session: TransferSession, attempt: number): TransferChannel
   return session.current;
 }
 
-/** End a started transfer because the call's signal fired: a timeout is an error, a cancel an abort. */
-function failFromSignal(channel: TransferChannel | undefined, signal: AbortSignal): void {
+/**
+ * End a started transfer because the call's signal fired: a timeout is an error, a cancel an abort.
+ * The abort reason is the caller's own value; for a presigned destination it may hold the signed
+ * URL (the caller built it from one), so the event keeps its phase and counts but not the reason.
+ */
+function failFromSignal(
+  channel: TransferChannel | undefined,
+  signal: AbortSignal,
+  presigned = false,
+): void {
   if (!channel) return;
   const reason = signal.reason;
   if (reason instanceof TimeoutError)
     channel.fail({ kind: "error", error: reason, willRetry: false });
-  else channel.fail({ kind: "abort", reason });
+  else channel.fail({ kind: "abort", reason: presigned ? undefined : reason });
 }
 
 /** One controller per logical call: overall timeout + caller signal, cleaned up in `finally`. */
@@ -511,19 +519,40 @@ function classify(
   signal: AbortSignal,
   timedOut: boolean,
   request?: ApiRequest,
+  presigned = request?.delegated === true,
 ): unknown {
   if (signal.aborted && !(error instanceof HttpError)) {
+    // A presigned call's errors are rebuilt here after they were redacted; the caller's abort reason
+    // or a raw transport error may hold the signed URL, so neither becomes the cause of a new error.
     if (timedOut) {
       return error instanceof TimeoutError
         ? attach(error, request)
-        : new TimeoutError(undefined, { request, cause: error });
+        : new TimeoutError(undefined, { request, cause: presigned ? undefined : error });
     }
     return error instanceof AbortError
       ? attach(error, request)
-      : new AbortError(undefined, { request, cause: signal.reason ?? error });
+      : new AbortError(undefined, {
+          request,
+          cause: presigned ? undefined : (signal.reason ?? error),
+        });
   }
   if (error instanceof ApiError) return attach(error, request);
   return error;
+}
+
+const PRESIGNED_DESTINATION = "[presigned destination]";
+
+/**
+ * What an error about a presigned call may show of its request: no signed URL, headers, body or
+ * caller-owned abort reason (a signal exposes its `reason`). Mutates and returns `request`.
+ */
+function redactPresigned(request: ApiRequest, signal: AbortSignal): ApiRequest {
+  request.url = PRESIGNED_DESTINATION;
+  request.path = PRESIGNED_DESTINATION;
+  request.headers = new Headers();
+  request.body = undefined;
+  request.signal = signal.aborted ? AbortSignal.abort() : new AbortController().signal;
+  return request;
 }
 
 function attach<E extends ApiError>(error: E, request?: ApiRequest): E {
@@ -660,6 +689,11 @@ export async function runOperation(
     throw new ConfigError(
       "Presigned requests cannot combine path, query or ordinary header options.",
     );
+  // A request that picks its own encoding (`ctx.request`, a protocol step) must pick a real one.
+  const encodingSource = `resources.${resource.name}.operations.${op.name}`;
+  if (call.dataFormat !== undefined)
+    assertDataFormat(`${encodingSource}: ctx.request({ dataFormat })`, call.dataFormat);
+  if (op.dataFormat !== undefined) assertDataFormat(`${encodingSource}.dataFormat`, op.dataFormat);
   for (const removed of ["responseType", "redirectOrigins"] as const) {
     if ((options as Record<string, unknown>)[removed] !== undefined) {
       throw new ConfigError(
@@ -685,6 +719,12 @@ export async function runOperation(
   const { signal, timedOut, cleanup } = createCallSignal(totalTimeout, options.signal, deadline);
   let ownsCleanup = false;
   let boundStream: ReadableStream<Uint8Array> | undefined;
+  /**
+   * The `maxResponseSize` errors Apixa built itself for a streamed body. They name only the limit,
+   * never the destination, so a presigned stream may surface them while it still replaces every
+   * other read failure. Identity, not type: a `ValidationError` from anywhere else is not trusted.
+   */
+  const ownLimitErrors = new WeakSet<Error>();
   const mocked = resource.mock !== undefined;
   let request: ApiRequest | undefined;
   let idempotencyKey = call.idempotencyKey;
@@ -1467,7 +1507,14 @@ export async function runOperation(
           data instanceof ReadableStream
         ) {
           data = countedStream(data as ReadableStream<Uint8Array>, {
-            limit: { bytes: maxResponse, error: (seen) => responseTooLarge(maxResponse, seen) },
+            limit: {
+              bytes: maxResponse,
+              error: (seen) => {
+                const overflow = responseTooLarge(maxResponse, seen);
+                ownLimitErrors.add(overflow);
+                return overflow;
+              },
+            },
           });
         }
       }
@@ -1479,13 +1526,38 @@ export async function runOperation(
           const channel = session.current;
           data = boundStream = bindStreamLifetime(data as ReadableStream<Uint8Array>, {
             signal,
-            abortError: () => classify(signal.reason, signal, timedOut(), request),
+            // The request is still the live, unredacted one here: a presigned call shows a copy.
+            abortError: () =>
+              delegated
+                ? classify(
+                    signal.reason,
+                    signal,
+                    timedOut(),
+                    redactPresigned({ ...request! }, signal),
+                    true,
+                  )
+                : classify(signal.reason, signal, timedOut(), request),
+            // A presigned stream's read failure may name the destination: surface a generic error.
+            // Apixa's own size-limit error holds no destination and keeps its `ValidationError`
+            // contract, like the `Content-Length` pre-check.
+            ...(delegated
+              ? {
+                  sanitize: (failure: unknown) =>
+                    failure instanceof Error && ownLimitErrors.has(failure)
+                      ? failure
+                      : new NetworkError("Presigned request failed."),
+                }
+              : {}),
             settled(outcome) {
               try {
                 if (outcome.kind === "complete") channel?.completeDownload();
                 else if (outcome.kind === "cancel")
-                  channel?.fail({ kind: "abort", reason: outcome.reason });
-                else if (outcome.kind === "abort") failFromSignal(channel, signal);
+                  channel?.fail({
+                    kind: "abort",
+                    reason: request?.delegated ? undefined : outcome.reason,
+                  });
+                else if (outcome.kind === "abort")
+                  failFromSignal(channel, signal, request?.delegated === true);
                 else
                   channel?.fail({
                     kind: "error",
@@ -1684,12 +1756,7 @@ export async function runOperation(
     // response middleware throws): cancelling it ends the connection and runs the cleanup.
     boundStream?.cancel(thrown).catch(() => {});
     if (delegated) {
-      if (request) {
-        request.url = "[presigned destination]";
-        request.path = "[presigned destination]";
-        request.headers = new Headers();
-        request.body = undefined;
-      }
+      if (request) redactPresigned(request, signal);
       if (thrown instanceof ApiError) {
         thrown.message = "Presigned request failed.";
         thrown.stack = "Presigned request failed.";
@@ -1698,7 +1765,7 @@ export async function runOperation(
         thrown.response = undefined;
       } else thrown = new NetworkError("Presigned request failed.");
     }
-    let error = classify(thrown, signal, timedOut(), request);
+    let error = classify(thrown, signal, timedOut(), request, delegated !== undefined);
     const recoveryCheckpoint =
       error instanceof ApiError ? error.advancedTransfer?.checkpoint : undefined;
     const safeTransferReplay =
@@ -2026,7 +2093,7 @@ async function sendWithRetry(input: SendInput) {
         });
     } catch (error) {
       if (signal.aborted) {
-        failFromSignal(channel, signal);
+        failFromSignal(channel, signal, request.delegated === true);
         throw error;
       }
       if (error instanceof ConfigError) throw error;
@@ -2084,13 +2151,7 @@ async function sendWithRetry(input: SendInput) {
       failure.cause = undefined;
       failure.data = undefined;
       failure.response = undefined;
-      failure.request = {
-        ...request,
-        url: "[presigned destination]",
-        path: "[presigned destination]",
-        headers: new Headers(),
-        body: undefined,
-      };
+      failure.request = redactPresigned({ ...request }, signal);
     }
     channel?.fail({ kind: "error", error: failure, willRetry: canRetry });
     if (!canRetry) throw failure;

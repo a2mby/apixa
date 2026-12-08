@@ -121,6 +121,20 @@ function typeName(value: unknown): string {
   return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
 }
 
+/**
+ * `dataFormat` is exactly `"json"` or `"multipart"`; anything else is a configuration mistake, never
+ * a silent fall back to the automatic choice. Shared by operation definitions and by every
+ * request that chooses its own encoding (`ctx.request`, protocol steps).
+ */
+export function assertDataFormat(label: string, value: unknown): void {
+  if (value === "json" || value === "multipart") return;
+  throw new ConfigError(
+    `${label} must be "json" or "multipart" (got ${
+      typeof value === "string" ? JSON.stringify(value) : typeName(value)
+    }).`,
+  );
+}
+
 function unknownKey(where: string, key: string, allowed: Set<string>): never {
   throw new ConfigError(
     `${where} has unknown option "${key}". Supported: ${[...allowed].join(", ")}.`,
@@ -510,11 +524,7 @@ function validateOperation(where: string, name: string, value: unknown): void {
     );
   }
   if (value.dataFormat !== undefined) {
-    if (value.dataFormat !== "json" && value.dataFormat !== "multipart") {
-      throw new ConfigError(
-        `${where}.dataFormat must be "json" or "multipart" (got ${JSON.stringify(value.dataFormat)}).`,
-      );
-    }
+    assertDataFormat(`${where}.dataFormat`, value.dataFormat);
     if (operationKind !== "write") {
       throw new ConfigError(`${where}.dataFormat: only write operations have a body to encode.`);
     }

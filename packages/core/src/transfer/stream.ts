@@ -3,6 +3,8 @@ export interface StreamLifetime {
   signal: AbortSignal;
   /** The error a consumer sees when the signal ends the stream (`AbortError` / `TimeoutError`). */
   abortError(): unknown;
+  /** Replaces a read failure before the consumer and the `settled` outcome see it (default: as is). */
+  sanitize?(error: unknown): unknown;
   /** Called exactly once when the stream ends, fails, is aborted or is cancelled. */
   settled(
     outcome:
@@ -60,8 +62,9 @@ export function bindStreamLifetime(
           } else {
             controller.enqueue(value);
           }
-        } catch (error) {
+        } catch (failure) {
           if (ended) return;
+          const error = lifetime.sanitize ? lifetime.sanitize(failure) : failure;
           const surfaced = lifetime.signal.aborted ? lifetime.abortError() : error;
           end(
             lifetime.signal.aborted ? { kind: "abort", error: surfaced } : { kind: "error", error },

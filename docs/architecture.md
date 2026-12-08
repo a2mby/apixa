@@ -178,6 +178,18 @@ Download `total` is a finite `Content-Length` on an uncompressed, non-empty resp
 absent, and dropped if the body outgrows it. No `XMLHttpRequest` fallback (a second execution path,
 absent in Node and Edge).
 
+What upload progress is not. `loaded` is bytes pulled from the body by the runtime, and `complete` is
+emitted when the last read happens, **before** the response: a server that never read the body, then
+answers 413, still saw `complete` at 100%. The granularity is the runtime's: on Node 24 an in-memory
+`Blob` / `File` / `FormData` is delivered by `Blob.stream()` as one chunk, so such an upload produces
+one `progress` event with `loaded === total` (a multipart `total` includes the boundary framing, not
+only the file bytes), whereas a caller `ReadableStream` reports per chunk. Cancellation: an abort
+before any byte moves reports nothing; during the pull it ends the sequence with one `abort` and no
+later `progress`; after `complete` it rejects with `AbortError` and adds no upload event. Server-confirmed
+bytes exist only for advanced transfers (`transfer.onSession.confirmedBytes`). Chunked progress for a
+large in-memory file therefore means an advanced transfer, not a window over the Blob (not implemented).
+Evidence: `tests/core/upload-progress{,-meaning}.test.ts`.
+
 Stream ownership. A `responseType: "stream"` result is bound to its call (`transfer/stream.ts`):
 the caller signal and overall timeout stay in force until the stream ends, fails or is cancelled,
 and cleanup happens then, not when the operation Promise resolves. Abort errors the stream with
@@ -193,15 +205,20 @@ Guarantees are stated per owner (`docs/guides/humans/features/production-file-ha
 transfer sessions (part delivery at least once, completion exactly once by authoritative reconciliation, abort ordered
 against completion); a backend owns remote files, sessions and their expiry; the author owns replacement and deletion
 policy. Apixa never deletes a remote file because a frontend record changed and makes no cross-system atomicity claim.
-Resource bounds: advanced upload memory is `concurrency x chunkSize` plus one hash chunk; checkpoint bookkeeping is O(1)
-per acknowledgment (sorted ledger, running size total, frozen shared manifest); a raw `Blob` with `onTransfer` streams.
+Resource bounds: the binary Apixa itself holds for an advanced upload is `concurrency x chunkSize` plus one hash chunk
+(tested structurally: a slice never exceeds the chunk size, at most one is hashed at a time, in-flight requests never
+exceed `concurrency`; end-to-end resident memory is not asserted); checkpoint bookkeeping is O(1) per acknowledgment
+(sorted ledger, running size total, frozen shared manifest). Apixa never reads or copies a `Blob` body itself (a raw
+`Blob` with `onTransfer` reaches `fetch` as a counted stream, with `Content-Length` kept); how much of it the runtime keeps
+resident is the runtime's, and Core claims no bound for it.
 Redirects of ordinary requests are inspected hop by hop in `transport/redirects.ts` (`fetchSafely`): same-origin followed,
 cross-origin refused before it is contacted, `redirectOrigins` (operation config or `ctx.request`) followed bare (GET/HEAD), browsers (opaque redirects) fail
 closed; presigned steps keep `redirect: "error"`. Known limits kept visible: a cached stream is consumer-owned (cancelling an unlocked replaced stream would read as an
 empty success), custom transports must bound their own reads, custom headers follow cross-origin redirects, `session.id`
 is opaque input. Evidence: `tests/core/advanced-transfer-{races,faults}`, `file-{security-boundaries,memory-bounds,
 error-matrix}`, `mock-file-lifecycle`, `tests/react/file-{stream-lifecycle,error-propagation}` and
-`scripts/measure-file-memory.mjs`.
+the v1.8.0 measurement figures (the script that produced them, `scripts/measure-file-memory.mjs`, was removed in #124, and
+a fresh-process re-run did not reproduce its raw-`Blob` and `FormData` rows; treat them as historical, see the guide).
 
 ## Files through the framework integration (v1.6.0, implemented)
 
@@ -226,12 +243,21 @@ operations (a per-call `maxResponseSize` may only tighten the operation limit). 
 `PreparedOperation.fileRules`, which is `undefined` unless something is configured, so unconfigured
 calls do no work. There is no per-call opt-out.
 
-One checkpoint in `runOperation` (`validation/`), after request middleware and key transforms and
-before serialization, the transport and mock execution, runs `validateRequestFiles` over the wire
-body: a bounded, cycle-safe walk reading metadata only (`size`, `type`, `name`, never bytes). The
+One checkpoint in `runOperation` (`validation/`), after header providers, request middleware and key
+transforms and before serialization, the transport and mock execution, runs `validateRequestFiles` over the wire
+body (so an invalid request still runs the header providers and `onRequest` middleware, and `onError`
+sees the rejection; `onAttempt` and the transport never run, live or mocked): a bounded, cycle-safe walk reading metadata only (`size`, `type`, `name`, never bytes). The
 mock branch passes through the same step, so a rejected request makes no transport call, no mock
 write and no transfer event, and is thrown as the existing `ValidationError` with typed
-`violations` (`code`, `path`, `limit`, `actual`, `rule`; no file names or contents). Field rules
+`violations` (`code`, `path`, `limit`, `actual`, `rule`; no file names or contents). A `path` is
+built from the keys **as sent**, after request key transforms: with `snake_case`, a declared
+`extraDocs` is reported as `$[1].extra_docs`, and keys below it as the wire has them. This is the
+same convention as `SerializationError.path`, so one call never mixes two. A part-name alias
+(`fileFields[x].name`) renames the part, not the path. Showing the declared name instead would need a
+developer-facing field on the violation or a reliable reverse of every transform; neither is part of
+this contract. A response-limit failure is the same `ValidationError` and code but says what
+happened: `Response validation failed: the body is larger than maxResponseSize (10 bytes, at least
+12 bytes)`; file rules keep `File validation failed (…)`. Field rules
 apply to files in declared fields (and caller `FormData` parts, by alias); raw `Blob` / buffer /
 string / stream bodies are governed by `maxBodySize` / `maxTotalSize` only.
 
@@ -269,7 +295,22 @@ entity (compile time) and must be `string` / `string[]` fields (nullable allowed
 those types. Eligible writes (`create`, `update`, `patch`, `createMany`) accept
 `File | Blob` and `readonly (File | Blob)[]` for them, preserving optionality and `null`. Explicit
 body types and `dataFormat: "json"` keep the entity types; custom operations are not rewritten.
-A stored `string` is not accepted as a file input — omit the key to keep the file.
+
+**Uploaded files and stored references.** A declared file field's _type_ takes uploaded content
+only: `File | Blob` (arrays for list fields), plus `null` / omission where the entity allows them. A
+string is a persisted reference, and the types deliberately do not offer it (`update(id, { avatar:
+"https://…" })` is a compile error; a custom operation's body is not rewritten). The _runtime_ is
+more tolerant, on purpose and under test: a string is never validated, uploaded or fetched, and passes
+through unchanged. Live, it is an ordinary JSON value, or a text part next to an uploaded file
+(`docs[]=stored:1`, `docs[]=<file>`). On a mocked resource a `mock-file://` reference the record
+already holds keeps its virtual file alive when it is sent back (`update` / `patch` / a second record
+sharing it) and is mixed with new files in one array; any other string (a URL, a reference this store
+does not hold) is stored verbatim and creates no file. To pass a reference the application holds,
+cast it (`avatar: ref as never`); to keep a file, omit the key (a mocked `update` replaces the record
+and drops it, a `patch` keeps it; what a real backend does with an omitted key is its own contract);
+`null` clears a nullable field and frees the mocked file once no record references it. Widening the
+write types to strings, or adding a reference type, would change inference for every consumer and is
+a public API decision, not part of this contract.
 
 **Choosing the format** (at serialization, after middleware and key transforms):
 
@@ -279,25 +320,31 @@ A stored `string` is not accepted as a file input — omit the key to keep the f
    `File` / `Blob` anywhere; `dataFormat: "multipart"` always encodes.
 3. `dataFormat: "json"` with binary values throws `SerializationError`. Binary values are never
    JSON-stringified. `dataFormat` exists on write operations only; `ctx.request({ dataFormat })`
-   offers the same override to function operations.
+   offers the same override to function operations. The only values are `"json"` and `"multipart"`:
+   anything else (a typo, another case, `null`, `""`) is a `ConfigError` before the request is built,
+   live and mocked, and never a silent fall back to the automatic choice. A generated operation's call
+   options have no `dataFormat`.
 
 **Multipart encoding** (`http/multipart.ts`):
 
-| Value                                                                | Wire                                                              |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| string, number, boolean, bigint                                      | text part (`String(value)`)                                       |
-| `Date`                                                               | ISO-8601 text                                                     |
-| `File` / `Blob`                                                      | file part; name, type, bytes kept (a bare `Blob` is `blob`)       |
-| `undefined`                                                          | omitted                                                           |
-| `null`                                                               | empty text part; `multipart.nulls: "omit"` drops it               |
-| nested object                                                        | `parent[child]`, recursively                                      |
-| array of scalars                                                     | `key[]`; `multipart.arrays` → `"indices"` (`key[0]`) / `"repeat"` |
-| array of objects                                                     | `key[0][field]`                                                   |
-| array of files                                                       | repeated `key` (or alias)                                         |
-| top-level array body (`createMany`)                                  | `items[0][field]`; aliases and `jsonFields` apply per item        |
-| `multipart.jsonFields` entry                                         | one part with `JSON.stringify(value)`                             |
-| function, symbol, class instance, `FileList`, cycle, depth > 32      | `SerializationError` with the path only                           |
-| `Uint8Array`, `ArrayBuffer`, any view, `Buffer`, `SharedArrayBuffer` | `SerializationError` naming the path and type (see below)         |
+| Value                                                                | Wire                                                                |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| string, number, boolean, bigint                                      | text part (`String(value)`)                                         |
+| `Date`                                                               | ISO-8601 text                                                       |
+| `File` / `Blob`                                                      | file part; name, type, bytes kept (a bare `Blob` is `blob`)         |
+| `undefined`                                                          | omitted                                                             |
+| `null`                                                               | empty text part; `multipart.nulls: "omit"` drops it                 |
+| nested object                                                        | `parent[child]`, recursively                                        |
+| array of scalars                                                     | `key[]`; `multipart.arrays` → `"indices"` (`key[0]`) / `"repeat"`   |
+| array of objects (not `Date`)                                        | `key[0][field]`, always indexed                                     |
+| non-empty array of only files                                        | repeated bare `key` (or alias); `multipart.arrays` does not apply   |
+| array of files mixed with `null` or scalars                          | the scalar rule: `key[]` (`arrays` applies; `null` follows `nulls`) |
+| array mixing scalars and objects                                     | per item: a scalar `key[]`, an object `key[i][field]` (true index)  |
+| empty array                                                          | no part                                                             |
+| top-level array body (`createMany`)                                  | `items[0][field]`; aliases and `jsonFields` apply per item          |
+| `multipart.jsonFields` entry                                         | one part with `JSON.stringify(value)`                               |
+| function, symbol, class instance, `FileList`, cycle, depth > 32      | `SerializationError` with the path only                             |
+| `Uint8Array`, `ArrayBuffer`, any view, `Buffer`, `SharedArrayBuffer` | `SerializationError` naming the path and type (see below)           |
 
 `fileFields[name].name` aliases a top-level part name verbatim (inside `items[i][...]` for a
 `createMany` body, so `create` and `createMany` send the same field names); `multipart` (resource,
@@ -307,6 +354,29 @@ names and follow the request key transform. Serialization runs once per logical 
 caller's object is never mutated. Convert a `FileList` explicitly (`Array.from(input.files)`) before
 passing it; Core takes native `File` values only, so form libraries such as React Hook Form work
 without an adapter.
+
+**Array naming, precisely (FILE-005).** The names above are what Core sends; they are not a claim
+that any one convention suits every backend (parsers differ on whether repeated names, `name[]` or
+`name[0]` form a list), and Core does not change them to suit one. Consequences worth knowing, all
+pinned by `tests/core/multipart-wire-contract.test.ts`:
+
+- An array is "all files" only if it is non-empty and every item is a `File` / `Blob`. Then it is
+  repeated bare `docs` whatever `multipart.arrays` says. One `null`, `undefined`, string or number
+  in it switches the whole array to the scalar rule (`docs[]`, or `docs` / `docs[0]` under `arrays`);
+  `undefined` is skipped and `null` is an empty part (dropped with `nulls: "omit"`, but the name keeps
+  `[]`).
+- `[file]` is indistinguishable from `file`. `[]` sends no part. When nothing else in the body is a
+  file, the body is JSON, so `{ docs: [] }` is JSON `"docs": []` and `{ docs: [null] }` is JSON too:
+  a multipart request has no representation for an empty list, and a backend that must see "the list
+  is now empty" needs its own signal (a JSON field, or a caller-built `FormData`).
+- An alias is the part name verbatim and the array rules still add their suffix. `fileFields: { docs:
+{ name: "docs[]" } }` yields repeated `docs[]` only for an all-file array; with a `null` or string
+  it yields `docs[][]`, and for objects `docs[][0][field]`. Alias `files` / `files[]` therefore
+  re-labels an all-file list and nothing else. An alias applies to the declared top-level field (and
+  inside `items[i]` for `createMany`), never to a key nested deeper.
+- A body Core cannot express (another bracket style, a different order, a part per index) is sent as
+  a caller-built `FormData`, which is passed through untouched (`planBody`'s caller-form path) with
+  the boundary generated by the transport. File rules still count its parts.
 
 **File inputs.** A file is a `File` or a `Blob`, nothing else, in the types and at runtime. Raw
 bytes (`Uint8Array`, `ArrayBuffer`, `DataView`, any typed array, a Node `Buffer`, a
@@ -331,8 +401,10 @@ body corpus, and `tests/core/file-serialization-parity.test.ts` runs every case 
 mocked client.
 
 This is parity of what a body **may contain**, not of the transport. Intentional differences stay:
-a mock never serializes or sends anything (so a failure only the wire can cause, such as a `toJSON`
-that throws, does not occur), a presigned call and an advanced transfer are refused with
+a mock never serializes or sends anything (so the one failure only the wire can cause, a `Date`
+that carries its own throwing `toJSON`, does not occur, and no serialization hook ever runs in a
+mock; a plain object with a `toJSON` method is refused by both), a value the mock cannot structured-
+clone (a `Proxy`) is refused as `MOCK_INVALID_INPUT`, a presigned call and an advanced transfer are refused with
 `MOCK_UNSUPPORTED`, and a mock stores **records**: it takes a plain object for a builtin write (a
 raw `Uint8Array`, `Blob`, `FormData` or `URLSearchParams` body is valid on the wire and to a custom
 operation, but is refused as a record with `MOCK_INVALID_INPUT`), file values only in declared

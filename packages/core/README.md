@@ -132,18 +132,27 @@ const user = await api.users.getById("1"); // user.avatar: string
 Use `fileFields: { avatar: { name: "profile_image" } }` for a different part name,
 `multipart: { jsonFields, nulls, arrays }` for encoding overrides, and `dataFormat: "json" |
 "multipart"` on an operation for backend quirks. Nested objects use `a[b]`, scalar arrays `tags[]`,
-file lists repeat the field name. A `createMany` body is sent as `items[0][field]`, `items[1][field]`, …,
+a list that holds only files repeats the field name, an array of objects is `a[0][b]`. These are the
+names Core sends, not a claim that every backend parses them: conventions differ, so check yours (an
+alias or a caller-built `FormData` covers the rest; an empty array sends no part, a one-file array
+equals the file). The exact rules, and what each option does and does not change, are in
+[Production file handling](../../docs/guides/humans/features/production-file-handling.md#several-files-nested-values-and-field-names). A `createMany` body is sent as `items[0][field]`, `items[1][field]`, …,
 and each record follows the same rules as a single `create`: an aliased file field keeps its alias
 (`items[0][profile_image]`) and a `jsonFields` entry is one JSON part per record. See
 `docs/architecture.md` ("File handling") for every rule.
 Mocked resources keep uploaded bytes in a virtual file store: `mockFiles(api).list()`. A `FileList`
 from an `<input>` must be converted first (`Array.from(input.files)`).
 
-A file is a `File` or a `Blob`. Raw bytes (`Uint8Array`, `ArrayBuffer`, a typed array, `DataView`, a Node
+A file is a `File` or a `Blob`. A string in a file field is a stored reference, not content: the types do
+not offer it (cast it, or omit the key), and at runtime it is passed through as a plain value, never
+uploaded or fetched; a mocked resource keeps the file behind one of its own `mock-file://` references.
+In `ctx.request({ dataFormat })` the only values are `"json"` and `"multipart"`; anything else is a
+`ConfigError`. Raw bytes (`Uint8Array`, `ArrayBuffer`, a typed array, `DataView`, a Node
 `Buffer`) are rejected with a `SerializationError` that names the field and says to wrap them:
 `avatar: new Blob([bytes], { type: "image/png" })`. The same rules decide whether a body can be encoded on a live
-and on a mocked resource, so a payload a mock accepts is one the real request can send (the mock still refuses
-nested files and raw bodies as records; see `docs/architecture.md`). A raw `Uint8Array` / `Blob` is fine as the
+and on a mocked resource, so a payload a mock accepts is one the real request can send, except what only real
+serialization can cause (a `Date` with its own throwing `toJSON`; the mock never calls it) and what the mock
+itself refuses (nested files, files in undeclared fields and raw bodies as records; see `docs/architecture.md`). A raw `Uint8Array` / `Blob` is fine as the
 whole body of a custom operation.
 
 ## File downloads and binary responses
@@ -215,7 +224,12 @@ const blob = await api.reports.download({
 Per direction and attempt: `start`, `progress`\*, then `complete`, `error` or `abort` (a timeout is an
 `error` with `TimeoutError`; a caller cancel is `abort`). A retry starts a new sequence at `loaded: 0`.
 `complete` means the body was fully consumed, not that a server processed it. Upload `loaded` is the
-bytes handed to the network stack, never an acknowledgment.
+bytes handed to the network stack, never an acknowledgment: `complete` can precede the server's answer,
+and a request the server then rejects (or never read) has still reached 100%. In-memory bodies are
+coarse: on Node 24 a `Blob` / `File` / `FormData` is one chunk, so one `progress` event at
+`loaded === total`; a `ReadableStream` reports per chunk. Cancelling before any byte moves reports
+nothing, during a transfer ends it with one `abort`, and after the upload's `complete` rejects with
+`AbortError` without a new upload event. Server-confirmed bytes exist only for advanced transfers.
 
 What is observable depends on the runtime; Apixa reports `unsupported` instead of faking it
 (`detectTransferSupport()` tells you in advance):
@@ -255,12 +269,15 @@ resources: {
 ```
 
 An invalid file rejects **before any request** (and before a mocked write) with the existing
-`ValidationError`: `error.violations` lists `{ code, path, limit?, actual?, rule? }` (`FILE_TOO_LARGE`,
+`ValidationError` (after header providers and `onRequest` middleware, which therefore still run once for
+a rejected call; `onAttempt` and the transport do not): `error.violations` lists `{ code, path, limit?, actual?, rule? }` (`FILE_TOO_LARGE`,
 `TOO_MANY_FILES`, `TYPE_NOT_ALLOWED`, `EXTENSION_NOT_ALLOWED`, `UNSAFE_FILENAME`, `RESPONSE_TOO_LARGE`, …), never
 contents or file names. Precedence: operation `fileFields[field]` / `fileLimits` override the resource's key by key (a
 defined value, including `0`, wins). `accept`/`reject` take MIME types, wildcards and `.ext` entries (case-insensitive);
 an allow-list rejects a file with no declared type unless `unknownType: "allow"`. `min` applies only when the field is
-present. Per-field `min` / `max` count the files of **one record**: in a `createMany` every record is checked on its
+present. Violation paths are the keys as sent after a request key transform (`$.profile_photo`, not
+`$.profilePhoto`); a response-limit failure is the same `ValidationError` with the message
+`Response validation failed: …`. Per-field `min` / `max` count the files of **one record**: in a `createMany` every record is checked on its
 own (`docs: { max: 1 }` accepts `[{ docs: [a] }, { docs: [b] }]`) and a violation names the record
 (`TOO_MANY_FILES` at `$[1].docs`). `fileLimits` (`maxFiles`, `maxTotalSize`, `maxBodySize`) always count the whole
 request, so a `createMany` is bounded as one upload (path `$`). Only the builtin `createMany` is read as a list of
@@ -280,7 +297,7 @@ the destination with `redirectOrigins: ["https://cdn.example.com"]` on the opera
 no headers, cookies or body (`GET`/`HEAD` only). Browsers hide redirect destinations, so any redirect fails closed there;
 return the URL in a JSON body and use a `presigned` descriptor instead.
 
-> **Production guidance:** guarantees, backend responsibilities, limits, measured memory and recovery for everything above are consolidated in [Production file handling](../../docs/guides/humans/features/production-file-handling.md).
+> **Production guidance:** guarantees, backend responsibilities, limits, memory notes (what is and is not established), runtime coverage and recovery for everything above are consolidated in [Production file handling](../../docs/guides/humans/features/production-file-handling.md).
 
 ## Errors
 
@@ -457,7 +474,13 @@ then destination, method, body identity and allowed headers are checked again. A
 Proxy-Authorization/Host cannot be passed. Fetch uses `credentials: "omit"` and `redirect: "error"`.
 A custom Transport must advertise `capabilities: { presigned: true }` **and enforce** the supplied
 security policy; otherwise Core rejects it before sending. Response/error request metadata and
-library error causes are sanitized; auth-refresh replay is disabled for signed errors. Trusted request
+library error causes are sanitized; auth-refresh replay is disabled for signed errors. Everything Core
+builds for a presigned call (its errors, `error.cause`, `error.request` including its `signal`, the
+`reason` of an `onTransfer` abort event, and the error of a streamed body that fails mid-read) is free
+of the signed URL, even when the caller's own abort reason or the transport's error contains it:
+the error says `Presigned request failed.` and `request.url` is `[presigned destination]`. Ordinary,
+non-presigned calls keep the caller's abort reason as `error.cause`. A reason you pass to
+`controller.abort(reason)` is your own value and is yours to keep out of logs. Trusted request
 middleware intentionally sees the URL and must not log its secrets. Credential/signing keys stay on
 the server. Backend renewals are explicit, bounded and reconciled before repeating uncertain parts.
 
