@@ -262,6 +262,9 @@ paths and reference-aware cleanup. Guarantees and differences from a live backen
 | Stored references             | A `mock-file://` ref the record holds keeps its file; other strings stay as given             | A string is a plain value, never fetched  |
 | Failures only the wire causes | Not reproduced (a `Date` with a throwing own `toJSON`); a `Proxy` fails the mock's clone step | Fails while serializing                   |
 | Raw body as a record          | `MOCK_INVALID_INPUT` — a record cannot be built from bytes or a form                          | Sent as is                                |
+| Retry after a committed write | Not undone: a TanStack `retry` writes again (new record, new file)                            | Backend decides; send `idempotency`       |
+| `Idempotency-Key`             | Received, never used to deduplicate                                                           | Backend deduplicates if it supports it    |
+| `resetMock()`                 | Records and files only; reset TanStack queries yourself, after it                             | n/a                                       |
 | Paths and names               | Virtual; separators, `..` and control characters never become path segments                   | Backend-defined                           |
 | Memory                        | Bytes are copied in and out (about 2–3× a file's size transiently)                            | n/a                                       |
 

@@ -20,6 +20,11 @@ During the v3 transition, `2.0.0` is the newest published stable version and npm
 
 ### Fixes
 
+- **Docs, mocking:** the reset contract with TanStack Query (`resetMock()` never touches a
+  `QueryClient` and `clear()` never touches mocks; reset the mock first, then the queries) and the
+  retry and idempotency behavior of mocked writes (Core never retries a mock; a write that committed
+  and then failed is written again by a TanStack retry; `Idempotency-Key` is received but not used to
+  deduplicate) are now documented and pinned by cross-system integration tests. No runtime change.
 - **Types:** a resource built with `createResource<T>()` now has its `mock` data and `schema.response`
   checked against `T`, exactly like an entry of `defineApi<ApiState>()` already was. Before, a
   mismatched mock (`id: 1` for an entity with string ids) compiled silently for `createResource`.

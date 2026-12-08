@@ -35,6 +35,31 @@ Loading is shared and safe to retry:
 
 All 13 built-ins run against that store. None of them calls another built-in. Custom behavior is a `mock` handler on a declarative operation.
 
+## Resetting together with TanStack Query
+
+`resetMock()` and the TanStack `QueryClient` are separate stores, and neither resets the other:
+
+- `resetMock(api)` restores records and virtual files only. Cached query data keeps the old rows, is not marked stale, and can hold `mock-file://` references whose files are gone. A read inside `staleTime` is still answered from the cache.
+- `queryClient.clear()`, `resetQueries()` and `removeQueries()` empty the cache only. Mock records and files stay.
+
+To start both from scratch, reset the mock first, then the cache:
+
+```ts
+resetMock(api);
+await queryClient.resetQueries({ queryKey: ["users"] }); // or queryClient.clear() between tests
+```
+
+In the other order, an active query refetches the old mock state before the reset lands. A fresh `QueryClient` per test avoids the question. Evidence: `tests/react/integration-mock-reset.test.tsx`.
+
+## Retries and idempotency
+
+- Core retries only transient transport failures. A mocked call has no transport, so Core never retries it, whatever `retry.methods` says.
+- A failed write (validation, abort, a store refusal, a handler that throws) changes no record, id or virtual file, so an opt-in TanStack mutation `retry` of it has no side effect.
+- A write that commits and then fails, for example on `schema.response` (see [Response contract](#response-contract)), is not undone. A TanStack `retry` writes it again, with a new record and a new virtual file each time.
+- The mock receives the `Idempotency-Key` (it is on `request.headers` in `onRequest`) but does not deduplicate on it. Only a real backend can. Do not test duplicate suppression against a mock.
+
+Evidence: `tests/react/integration-retries.test.tsx`.
+
 ## Filtering
 
 `getAll`, `findFirst` and `count` filter with `query`. Every key is an ordinary field, matched exactly:
