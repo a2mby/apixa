@@ -20,6 +20,11 @@ During the v3 transition, `2.0.0` is the newest published stable version and npm
 
 ### Fixes
 
+- **Docs, mocking:** the reset contract with TanStack Query (`resetMock()` never touches a
+  `QueryClient` and `clear()` never touches mocks; reset the mock first, then the queries) and the
+  retry and idempotency behavior of mocked writes (Core never retries a mock; a write that committed
+  and then failed is written again by a TanStack retry; `Idempotency-Key` is received but not used to
+  deduplicate) are now documented and pinned by cross-system integration tests. No runtime change.
 - **Types:** typed inline mock data (`defineApi<State>()`, `createResource<T>()`) now accepts array
   fields. Records are inferred `readonly`, and a readonly array never matched a mutable `T[]`, so any
   array-valued field (`tags: []`, a list file field such as `docs: ["mock-file://…"]`) was a
