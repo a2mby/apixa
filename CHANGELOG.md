@@ -80,6 +80,25 @@ validation failed: the body is larger than maxResponseSize (10 bytes, at least 1
 
 ### Documentation and tests
 
+- **Files documentation, final pass (no behavior change).** The [production file-handling
+  guide](./docs/guides/humans/features/production-file-handling.md) now states, from the current
+  wire output: how arrays, single-file arrays, empty arrays, `null` items, arrays of objects, aliases
+  (including that `docs[]` is right only for an all-file array), `multipart.arrays` and `jsonFields` are
+  sent, and that conventions differ between backends; what upload progress measures (bytes pulled
+  from the body, not server receipt; one event for an in-memory body on Node 24; cancellation
+  semantics; upload versus download guarantees); that header providers and `onRequest` middleware run
+  before file validation; retries and timeouts for uploads; the mock's treatment of undeclared and
+  nested files; and which runtimes are exercised (Node 22/24, Chromium, Vercel Edge, workerd) and which
+  are not (Firefox, WebKit, Deno, Bun, React Native).
+- **Memory figures relabelled.** The v1.8.0 measurements came from `scripts/measure-file-memory.mjs`,
+  removed in #124. A fresh-process re-run did not reproduce its raw-`Blob` and `FormData` rows, so
+  the guide no longer quotes them or says a raw `Blob`/`FormData` upload is memory-bounded in Node; it
+  lists only what tests assert (lazy slices of at most `chunkSize`, one hashed slice, bounded
+  concurrency, no read or copy of a `Blob` by Apixa).
+- New tests: `multipart-wire-contract` (golden part names, values, file names, types and bytes for
+  `create`, `update`, `patch` and `createMany`, including the footgun cases), `upload-progress-meaning`
+  and `file-request-order`; `data-format-validation` now inspects the sent body instead of only
+  asserting that a call resolved.
 - New [Middleware](./docs/guides/humans/features/middleware.md) guide. The handler-result limitation
   in the [Mocking guide](./docs/guides/humans/features/mocking.md#response-contract) now records why
   the compile-time check stays out, and shows the return-annotation workaround.

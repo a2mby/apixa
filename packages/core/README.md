@@ -132,7 +132,11 @@ const user = await api.users.getById("1"); // user.avatar: string
 Use `fileFields: { avatar: { name: "profile_image" } }` for a different part name,
 `multipart: { jsonFields, nulls, arrays }` for encoding overrides, and `dataFormat: "json" |
 "multipart"` on an operation for backend quirks. Nested objects use `a[b]`, scalar arrays `tags[]`,
-file lists repeat the field name. A `createMany` body is sent as `items[0][field]`, `items[1][field]`, …,
+a list that holds only files repeats the field name, an array of objects is `a[0][b]`. These are the
+names Core sends, not a claim that every backend parses them: conventions differ, so check yours (an
+alias or a caller-built `FormData` covers the rest; an empty array sends no part, a one-file array
+equals the file). The exact rules, and what each option does and does not change, are in
+[Production file handling](../../docs/guides/humans/features/production-file-handling.md#several-files-nested-values-and-field-names). A `createMany` body is sent as `items[0][field]`, `items[1][field]`, …,
 and each record follows the same rules as a single `create`: an aliased file field keeps its alias
 (`items[0][profile_image]`) and a `jsonFields` entry is one JSON part per record. See
 `docs/architecture.md` ("File handling") for every rule.
@@ -219,7 +223,12 @@ const blob = await api.reports.download({
 Per direction and attempt: `start`, `progress`\*, then `complete`, `error` or `abort` (a timeout is an
 `error` with `TimeoutError`; a caller cancel is `abort`). A retry starts a new sequence at `loaded: 0`.
 `complete` means the body was fully consumed, not that a server processed it. Upload `loaded` is the
-bytes handed to the network stack, never an acknowledgment.
+bytes handed to the network stack, never an acknowledgment: `complete` can precede the server's answer,
+and a request the server then rejects (or never read) has still reached 100%. In-memory bodies are
+coarse: on Node 24 a `Blob` / `File` / `FormData` is one chunk, so one `progress` event at
+`loaded === total`; a `ReadableStream` reports per chunk. Cancelling before any byte moves reports
+nothing, during a transfer ends it with one `abort`, and after the upload's `complete` rejects with
+`AbortError` without a new upload event. Server-confirmed bytes exist only for advanced transfers.
 
 What is observable depends on the runtime; Apixa reports `unsupported` instead of faking it
 (`detectTransferSupport()` tells you in advance):
@@ -259,7 +268,8 @@ resources: {
 ```
 
 An invalid file rejects **before any request** (and before a mocked write) with the existing
-`ValidationError`: `error.violations` lists `{ code, path, limit?, actual?, rule? }` (`FILE_TOO_LARGE`,
+`ValidationError` (after header providers and `onRequest` middleware, which therefore still run once for
+a rejected call; `onAttempt` and the transport do not): `error.violations` lists `{ code, path, limit?, actual?, rule? }` (`FILE_TOO_LARGE`,
 `TOO_MANY_FILES`, `TYPE_NOT_ALLOWED`, `EXTENSION_NOT_ALLOWED`, `UNSAFE_FILENAME`, `RESPONSE_TOO_LARGE`, …), never
 contents or file names. Precedence: operation `fileFields[field]` / `fileLimits` override the resource's key by key (a
 defined value, including `0`, wins). `accept`/`reject` take MIME types, wildcards and `.ext` entries (case-insensitive);
@@ -286,7 +296,7 @@ the destination with `redirectOrigins: ["https://cdn.example.com"]` on the opera
 no headers, cookies or body (`GET`/`HEAD` only). Browsers hide redirect destinations, so any redirect fails closed there;
 return the URL in a JSON body and use a `presigned` descriptor instead.
 
-> **Production guidance:** guarantees, backend responsibilities, limits, measured memory and recovery for everything above are consolidated in [Production file handling](../../docs/guides/humans/features/production-file-handling.md).
+> **Production guidance:** guarantees, backend responsibilities, limits, memory notes (what is and is not established), runtime coverage and recovery for everything above are consolidated in [Production file handling](../../docs/guides/humans/features/production-file-handling.md).
 
 ## Errors
 
