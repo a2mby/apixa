@@ -85,18 +85,33 @@ describe.each(["live", "mock"] as const)("ctx.request dataFormat (%s)", (mode) =
   });
 
   it("still accepts json and multipart, and an omitted dataFormat", async () => {
-    const { api } = build(mode);
+    const { api, calls } = build(mode);
     await expect(api.items.viaCtx!({ name: "a" }, "json")).resolves.toBeDefined();
     await expect(api.items.viaCtx!({ name: "a" }, "multipart")).resolves.toBeDefined();
     await expect(api.items.viaCtx!({ name: "a" })).resolves.toBeDefined();
     await expect(api.items.viaCtx!({ name: "a" }, undefined)).resolves.toBeDefined();
+    if (mode === "live") {
+      // What is sent, not just that the call resolved: json and the automatic choice are JSON text,
+      // an explicit multipart is a form even though no file is in the body.
+      const sent = (calls as Array<{ body: unknown }>).map((c) => c.body);
+      expect(sent[0]).toBe('{"name":"a"}');
+      expect(sent[1]).toBeInstanceOf(FormData);
+      expect([...(sent[1] as FormData).entries()]).toEqual([["name", "a"]]);
+      expect(sent[2]).toBe('{"name":"a"}');
+      expect(sent[3]).toBe('{"name":"a"}');
+    }
   });
 
   it("keeps the meaning of the valid values", async () => {
-    const { api } = build(mode);
+    const { api, calls } = build(mode);
     const asJson = (await api.items.viaCtx!({ avatar: file() }, "json").catch((e) => e)) as Error;
     expect(asJson.name).toBe("SerializationError"); // binary under json is still refused
     await expect(api.items.viaCtx!({ avatar: file() }, "multipart")).resolves.toBeDefined();
+    if (mode === "live") {
+      const form = (calls as Array<{ body: unknown }>)[0]!.body as FormData;
+      expect(form).toBeInstanceOf(FormData);
+      expect((form.get("avatar") as File).name).toBe("a.png");
+    }
   });
 });
 
