@@ -719,6 +719,12 @@ export async function runOperation(
   const { signal, timedOut, cleanup } = createCallSignal(totalTimeout, options.signal, deadline);
   let ownsCleanup = false;
   let boundStream: ReadableStream<Uint8Array> | undefined;
+  /**
+   * The `maxResponseSize` errors Apixa built itself for a streamed body. They name only the limit,
+   * never the destination, so a presigned stream may surface them while it still replaces every
+   * other read failure. Identity, not type: a `ValidationError` from anywhere else is not trusted.
+   */
+  const ownLimitErrors = new WeakSet<Error>();
   const mocked = resource.mock !== undefined;
   let request: ApiRequest | undefined;
   let idempotencyKey = call.idempotencyKey;
@@ -1501,7 +1507,14 @@ export async function runOperation(
           data instanceof ReadableStream
         ) {
           data = countedStream(data as ReadableStream<Uint8Array>, {
-            limit: { bytes: maxResponse, error: (seen) => responseTooLarge(maxResponse, seen) },
+            limit: {
+              bytes: maxResponse,
+              error: (seen) => {
+                const overflow = responseTooLarge(maxResponse, seen);
+                ownLimitErrors.add(overflow);
+                return overflow;
+              },
+            },
           });
         }
       }
@@ -1525,7 +1538,16 @@ export async function runOperation(
                   )
                 : classify(signal.reason, signal, timedOut(), request),
             // A presigned stream's read failure may name the destination: surface a generic error.
-            ...(delegated ? { sanitize: () => new NetworkError("Presigned request failed.") } : {}),
+            // Apixa's own size-limit error holds no destination and keeps its `ValidationError`
+            // contract, like the `Content-Length` pre-check.
+            ...(delegated
+              ? {
+                  sanitize: (failure: unknown) =>
+                    failure instanceof Error && ownLimitErrors.has(failure)
+                      ? failure
+                      : new NetworkError("Presigned request failed."),
+                }
+              : {}),
             settled(outcome) {
               try {
                 if (outcome.kind === "complete") channel?.completeDownload();
