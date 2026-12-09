@@ -141,7 +141,7 @@ await api.users.archive("123"); // custom function operation
 
 See the full table in [`docs/conventions.md`](./conventions.md#operation-customization).
 
-**Implemented in v3.0.0 (`3.0.0-rc.0`, finalized by ADR-007):** consolidated 13 built-in defaults, `operations` presets/lists/named
+**Implemented in v3.0.0 (introduced in `3.0.0-rc.0`, finalized by ADR-007, stable in `3.0.0`):** consolidated 13 built-in defaults, `operations` presets/lists/named
 overrides reflected in TypeScript, `createMany` / `deleteMany` replacing the old bulk names,
 independent `exists` / `findFirst` / `getMany` / `getBy` / `count` execution (`getMany` strict batch semantics, empty fast-path, local `sortBy`), positional `(id, body, options?)` write signatures for
 `update` / `patch`, `{ params }` for path parameters, derived HTTP kinds for declarative operations,

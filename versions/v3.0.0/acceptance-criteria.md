@@ -39,3 +39,13 @@ remaining edge cases; stable-release sign-off additionally requires this stabili
 - [ ] `pnpm verify:publish` passes. Tarball dry run succeeded; npm authentication is unavailable, so the readiness command exits 1. Nothing was published.
 - [ ] Authoritative Node 22/24 CI passes on the final PR head.
 - [ ] Owner authorizes merge and stable publication (neither is automatic).
+
+## Stable release (3.0.0)
+
+Scope was amended to include stable publication of `apixa@3.0.0`. These stay open until each event
+actually happens.
+
+- [x] Root `apixa` and the `core`, `mocking`, `react` and `validation` workspaces are versioned `3.0.0`; `@apixa/internal-shared` stays private at `0.0.0`.
+- [x] `CHANGELOG.md` has one `3.0.0` entry relative to `2.0.0`; README and install guides target stable v3.
+- [ ] `apixa@3.0.0` is published to npm `latest` from the merged release commit.
+- [ ] `npm view apixa dist-tags --json` shows `latest` at `3.0.0`, and a clean `npm install apixa` smoke test passes.

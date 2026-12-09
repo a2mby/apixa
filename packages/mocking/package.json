@@ -1,6 +1,6 @@
 {
   "name": "@apixa/mocking",
-  "version": "3.0.0-rc.1",
+  "version": "3.0.0",
   "description": "Local JSON datasets for Apixa — lazy loaders, typed records, and Node filesystem utilities.",
   "license": "MIT",
   "repository": {

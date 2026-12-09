@@ -1,24 +1,147 @@
 # Changelog
 
-Future releases follow the [Apixa versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md).
-During the v3 transition, `2.0.0` is the newest published stable version and npm's `latest` points to `3.0.0-rc.0`.
+Releases follow the [Apixa versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md).
+`3.0.0` is the first stable v3 release. The previous stable release is `2.0.0`. `3.0.0-rc.0` and
+`3.0.0-rc.1` were published prereleases during the v3 transition; their notes are kept below.
 
-## [Unreleased]
+## [3.0.0] — Stable v3
 
-### Breaking changes & removals
+The first stable v3 release. Everything below is relative to `2.0.0`, the previous stable release,
+and consolidates the published `3.0.0-rc.0` and `3.0.0-rc.1` prereleases with the fixes that
+followed them. Upgrade with [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md).
+Apixa is still one public npm package, `apixa` (ESM, Node.js 22+). `react`, `@tanstack/react-query`
+and `zod` remain optional peers.
 
-- **`defineMockApi()` removed.** `defineApi()` with an inline `mock` (records, a provider, or a named
-  dataset) is the single way to define a resource; `@apixa/mocking` now provides dataset
-  infrastructure only. Removed: `defineMockApi`, `MockApiError`, `MockApiErrorCode`, `MockingErrors`,
-  `InvalidSliceError`, and the adapter types (`MockApi`, `MockApiConfig`, `MockApiConfigInput`,
-  `MockApiResourceInput`, `MockResourceConfig`, `MockResource`, `MockOperationContext`,
-  `MockOperationFn`, `MockOperationValue`, `MockResourceDefaults`, `MockSlice`, `Page`, `CursorPage`,
-  `OffsetPage`, `PaginationConfig`, `PageParams`, `ResourceInput`). Every `apixa/mocking/*` subpath
-  is unchanged. Errors are `MockError`; an invalid `slice` is a `ConfigError`. See
-  [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md#definemockapi-removed)
-  and [public-api.md](./docs/public-api.md#v300-breaking-removal-definemockapi).
+### Breaking changes and migration requirements
 
-### Fixes
+- **Built-ins consolidated (16 → 13).** `getBySlug`, `upsert` and `search` are no longer generated,
+  selected by presets or executed by the mock. _(rc.0)_
+- **Positional detail writes.** `update(id, body, options?)` and `patch(id, body, options?)`, also for
+  `apixa/react` mutations and optimistic updaters (`[id, body, options?]`). A missing `body` throws
+  `ValidationError`. _(rc.0)_
+- **One `middleware` object.** `middleware`, `requestMiddleware`, `responseMiddleware` and
+  `errorMiddleware` became `middleware: { onRequest?, onAttempt?, onAttemptResponse?, onResponse?,
+onError? }`, composed root → resource → operation. _(rc.0)_
+- **Declarative operations derive `kind` from `method`.** Reads take `(options?)`; writes take
+  `(body, options?)` unless `hasBody: false`. A mismatched `kind` is rejected. _(rc.0)_
+- **Flat `ApiState`.** `ApiState` maps resource names to entities (`{ products: Product }`). The
+  `entity` / `list` / `query` / `operations` wrapper, `ResourceState` and `OperationState` are removed;
+  custom operation payload types come from each operation's `schema`. _(rc.0)_
+- **Per-call option boundaries.** Per-call `responseType` and `redirectOrigins` are removed (they stay
+  on operation definitions and `ctx.request`). A per-call `maxResponseSize` may only tighten. _(rc.0)_
+- **Pagination keys.** Resource `pagination` is a `ConfigError`: use resource `paginationConfig`,
+  operation `pagination` and call `options.pagination`. `PageResult` is now the page type (the union
+  is `PaginatedResult`). _(rc.0)_
+- **Strict shapes.** `slice` follows `Array.prototype.slice` and is a `ConfigError` together with
+  `pagination`. An invalid collection shape raises `ResponseShapeError` instead of becoming `[]`. _(rc.0)_
+- **`defineMockApi()` removed.** This shipped in the published `3.0.0-rc.1`. `defineApi()` with an
+  inline `mock` (records, a provider, or a named dataset) is the single way to define a resource;
+  `apixa/mocking` provides dataset infrastructure only. Mock errors are `MockError`; an invalid
+  `slice` is a `ConfigError`. The removed symbols are listed under
+  [3.0.0-rc.1](#300-rc1--inline-mocking-advanced-settings-and-entityerror-schemas). _(rc.1)_
+- **React query identity.** Per-call `headers` and `meta` are no longer part of a query key or of
+  dehydrated state. Queries that differed only by a per-call header now share one cache entry: move a
+  value such as a locale to `scope` or `keyParts`. Values TanStack would hash as `{}` throw instead of
+  silently sharing an entry (see below). `infinite.query` is accepted only where `RequestOptions` is
+  the first argument (`getAll`, `findFirst`, `count`, custom reads); `getById`, `getMany` and `getBy`
+  use `infinite.args`.
+- **Multipart `createMany` field names.** `fileFields` aliases and `multipart.jsonFields` now apply to
+  each item, as they already did for `create`: an aliased file is sent as `items[0][profile_image]`
+  instead of `items[0][avatar]`, and each `jsonFields` entry is one JSON part per item. Backends that
+  matched the old names must be updated.
+- **Bulk file-rule paths.** `fileFields[field].min` / `max` count each `createMany` record on its own,
+  and a violation names the record (`$[1].docs` instead of `$.docs`).
+
+### Added (backward-compatible)
+
+- **Schemas and validation.** Standard Schema V1 `schema: { body?, query?, response? }` on built-in
+  and declarative operations, `SchemaValidationError` (`phase: "body" | "query" | "response"`),
+  `emptyResponse` for empty-body operations, and the optional `apixa/validation` subpath (`zod` peer).
+  _(rc.0)_
+- **Advanced settings.** `settings` on `defineApis`, `defineApi` and resources, resource entity and
+  error schemas, `inspectSettings`, and typed same-scope conflict detection
+  ([ADR-008](./docs/decisions/008-unified-advanced-settings.md)). `defineApi()` infers entities
+  from `createResource<T>()`. _(rc.1)_
+- **Requests.** `timeout` as `number | { total?, perAttempt? }`; `retry` `backoff` (`"exponential"` |
+  `"linear"`) and `jitter` (`"full"` | `"equal"` | `false`); client-wide `queryArrayFormat`,
+  `query: { nulls, emptyArrays, booleans }` and `querySerializer`; `onAttempt` / `onAttemptResponse`
+  middleware hooks. _(rc.0)_
+- **Responses.** `response: { unwrap, parse, validate }` with per-layer `false` opt-out,
+  `ApiResponse.source` with the raw parsed payload, and guarded key transforms (`KeyTransformConfig`,
+  `TransformError`). _(rc.0)_
+- **Pagination.** Per-operation `pagination` (page, cursor and the new `"offset"` strategy), optional
+  page metadata, `pageBase`, `defaultPageSize` / `maxPageSize`, `buildRequest`, `parseList` and the
+  navigation helpers `nextPageInput` / `previousPageInput` / `paginationContextKey`, with the same
+  contract on live and mocked resources. _(rc.0)_
+- **Built-in contracts.** `getMany` verifies ids against `idKey`, keeps input order, supports local
+  `sortBy`, and `getMany([])` sends nothing; `count()` normalizes numbers, digit strings and common
+  envelopes. _(rc.0)_
+- **Mocking.** Inline `mock` on any resource with optional per-operation `mock` handlers; datasets,
+  seeding, reset and virtual files work through the same `defineApi()` client. _(rc.1)_
+- File handling, advanced transfers and the `apixa/react` TanStack Query integration from `2.0.0` are
+  carried into v3 with the v3 call contract; their corrected behavior is listed below.
+
+### Runtime behavior changes
+
+- **Retries.** `PUT` and `DELETE` are retryable by default alongside `GET`, `HEAD` and `OPTIONS`;
+  the default jitter is `"equal"`. _(rc.0)_
+- **Serialization and validation.** A mocked request is judged by the same encoding rules as a live one
+  (`BigInt`, cycles, invalid `Date`, `NaN`, `Map`, class instances, a `File` under `dataFormat: "json"`,
+  raw bytes in a file field fail with `SerializationError` before any record changes). Raw bytes inside
+  a body get one clear `SerializationError`. `ctx.request({ dataFormat })` with an unknown value is a
+  `ConfigError`. `ctx.request()` with a method that contradicts the operation's `kind` rejects instead
+  of throwing synchronously.
+- **Mocked writes.** A builtin write with a raw body (`Uint8Array`, `Blob`, `FormData`, a stream, …)
+  is refused with `MOCK_INVALID_INPUT` instead of storing a meaningless record.
+- **Presigned security.** A presigned call no longer returns the caller's abort reason (which could
+  contain the signed URL) in `error.cause`, `error.request.signal.reason`, `onTransfer` abort events or
+  a streamed download's error. Ordinary requests keep the reason as `error.cause`.
+- **Error messages.** Response-limit failures describe the response (`Response validation failed: …`)
+  with the same `ValidationError`, code and `violations`.
+- **Cache invalidation.** Advanced create, update and delete cache sync also invalidates infinite
+  lists.
+- **Optimistic updates.** Updaters are all prepared before anything is written: a throwing updater
+  leaves cache and registry untouched and no request is sent. Overlapping targets hold one layer per
+  cache entry, so rollback is complete.
+- **SSR.** `dehydrate` omits a query whose data contains a `Blob`, `ArrayBuffer`, `SharedArrayBuffer`,
+  `ReadableStream`, `FormData` or any `ArrayBuffer` view at any depth (up to 16), and skips cycles
+  instead of throwing.
+
+### Types and documentation
+
+- Typed inline mock data accepts array fields (records are inferred `readonly`), keeps tuple
+  positions and length, and keeps `Map`, `Set`, binary values and class instances, including classes
+  with private members. Wrong element types and literals outside a union are still errors.
+- `createResource<T>()` checks `mock` and `schema.response` against `T`, and `mock: { idKey }` that
+  differs from the resource `idKey` is a type error. This is compile-time only and can surface a
+  latent mismatch.
+- New and revised guides: [Middleware](./docs/guides/humans/features/middleware.md),
+  [production file handling](./docs/guides/humans/features/production-file-handling.md) (exact
+  multipart wire names, upload-progress meaning, tested runtimes), and the mock / TanStack reset,
+  retry and idempotency contracts. Cross-system integration tests cover Core, Mocking, Files and
+  TanStack together.
+
+### Intentional limitations
+
+- A mocked write refuses nested files with `MOCK_INVALID_INPUT`; declare top-level file fields.
+- `resetMock()` never touches a `QueryClient`, and `queryClient.clear()` never touches mocks. Reset the
+  mock first, then the queries.
+- The mock receives `Idempotency-Key` but does not deduplicate, and Core never retries a mocked call. A
+  TanStack retry of a mocked write that committed and then failed writes again.
+- Typed arrays and `Buffer` in a query key are hashed by content, so a large one costs time
+  proportional to its size (INT-004, deferred).
+- Verified runtimes are Node.js 22 and 24, Chromium, the Vercel Edge Runtime and workerd, with React
+  18 and 19. Firefox, WebKit, Deno, Bun and React Native are not verified.
+
+### Detailed notes: fixes after 3.0.0-rc.1
+
+- **React, cache identity and SSR (#140–#144):** per-call `headers` and `meta` are dropped from query
+  keys and dehydrated state; `syncCacheAfterCreate` / `Update` / `Delete` also invalidate
+  `keys.infinites()`; `keyParts` get the same binary checks as generated keys, and a normal query
+  rejects `keyParts` that contain its own `presigned.url`; `infinite.query` is rejected for
+  `getById`, `getMany` and `getBy` (use `infinite.args`); `dehydrate` walks data to depth 16 and omits
+  queries with nested binaries or typed-array views; optimistic updates prepare every updater before
+  committing one layer per cache entry.
 
 - **Docs, mocking:** the reset contract with TanStack Query (`resetMock()` never touches a
   `QueryClient` and `clear()` never touches mocks; reset the mock first, then the queries) and the
@@ -102,7 +225,7 @@ validation failed: the body is larger than maxResponseSize (10 bytes, at least 1
   the exact wire-only limitation of the mock (a `Date` with its own throwing `toJSON`; a `Proxy`) are
   now written down. No type or path changed.
 
-### Documentation and tests
+### Detailed notes: documentation and tests after 3.0.0-rc.1
 
 - **Files documentation, final pass (no behavior change).** The [production file-handling
   guide](./docs/guides/humans/features/production-file-handling.md) now states, from the current
@@ -130,12 +253,24 @@ validation failed: the body is larger than maxResponseSize (10 bytes, at least 1
   runs the 13 built-ins against a fake HTTP backend and an inline mock; `pnpm check:api` fails if a
   retired `defineMockApi` symbol is exported again and checks the imports of every human guide.
 
-## [3.0.0-rc.1] — Advanced settings and entity/error schemas
+## [3.0.0-rc.1] — Inline mocking, advanced settings and entity/error schemas
 
-Unpublished transition build in the repository. Adds
-`settings` on `defineApis`, `defineApi` and resources, resource entity and error schemas,
-`inspectSettings`, and typed same-scope conflict detection. See
-[ADR-008](./docs/decisions/008-unified-advanced-settings.md).
+Published prerelease (2026-12-04, npm dist-tag `experimental`). Superseded by `3.0.0`.
+
+- **`defineMockApi()` removed.** `defineApi()` with an inline `mock` (records, a provider, or a named
+  dataset) is the single way to define a resource; `@apixa/mocking` now provides dataset
+  infrastructure only. Removed: `defineMockApi`, `MockApiError`, `MockApiErrorCode`, `MockingErrors`,
+  `InvalidSliceError`, and the adapter types (`MockApi`, `MockApiConfig`, `MockApiConfigInput`,
+  `MockApiResourceInput`, `MockResourceConfig`, `MockResource`, `MockOperationContext`,
+  `MockOperationFn`, `MockOperationValue`, `MockResourceDefaults`, `MockSlice`, `Page`, `CursorPage`,
+  `OffsetPage`, `PaginationConfig`, `PageParams`, `ResourceInput`). Every `apixa/mocking/*` subpath
+  is unchanged. Errors are `MockError`; an invalid `slice` is a `ConfigError`. See
+  [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md#definemockapi-removed)
+  and [public-api.md](./docs/public-api.md#v300-breaking-removal-definemockapi).
+- Adds `settings` on `defineApis`, `defineApi` and resources, resource entity and error schemas,
+  `inspectSettings`, and typed same-scope conflict detection. See
+  [ADR-008](./docs/decisions/008-unified-advanced-settings.md).
+- `defineApi()` infers entities from `createResource<T>()`.
 
 ## [3.0.0-rc.0] — Coordinated Core architecture overhaul
 
@@ -225,7 +360,10 @@ v1.6.0 framework files, v1.7.0 advanced transfers, v1.8.0 hardening, v1.8.1 Lara
 documented by their frozen contracts in [`versions/`](./versions/) and the dated log in
 [`docs/story.md`](./docs/story.md); they are not duplicated here.
 
-## Unreleased
+## Historical notes — v0.9.0 to 1.0.0-rc.0
+
+These notes were collected under an "Unreleased" heading before `1.0.0-rc.0` and shipped in that
+prerelease and in `2.0.0`.
 
 ### Security — errors no longer expose credentials to logs
 

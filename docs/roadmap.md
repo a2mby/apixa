@@ -12,7 +12,7 @@ for how npm release versions are chosen. Milestones v1.1.0–v1.8.1 require a bu
 
 | Milestone      | Status                                                            | Topic                                                |
 | -------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
-| v3.0.0         | **Release candidate** — `3.0.0-rc.0` published. Stable v3 pending | Coordinated Core architecture overhaul               |
+| v3.0.0         | **Stable release prepared** — `3.0.0`; publication awaits owner   | Coordinated Core architecture overhaul               |
 | v1.9.0         | Carried forward into v3 where applicable; not released separately | DX and bug fixes, starting with live pagination      |
 | v1.8.1         | Environment verified locally; PR/sign-off pending                 | Laravel/PostgreSQL/MongoDB playground                |
 | v1.8.0         | Merged (PR #106); CI green; final sign-off not inferred           | File lifecycle, performance and production hardening |
@@ -30,14 +30,15 @@ for how npm release versions are chosen. Milestones v1.1.0–v1.8.1 require a bu
 Exact delivery evidence and frozen checkboxes live in each folder and in
 [`versions/README.md`](../versions/README.md). A merged milestone is not an npm release.
 
-## Active: v3.0.0 — Core architecture overhaul (`3.0.0-rc.0` RC)
+## Active: v3.0.0 — Core architecture overhaul (stable `3.0.0` release preparation)
 
 **Spec:** [versions/v3.0.0/](../versions/v3.0.0/) · [umbrella issue #112](https://github.com/a2mby/apixa/issues/112) · [ADR-007](./decisions/ADR-007-apixa-v3-unified-api-contract.md)
 
 Implemented and verified the approved breaking redesign across operations (13 builtins, derived HTTP
 kinds, positional `(id, body, options?)` write calls and `{ params }`), unified `middleware` hook objects (`{ onRequest?, onAttempt?, onAttemptResponse?, onResponse?, onError? }`), query/body serialization,
 response processing (`unwrap`, `parse`, `validate`, `source`, `schema.response`, `emptyResponse`), safe transforms, and `paginationConfig` / per-operation
-`pagination`, preserving existing advanced capabilities. The published v3 preview is `apixa@3.0.0-rc.0`.
+`pagination`, preserving existing advanced capabilities. The prereleases `3.0.0-rc.0` and `3.0.0-rc.1` were published; the repository now prepares the
+stable `3.0.0`, which is published only after owner approval.
 
 ## In progress: v1.9.0 — DX and bug fixes
 

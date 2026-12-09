@@ -1,19 +1,18 @@
 # Install and choose an entry point
 
-This guide describes v3. During the transition, npm's `latest` points to the published
-v3 preview. Pin that preview with:
+This guide describes the stable v3 release, `apixa@3.0.0`:
 
 ```sh
-npm install apixa@3.0.0-rc.0
+npm install apixa
 ```
 
-For stable v2, install `apixa@2.0.0`. Core-only projects need no additional dependencies. Use `defineApi` and `defineApis` from `apixa`; a resource with `mock` runs in memory. The complete Core API is at
+Projects still on v2 can follow [Migrating from Apixa v2 to v3](../migrations/v2-to-v3.md). Core-only projects need no additional dependencies. Use `defineApi` and `defineApis` from `apixa`; a resource with `mock` runs in memory. The complete Core API is at
 `apixa/core`. Core and Mocking do not require any framework dependency.
 
 For React 18 or 19 (your app already has `react`; add TanStack Query):
 
 ```sh
-npm install apixa@3.0.0-rc.0 @tanstack/react-query
+npm install apixa @tanstack/react-query
 ```
 
 Use hooks and `ApixaProvider` from `apixa/react`. `apixa/react` requires React and TanStack Query v5
