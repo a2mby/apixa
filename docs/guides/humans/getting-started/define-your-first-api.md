@@ -1,6 +1,6 @@
 # Define your first API
 
-Status: **implemented** for the v3 resource shape (available in the published `3.0.0-rc.0` preview). Install first: [Install and choose an entry point](./install-apixa.md).
+Status: **implemented** for the v3 resource shape (stable `apixa@3.0.0`). Install first: [Install and choose an entry point](./install-apixa.md).
 
 One resource definition produces the typed client. Paths and operation selection live in the config. Payload types live on the resource.
 

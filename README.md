@@ -20,19 +20,14 @@ Apixa aims to reduce this duplication while preserving TypeScript's type safety 
 
 ## Installation
 
-Apixa publishes one npm package, `apixa` (ESM, Node.js 22+). During the v3 transition,
-npm's `latest` points to the historical `3.0.0-rc.0` prerelease. Pin `2.0.0` for stable v2,
-or install `3.0.0-rc.0` to try the published v3 preview. The repository may contain newer changes.
+Apixa publishes one npm package, `apixa` (ESM, Node.js 22+). The current stable release is
+`3.0.0`. Upgrading from v2? See [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md).
 
 ```sh
-# Stable v2
-npm install apixa@2.0.0
+npm install apixa
 
-# Published v3 preview
-npm install apixa@3.0.0-rc.0
-
-# Published v3 preview for React projects
-npm install apixa@3.0.0-rc.0 @tanstack/react-query
+# React projects
+npm install apixa @tanstack/react-query
 ```
 
 Framework integrations are **optional peer dependencies**, so `npm install apixa` never pulls in a

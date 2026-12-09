@@ -2,7 +2,7 @@
 
 This is the library upgrade for code that already uses Apixa. A project that does not use Apixa yet starts at [Adopt Apixa](./adopt-apixa.md).
 
-This guide covers the breaking changes and new capabilities in **Apixa `3.0.0-rc.0`**. The stable v2 package is `apixa@2.0.0`. The published v3 preview is `apixa@3.0.0-rc.0`.
+This guide covers the breaking changes and new capabilities between stable v2 (`apixa@2.0.0`) and stable **Apixa `3.0.0`** (`npm install apixa`). It also applies when upgrading from the `3.0.0-rc.0` or `3.0.0-rc.1` prereleases; [section 9](#9-behavior-finalized-after-the-release-candidates) lists what changed after them. The full list is in the [changelog](../../../../CHANGELOG.md).
 
 ## 1. Built-in operations consolidated (16 -> 13)
 
@@ -329,4 +329,13 @@ const page = await api.users.getAll({ pagination: { page: 2, pageSize: 25 } });
   - `responseType` and `redirectOrigins` are operation-definition (and `ctx.request`) settings only and are rejected on per-call `RequestOptions` with `ConfigError`.
   - Per-call `maxResponseSize` may only tighten (narrow) an operation's configured `maxResponseSize`; attempting to exceed the operation limit throws `ConfigError`.
 
-This is release-candidate stabilization. A merged PR, local verification and stable npm publication are separate events; no publication is performed by this work.
+## 9. Behavior finalized after the release candidates
+
+These changes landed after `3.0.0-rc.1` and are part of `3.0.0`. Check them when upgrading from v2 or from a prerelease:
+
+- **React query keys:** per-call `headers` and `meta` are no longer part of a query key or of dehydrated state. If a response varies by a per-call header (a locale, a feature flag), put that value in `scope` or `keyParts`. Non-plain values such as `Map`, `Set`, `URLSearchParams`, `DataView` or `Headers` in `args`, `query` or `keyParts` now throw instead of silently sharing a cache entry.
+- **Infinite queries:** `infinite.query` is accepted only when `RequestOptions` is the operation's first argument (`getAll`, `findFirst`, `count`, custom reads). For `getById`, `getMany` and `getBy`, pass the arguments through `infinite.args`.
+- **Multipart `createMany`:** `fileFields` aliases and `multipart.jsonFields` now apply to each item, so an aliased file is sent as `items[0][profile_image]` rather than `items[0][avatar]`. Update backends that matched the old names. Per-field file `min` / `max` rules count each record, and violation paths name the record (`$[1].docs`).
+- **Mocked requests:** a mock now rejects any body that the live request would reject (for example `BigInt`, cycles, `NaN`, a `Map`, or raw bytes in a file field) with the same `SerializationError`. A raw body on a builtin mocked write is `MOCK_INVALID_INPUT`. Tests that passed only because the mock accepted such a body now fail.
+
+The [changelog](../../../../CHANGELOG.md#300--stable-v3) lists every change in `3.0.0`.
