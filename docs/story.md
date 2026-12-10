@@ -1,6 +1,6 @@
 # Story
 
-Project log. Newest entry first.
+Project log. Newest entry first. Links and paths inside an entry stay as they were written, including paths that have since moved. Current guides are in [docs/README.md](./README.md).
 
 ## 2026-12-10 — Two agent workflows, and no agent merges
 
