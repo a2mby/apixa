@@ -37,8 +37,8 @@ Exact delivery evidence and frozen checkboxes live in each folder and in
 Implemented and verified the approved breaking redesign across operations (13 builtins, derived HTTP
 kinds, positional `(id, body, options?)` write calls and `{ params }`), unified `middleware` hook objects (`{ onRequest?, onAttempt?, onAttemptResponse?, onResponse?, onError? }`), query/body serialization,
 response processing (`unwrap`, `parse`, `validate`, `source`, `schema.response`, `emptyResponse`), safe transforms, and `paginationConfig` / per-operation
-`pagination`, preserving existing advanced capabilities. The prereleases `3.0.0-rc.0` and `3.0.0-rc.1` were published; the repository now prepares the
-stable `3.0.0`, which is published only after owner approval.
+`pagination`, preserving existing advanced capabilities. The prereleases `3.0.0-rc.0` and `3.0.0-rc.1` were published first; stable `3.0.0` is published on npm
+`latest`.
 
 ## In progress: v1.9.0 — DX and bug fixes
 

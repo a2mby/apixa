@@ -1,7 +1,6 @@
 # Schemas and `ApiState` (ADR-006)
 
-Implemented in the v3.0.0 release candidate; see [ADR-006](../../decisions/006-operation-schema-and-simplified-api-state.md).
-Final verification and release are still the owner's.
+Implemented and released in stable `apixa@3.0.0`; see [ADR-006](../../decisions/006-operation-schema-and-simplified-api-state.md).
 
 ## `ApiState` is a map of entities
 
