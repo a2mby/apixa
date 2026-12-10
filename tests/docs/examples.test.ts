@@ -5,16 +5,22 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /**
- * Documentation examples stay compilable. Every ```ts / ```tsx block in the current README files
- * and human guides that imports from `apixa` or `@apixa/*` is type-checked, as its own module,
- * against the real source types (the paths of `tests/tsconfig.json`). A block that stops compiling
- * after an API change fails here, with the file and the diagnostic.
+ * Documentation examples stay compilable. Every ```ts / ```tsx block in the root README, the
+ * Core, Mocking, and React package READMEs, and the human guides that imports from `apixa` or
+ * `@apixa/*` is type-checked, as its own module, against the real source types (the paths of
+ * `tests/tsconfig.json`). A `tsx` fence is compiled as TSX. A block that stops compiling after an
+ * API change fails here, with the file and the diagnostic.
  *
  * Blocks without such an import are fragments and are not compiled. A block that is intentionally
  * not valid today is listed in `SKIPPED` with the reason.
  */
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const readmes = ["README.md", "packages/core/README.md", "packages/mocking/README.md"];
+const readmes = [
+  "README.md",
+  "packages/core/README.md",
+  "packages/mocking/README.md",
+  "packages/react/README.md",
+];
 const markdownUnder = (dir: string): string[] =>
   existsSync(join(root, dir))
     ? readdirSync(join(root, dir), { withFileTypes: true }).flatMap((entry) =>
@@ -100,9 +106,36 @@ declare function refreshToken(): Promise<void>;`,
     contains: "datasets/users",
     skip: "alternative import styles shown side by side (duplicate names)",
   },
+  {
+    file: "packages/react/README.md",
+    contains: "<ApixaProvider",
+    prelude: `declare const children: import("react").ReactNode;`,
+  },
+  {
+    file: "packages/react/README.md",
+    contains: 'from "./api"',
+    skip: "project-local `./api` module and a JSX component around it",
+  },
+  {
+    file: "packages/react/README.md",
+    contains: "createResourceQueryOptions",
+    skip: "fragment: uses the `api` client and `queryClient` from earlier on the page",
+  },
+  {
+    file: "packages/react/README.md",
+    contains: "prefetchResourceInfiniteQuery",
+    skip: "fragment: uses the app's `api`, paging config, and page components",
+  },
 ];
 
-type Example = { id: string; file: string; line: number; code: string; prelude: string };
+type Example = {
+  id: string;
+  file: string;
+  line: number;
+  code: string;
+  prelude: string;
+  extension: "ts" | "tsx";
+};
 
 function collect(): { examples: Example[]; unmatched: Override[] } {
   const found: Example[] = [];
@@ -110,15 +143,16 @@ function collect(): { examples: Example[]; unmatched: Override[] } {
   for (const file of [...readmes, ...markdownUnder("docs/guides")]) {
     const text = readFileSync(join(root, file), "utf8");
     let index = 0;
-    for (const match of text.matchAll(/```(?:ts|tsx|typescript)\n([\s\S]*?)```/g)) {
-      let code = match[1]!;
+    for (const match of text.matchAll(/```(ts|tsx|typescript)\n([\s\S]*?)```/g)) {
+      const extension = match[1] === "tsx" ? "tsx" : "ts";
+      let code = match[2]!;
       if (!/from\s+["'](?:apixa|@apixa\/)/.test(code)) continue;
       index += 1;
       let line = text.slice(0, match.index).split("\n").length + 1;
       let prelude = "";
       let skipped = false;
       for (const override of OVERRIDES) {
-        if (override.file !== file || !match[1]!.includes(override.contains)) continue;
+        if (override.file !== file || !match[2]!.includes(override.contains)) continue;
         used.add(override);
         if ("skip" in override) skipped = true;
         else {
@@ -131,7 +165,7 @@ function collect(): { examples: Example[]; unmatched: Override[] } {
           }
         }
       }
-      if (!skipped) found.push({ id: `${file}#${index}`, file, line, code, prelude });
+      if (!skipped) found.push({ id: `${file}#${index}`, file, line, code, prelude, extension });
     }
   }
   return { examples: found, unmatched: OVERRIDES.filter((override) => !used.has(override)) };
@@ -155,7 +189,7 @@ function diagnose(examples: Example[]): Map<string, string[]> {
   const names = new Map<string, Example>();
   examples.forEach((example, i) => {
     // `export {}` makes each block a module even when it only has type imports.
-    const name = join(root, "tests/docs", `__example_${i}.ts`);
+    const name = join(root, "tests/docs", `__example_${i}.${example.extension}`);
     virtual.set(name, `${example.prelude}${example.code}\nexport {};\n`);
     names.set(name, example);
   });

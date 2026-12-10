@@ -23,6 +23,8 @@ jobs:
           corepack enable
           corepack prepare pnpm@9.15.0 --activate
       - run: corepack pnpm install --frozen-lockfile
+      # Generated agent files match the canonical sources under .ai/ and .agents/.
+      - run: corepack pnpm ai:check
       - run: corepack pnpm build
       # Module-graph rules: dependency direction, cycles, framework/Node leakage, private imports.
       - run: corepack pnpm check:architecture
