@@ -12,7 +12,7 @@ assert.equal(manifest.name, "apixa");
 assert.match(
   manifest.version,
   /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/,
-  "Official Apixa releases require a numeric MAJOR.MINOR.PATCH version. See docs/guides/humans/contributing/publish-a-release.md.",
+  "Official Apixa releases require a numeric MAJOR.MINOR.PATCH version. See docs/guides/contributing/publish-a-release.md.",
 );
 assert.deepEqual(manifest.publishConfig, { access: "public", tag: "latest" });
 for (const dir of ["core", "mocking", "react", "validation", "internal/shared"]) {
@@ -92,7 +92,7 @@ console.log(
   "Only apixa is publishable. No npm scope or coordinated package publication is required.",
 );
 console.log(
-  "Nothing was published. See docs/guides/humans/contributing/publish-a-release.md for the release procedure.",
+  "Nothing was published. See docs/guides/contributing/publish-a-release.md for the release procedure.",
 );
 if (blockers.length) {
   console.error(`Publication blockers:\n${blockers.map((b) => `- ${b}`).join("\n")}`);

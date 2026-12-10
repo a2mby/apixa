@@ -2,6 +2,18 @@
 
 Project log. Newest entry first.
 
+## 2026-12-10 — Starter templates for vanilla, React, Next.js and Angular
+
+With `3.0.0` stable on npm, the "postpone templates until the API is stable" condition was met, and `templates/` now holds four standalone starters: vanilla TypeScript (Vite), React (Vite), Next.js App Router (server prefetch and hydration), and Angular (Core through a signals service; `apixa/angular` stays planned). Each defines one mocked `todos` resource, runs without a backend, and was installed from npm, built against `apixa@3.0.0`, and clicked through in headless Chromium. The `apixa-examples` rule, the `check-structure` and `implement-version` skills and the living docs now treat templates as maintained instead of postponed.
+
+## 2026-12-10 — One guide tree and no temporary handoffs in docs
+
+`docs/guides/humans/*` moved to `docs/guides/*`, and `docs/README.md` became the single task-first map. The agent migration kit (`docs/guides/agents/`), the paste-in `external-context.md`, the point-in-time `docs/audits/` and the stale `use-cases.md` QA catalog were removed; the one useful agent checklist, adding a built-in dataset, was folded into the contributing guide, and `.ai/README.md` lost its one-off migration log. Older story entries, the changelog and frozen milestone folders keep their original paths as history.
+
+## 2026-12-10 — Root config tidy and current release status
+
+The tracked but empty `.vscode/settings.json` (already gitignored) and stale Python `backend/` entries in `.prettierignore` were removed. `versions/README.md` now records stable `3.0.0` as published on npm `latest`, and the core rule's package list names `validation`.
+
 ## 2026-12-09 — Preparing stable 3.0.0
 
 A release-readiness audit of `27adb6c` (all Core, Mocking, Files, TanStack and integration work merged through #151) found no P0 or P1 defects: `pnpm verify` passed end to end and CI passed on Node 22 and 24. What remained was housekeeping, which this release PR does. The root `apixa` and the four implementation workspaces move from `3.0.0-rc.1` to `3.0.0`; `@apixa/internal-shared` stays private at `0.0.0`. The changelog gets one `3.0.0` entry measured against `2.0.0`, the last stable release, not against the prereleases. The audit also caught three changelog errors. `3.0.0-rc.1` was called unpublished, though it is on npm under `experimental`. The `defineMockApi` removal sat under Unreleased, though it shipped in rc.1. And the TanStack fixes #140–#144 had no entry at all. Install instructions pointed at `3.0.0-rc.0`, which lacks APIs the guides teach; they now say `npm install apixa`. The v3 scope now includes stable publication, but publication and owner approval stay unchecked until they happen. Branch protection without required checks, `ai:check` missing from CI, private package names in shipped JSDoc and the uncommitted website's stale claims were left for separate work.

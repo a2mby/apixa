@@ -63,4 +63,4 @@ configuration types. The `apixa/mocking/*` subpaths are unchanged.
 
 Consequences: one definition path to document, type and test; function operations and declarative
 `mock` handlers cover custom behavior; this is an intentional breaking removal recorded in
-[public-api.md](../public-api.md) and the [v2 to v3 migration](../guides/humans/migrations/v2-to-v3.md#definemockapi-removed).
+[public-api.md](../public-api.md) and the [v2 to v3 migration](../guides/migrations/v2-to-v3.md#definemockapi-removed).

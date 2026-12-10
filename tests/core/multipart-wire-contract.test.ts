@@ -9,7 +9,7 @@ import { createFakeTransport } from "../helpers/fake-transport.js";
  * backend may find surprising** (a single `null` turns `docs` into `docs[]`, an `[F]` array is
  * indistinguishable from `F`, an alias such as `docs[]` is verbatim and only right for an all-file
  * array). They are documented in docs/architecture.md ("Multipart encoding") and
- * docs/guides/humans/features/production-file-handling.md; changing any of them is a breaking
+ * docs/guides/features/production-file-handling.md; changing any of them is a breaking
  * change to what backends receive, so these rows must fail loudly when it happens.
  */
 

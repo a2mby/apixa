@@ -12,7 +12,7 @@ This guide explains how to set up the project, understand its architecture, and 
 
 ## Versioning and releases
 
-Use the [Apixa versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md)
+Use the [Apixa versioning and release policy](./docs/guides/contributing/publish-a-release.md)
 to classify package changes, plan feature releases, and prepare releases and emergency fixes.
 
 ## 1. Getting Started
@@ -81,7 +81,7 @@ apixa/
 ├── .ai/                    # canonical rules, roles, adapters, sync
 ├── .agents/skills/         # canonical reusable workflows
 ├── datasets/
-├── templates/              # postponed until stable API (templates/README.md only)
+├── templates/              # standalone starters: vanilla, react, nextjs, angular
 ├── manual-testing/         # gitignored local manual-testing backends and frontends
 ├── tests/
 ├── docs/
@@ -197,7 +197,7 @@ Run the full verification pipeline (AI sync check, build, architecture, public A
 corepack pnpm verify
 ```
 
-Verification scripts are documented in [scripts/README.md](scripts/README.md). Starter templates under [`templates/`](templates/README.md) are postponed until Apixa stabilizes.
+Verification scripts are documented in [scripts/README.md](scripts/README.md). Starter projects live under [`templates/`](templates/README.md); each installs `apixa` from npm and builds on its own.
 
 ## 4. Graphify — Knowledge Graph Setup
 
@@ -439,7 +439,7 @@ Apixa maintains separate documentation for ongoing development and version-speci
 - [`docs/public-api.md`](docs/public-api.md) — export contract for every public entry
 - [`docs/conventions.md`](docs/conventions.md) — development rules
 - [`docs/roadmap.md`](docs/roadmap.md) — milestone status and future direction
-- [`docs/use-cases.md`](docs/use-cases.md) — manual-testing catalog
+- [`docs/README.md`](docs/README.md) — map of every doc and guide
 - [`versions/`](versions/) — milestone-specific scope and acceptance criteria
 - [`.ai/README.md`](.ai/README.md) — AI rules, roles, skills and provider adapters
 

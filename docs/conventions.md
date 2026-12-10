@@ -212,7 +212,7 @@ pageSize }`, offset `{ data, total, offset, pageSize }`, cursor `{ data, nextCur
   payload (a configured `response.unwrap` does not apply), then `transforms.response` runs on rows only;
   `response.parse`, `response.validate`, `middleware.onResponse`, and `schema.response` (or the resource entity schema) run before the final contract is validated. A non-default `settings.response.order` is rejected on a paginated operation. Navigation helpers `nextPageInput` / `previousPageInput` /
   `paginationContextKey` build inputs without sending requests. Full semantics:
-  [pagination guide](./guides/humans/features/pagination.md).
+  [pagination guide](./guides/features/pagination.md).
   Import the types from `apixa`: `Page<T>`, `CursorPage<T>`, `OffsetPage<T>` (mocking), `PageResult<T>`,
   `CursorResult<T>`, `OffsetResult<T>`, `PaginatedResult<T>`, `ResolvedPagination`, `PaginationMode`,
   `PaginationQueryOf`, `ResourcePagination`, `PaginationPreset`, `PaginationFields`, and
@@ -237,9 +237,8 @@ pageSize }`, offset `{ data, total, offset, pageSize }`, cursor `{ data, nextCur
   - [architecture.md](./architecture.md) — structure and request flow
   - [public-api.md](./public-api.md) — public entry-point contract
   - [roadmap.md](./roadmap.md) — milestone status and phases
-  - [use-cases.md](./use-cases.md) — manual-testing catalog
   - [decisions/](./decisions/) — ADRs
-  - [guides/](./guides/) — short how-tos ([humans](./guides/humans/), [agents](./guides/agents/)), grouped into `getting-started/`, `features/`, `migrations/`, and `contributing/`
+  - [guides/](./guides/) — short how-tos grouped into `getting-started/`, `features/`, `migrations/`, and `contributing/`
 - Milestone specs live under [`versions/`](../versions/). A version folder freezes intent for that release. Do not invent empty future version folders; add them when that milestone starts.
 
 ## Version folders
@@ -279,10 +278,10 @@ Use these so the structure does not drift:
 - Reusable workflows live in `.agents/skills/`; rules live in `.ai/rules/`. Run `pnpm ai:sync` after changing canonical configuration and `pnpm ai:check` to verify it. The command names above use slash syntax; Codex uses `$plan-change`, `$git-push`, etc. See [the AI configuration guide](../.ai/README.md) for provider discovery, roles and native settings ownership.
 - Release work has its own skill: `.agents/skills/publish-library/` (owner request only).
 
-How-to checklists for agents (and prose for humans): [`docs/guides/`](./guides/). The map of this folder is [`docs/README.md`](./README.md).
+How-to guides: [`docs/guides/`](./guides/). The map of this folder is [`docs/README.md`](./README.md).
 
 ## Templates, fixtures, and tests
 
-- Framework-specific starter templates under `templates/` are intentionally postponed (`templates/README.md` only); internal verification fixtures (such as `tests/fixtures/browser-next`) and tests should demonstrate **implemented** API, not aspirational syntax.
+- Starter templates under [`templates/`](../templates/README.md) (vanilla, React, Next.js, Angular), internal verification fixtures (such as `tests/fixtures/browser-next`), and tests demonstrate **implemented** API, not aspirational syntax.
 - Tests for Core live under root `tests/` (see [tests/README.md](../tests/README.md)).
 - Prefer testing behavior (URL building, success/error paths, generation) over testing implementation details.

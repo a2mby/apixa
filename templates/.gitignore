@@ -1,0 +1,4 @@
+# Lockfiles belong to the app a template is copied into, not to this repository.
+package-lock.json
+pnpm-lock.yaml
+yarn.lock

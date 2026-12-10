@@ -37,7 +37,3 @@ yarn.lock
 # Local manual-testing environments are gitignored; skip if present
 manual-testing/**
 
-# Python backend local env
-backend/.venv/
-backend/**/__pycache__/
-backend/**/*.pyc

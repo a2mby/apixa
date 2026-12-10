@@ -2,9 +2,8 @@
 
 Build, verification, dataset, and AI-sync scripts for the Apixa repository.
 
-Starter templates under `templates/` are postponed until the Apixa API stabilizes (see
-[`templates/README.md`](../templates/README.md)), and local playground apps live in `manual-testing/`
-(gitignored).
+No script builds or tests the starters under [`templates/`](../templates/README.md); each is a
+standalone npm project. Local playground apps live in `manual-testing/` (gitignored).
 
 ## Layout
 

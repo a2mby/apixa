@@ -1,38 +1,51 @@
 # Documentation
 
-Living project direction stays in [context.md](./context.md). The active coding contract is the version folder named by [versions/README.md](../versions/README.md).
+Everything about Apixa that is not code lives here. Start with the row that matches what you are
+trying to do.
+
+| I want to…                          | Read                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------------------- |
+| Use Apixa in an app                 | [guides/getting-started/](./guides/getting-started/)                                  |
+| Start from a working project        | [templates/](../templates/README.md): vanilla, React, Next.js, Angular                |
+| Learn one feature in depth          | [guides/features/](./guides/features/)                                                |
+| Upgrade or adopt Apixa              | [guides/migrations/](./guides/migrations/)                                            |
+| Know exactly what is exported       | [public-api.md](./public-api.md)                                                      |
+| Understand how the library is built | [architecture.md](./architecture.md)                                                  |
+| Contribute a change                 | [guides/contributing/](./guides/contributing/), [CONTRIBUTING.md](../CONTRIBUTING.md) |
+
+## Layout
+
+```text
+docs/
+  README.md          this map
+  context.md         identity, principles, constraints
+  architecture.md    Core shape, request flow, source map
+  public-api.md      export contract for every public entry point
+  conventions.md     how we build and document
+  roadmap.md         phases; later versions stay headings until they start
+  story.md           dated project log, newest first
+  decisions/         ADRs: Context, Decision, Consequences
+  guides/            short task how-tos, one folder per topic
+```
 
 ## Living contracts
 
-These files stay in this folder. Tooling, rules, and milestone docs address them by these paths.
+Tooling, rules, and milestone docs address these files by path. Keep them here.
 
-| File                                         | Role                                                |
-| -------------------------------------------- | --------------------------------------------------- |
-| [context.md](./context.md)                   | Identity, principles, constraints                   |
-| [architecture.md](./architecture.md)         | Core shape, request flow, source map                |
-| [public-api.md](./public-api.md)             | Export contract for every public entry point        |
-| [conventions.md](./conventions.md)           | How we build and document                           |
-| [roadmap.md](./roadmap.md)                   | Phases; later versions as headings until they start |
-| [story.md](./story.md)                       | Dated log, newest first                             |
-| [use-cases.md](./use-cases.md)               | Manual-testing catalog                              |
-| [external-context.md](./external-context.md) | Bootstrap for an agent outside this repo            |
+| File                                 | Role                                                |
+| ------------------------------------ | --------------------------------------------------- |
+| [context.md](./context.md)           | Identity, principles, constraints                   |
+| [architecture.md](./architecture.md) | Core shape, request flow, source map                |
+| [public-api.md](./public-api.md)     | Export contract for every public entry point        |
+| [conventions.md](./conventions.md)   | How we build and document                           |
+| [roadmap.md](./roadmap.md)           | Phases; later versions as headings until they start |
+| [story.md](./story.md)               | Dated log, newest first                             |
+| [decisions/](./decisions/)           | Architecture decision records                       |
 
-## Decisions and audits
-
-| Folder                     | Role                                         |
-| -------------------------- | -------------------------------------------- |
-| [decisions/](./decisions/) | ADRs: Context, Decision, Consequences        |
-| [audits/](./audits/)       | Point-in-time reviews of a design or surface |
+The active coding contract is the milestone folder named in [versions/README.md](../versions/README.md).
 
 ## Guides
 
-Task how-tos live under [guides/](./guides/). Human prose and agent checklists stay separated, then split by topic:
-
-| Topic           | Humans                                                                             | Agents                                                               |
-| --------------- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Getting started | [install, first API, React](./guides/humans/getting-started/)                      | —                                                                    |
-| Features        | [schemas, pagination, files, operations, mocks, errors](./guides/humans/features/) | —                                                                    |
-| Migrations      | [v2 to v3, adopt Apixa](./guides/humans/migrations/)                               | [protocol, audit, gaps, prompt, policy](./guides/agents/migrations/) |
-| Contributing    | [bugs, local package, datasets, publish](./guides/humans/contributing/)            | [plan and land, dataset catalog](./guides/agents/contributing/)      |
-
-A new guide goes in the topic folder for its reader, and both that folder's README and [guides/README.md](./guides/README.md) gain a row.
+Task how-tos live under [guides/](./guides/README.md), one folder per topic:
+`getting-started/`, `features/`, `migrations/`, and `contributing/`. A new guide goes in its topic
+folder and gets a row in that folder's README.

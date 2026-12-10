@@ -26,6 +26,6 @@ Reuse folders under `packages/core/src/` (`api/`, `operation/`, `request/`, `htt
 
 ## Fixtures and tests
 
-- Starter templates under **`templates/`** are postponed (`templates/README.md` only); browser/SSR verification uses the internal fixture at **`tests/fixtures/browser-next`** (`pnpm verify:browser`). Local experiments live in gitignored `manual-testing/`.
+- Starter templates under **`templates/`** are standalone npm projects (see `apixa-examples`); browser/SSR verification uses the internal fixture at **`tests/fixtures/browser-next`** (`pnpm verify:browser`). Local experiments live in gitignored `manual-testing/`.
 - Tests under root `tests/` (e.g. `tests/core/`); use injectable/fake `Transport`.
 - No flaky live-network as the primary suite.

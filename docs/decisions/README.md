@@ -13,4 +13,4 @@ Architecture decision records. Each file is Context, Decision, and Consequences.
 | 007 | [Unified v3 contract](./ADR-007-apixa-v3-unified-api-contract.md)          | v3 operations, responses, reliability, and call shapes                            |
 | 008 | [Unified advanced settings](./008-unified-advanced-settings.md)            | One `settings` input resolved through the existing layer rules                    |
 
-The human guide for ADR-006 is [Schemas and ApiState](../guides/humans/features/schemas.md). The v2-to-v3 upgrade guide is [Migrating from Apixa v2 to v3](../guides/humans/migrations/v2-to-v3.md).
+The human guide for ADR-006 is [Schemas and ApiState](../guides/features/schemas.md). The v2-to-v3 upgrade guide is [Migrating from Apixa v2 to v3](../guides/migrations/v2-to-v3.md).

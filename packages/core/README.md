@@ -105,7 +105,7 @@ Configure `middleware: refresh` (`{ onRequest?, onAttempt?, onAttemptResponse?, 
 - **Query serialization (root `defineApi` only)**: configure `queryArrayFormat` (`"repeat"` | `"comma"` | `"brackets"`, default `"repeat"`), `query` (`{ nulls?: "omit" | "empty" | "null", emptyArrays?: "omit" | "empty", booleans?: "string" | "number" }`), and `querySerializer?: (query) => string`. (`undefined` is always omitted; nested plain objects use percent-encoded brackets.)
 - **`response` processing and `schema`**: configure `{ unwrap, parse, validate }` on API, resource, or operation layers (`false` disables an inherited hook), and Standard Schema V1 `schema: { body?, query?, response? }` on operations (use `emptyResponse` for intentional `void` / `204` responses). Builtin collection responses reject invalid shapes with `ResponseShapeError`; `getMany` enforces strict ID membership (`missingIds`, `extraIds`, `duplicateIds`), restores requested ID order (or applies local `sortBy`), and short-circuits `getMany([])` without a network request; `count` normalizes approved number/numeric-string/envelope shapes; `ApiResponse.source` preserves the raw payload when `{ full: true }` is used.
 - **`transforms`**: configure `transforms: { request: { keys, exclude, preserve, maxDepth }, response: { keys, exclude, preserve, maxDepth } }`.
-- **`paginationConfig` / `pagination`**: resource `paginationConfig` is the shared pagination configuration (`getAll` paginates from it; other operations opt in with `pagination: true`; an operation strategy/preset/object replaces it entirely; resource `pagination` is rejected with `ConfigError`). Strategies: `"page"`, `"cursor"`, `"offset"`. Callers can pass logical pagination inputs via `options.pagination` or `options.query`. Navigation helpers `nextPageInput`, `previousPageInput`, `paginationContextKey`. See [docs/guides/humans/features/pagination.md](../../docs/guides/humans/features/pagination.md).
+- **`paginationConfig` / `pagination`**: resource `paginationConfig` is the shared pagination configuration (`getAll` paginates from it; other operations opt in with `pagination: true`; an operation strategy/preset/object replaces it entirely; resource `pagination` is rejected with `ConfigError`). Strategies: `"page"`, `"cursor"`, `"offset"`. Callers can pass logical pagination inputs via `options.pagination` or `options.query`. Navigation helpers `nextPageInput`, `previousPageInput`, `paginationContextKey`. See [docs/guides/features/pagination.md](../../docs/guides/features/pagination.md).
 
 ## Plugin seams
 
@@ -136,7 +136,7 @@ a list that holds only files repeats the field name, an array of objects is `a[0
 names Core sends, not a claim that every backend parses them: conventions differ, so check yours (an
 alias or a caller-built `FormData` covers the rest; an empty array sends no part, a one-file array
 equals the file). The exact rules, and what each option does and does not change, are in
-[Production file handling](../../docs/guides/humans/features/production-file-handling.md#several-files-nested-values-and-field-names). A `createMany` body is sent as `items[0][field]`, `items[1][field]`, …,
+[Production file handling](../../docs/guides/features/production-file-handling.md#several-files-nested-values-and-field-names). A `createMany` body is sent as `items[0][field]`, `items[1][field]`, …,
 and each record follows the same rules as a single `create`: an aliased file field keeps its alias
 (`items[0][profile_image]`) and a `jsonFields` entry is one JSON part per record. See
 `docs/architecture.md` ("File handling") for every rule.
@@ -297,7 +297,7 @@ the destination with `redirectOrigins: ["https://cdn.example.com"]` on the opera
 no headers, cookies or body (`GET`/`HEAD` only). Browsers hide redirect destinations, so any redirect fails closed there;
 return the URL in a JSON body and use a `presigned` descriptor instead.
 
-> **Production guidance:** guarantees, backend responsibilities, limits, memory notes (what is and is not established), runtime coverage and recovery for everything above are consolidated in [Production file handling](../../docs/guides/humans/features/production-file-handling.md).
+> **Production guidance:** guarantees, backend responsibilities, limits, memory notes (what is and is not established), runtime coverage and recovery for everything above are consolidated in [Production file handling](../../docs/guides/features/production-file-handling.md).
 
 ## Errors
 
