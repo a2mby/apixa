@@ -5,8 +5,10 @@ Frozen milestone context. Living direction: [`docs/context.md`](../../docs/conte
 ## Goal
 
 Deliver the owner-approved Core architecture overhaul in one coordinated breaking release. The
-32 decisions in the implementation brief and [`define-api-audit.md`](../../docs/audits/define-api-audit.md)
-define the intended behavior; the audit's recommendations are superseded where the brief differs.
+32 decisions in the implementation brief define the intended behavior. The point-in-time audit
+`docs/audits/define-api-audit.md` was removed with the other temporary audits; where it disagreed
+with the brief, the brief won. The shipped contract is
+[ADR-007](../../docs/decisions/ADR-007-apixa-v3-unified-api-contract.md).
 
 ## Success
 
