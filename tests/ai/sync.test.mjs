@@ -53,83 +53,38 @@ async function snapshot(root) {
   await visit();
   return result;
 }
-function migrated(text) {
-  text = text
-    .replaceAll(".cursor/rules/*.mdc", ".ai/rules/*.md")
-    .replaceAll("scripts/sync-agent-rules.sh", "pnpm ai:sync")
-    .replaceAll(".cursor/rules/apixa-*.mdc", ".ai/rules/apixa-*.md")
-    .replaceAll(".cursor/rules/apixa-core.mdc", ".ai/rules/apixa-core.md")
-    .replaceAll("](../../tests/)", "](../../../tests/)");
-  for (const [from, to] of [
-    ["examples/query-ssr-next", "examples/frontends/query-ssr-next"],
-    ["examples/laravel-backend", "examples/backends/laravel-backend"],
-    ["examples/react-native", "examples/frontends/react-native"],
-    ["examples/react-vite", "examples/frontends/react-vite"],
-    ["examples/vanilla", "examples/frontends/vanilla"],
-    ["examples/angular", "examples/frontends/angular"],
-    ["examples/next", "examples/frontends/next"],
-    ["examples/vue", "examples/frontends/vue"],
-    ["examples/basic", "examples/frontends/basic"],
-  ])
-    text = text.replaceAll(from, to);
-  for (const name of [
-    "plan-change",
-    "implement-version",
-    "start-version",
-    "git-push",
-    "check-structure",
-    "ship-changes",
-  ])
-    text = text.replaceAll(`.cursor/commands/${name}.md`, `.agents/skills/${name}/SKILL.md`);
-  return text;
-}
 // Whitespace-only formatting is permitted; every original policy token must survive.
 const tokens = (text) => text.replace(/\s+/g, " ").trim();
 
-const TEMPLATE_EVOLVED_LEGACY_FILES = new Set([
-  ".cursor/rules/apixa-architecture.mdc",
-  ".cursor/rules/apixa-core.mdc",
-  ".cursor/rules/apixa-docs.mdc",
-  ".cursor/rules/apixa-examples.mdc",
-  ".cursor/rules/apixa-packages.mdc",
-  ".cursor/commands/check-structure.md",
-  ".cursor/commands/implement-version.md",
-  ".cursor/commands/ship-changes.md",
-]);
+const RETIRED_WORKFLOWS = [
+  "apixa-workflow",
+  "check-structure",
+  "git-push",
+  "implement-version",
+  "plan-change",
+  "start-version",
+];
 
-test("every original command, skill and rule body survives with only explicit path relocations", async () => {
-  for (const [path, source] of Object.entries(legacy)) {
-    if (TEMPLATE_EVOLVED_LEGACY_FILES.has(path)) continue;
-    if (path.startsWith(".cursor/commands/")) {
-      const name = path.split("/").at(-1).slice(0, -3);
-      const actual = frontmatter(await read(repo, `.agents/skills/${name}/SKILL.md`));
-      const original = frontmatter(source);
-      assert.equal(actual.metadata.name, name);
-      assert.equal(actual.metadata.description, original.metadata.description);
-      assert.equal(
-        tokens(actual.body),
-        tokens(await prettier.format(migrated(original.body), { parser: "markdown" })),
-        path,
-      );
-    } else if (path.startsWith(".cursor/rules/")) {
-      const actual = frontmatter(
-        await read(repo, `.ai/rules/${path.split("/").at(-1).replace(".mdc", ".md")}`),
-      );
-      const original = frontmatter(source);
-      assert.deepEqual(actual.metadata, original.metadata, path);
-      assert.equal(
-        tokens(actual.body),
-        tokens(await prettier.format(migrated(original.body), { parser: "markdown" })),
-        path,
-      );
-    } else if (path === ".cursor/skills/apixa-workflow/SKILL.md") {
-      const actual = frontmatter(await read(repo, ".agents/skills/apixa-workflow/SKILL.md"));
-      assert.equal(
-        tokens(actual.body),
-        tokens(await prettier.format(migrated(frontmatter(source).body), { parser: "markdown" })),
-      );
-    }
-  }
+// tests/ai/fixtures/legacy.json is migration evidence for the first sync. Its workflows were later
+// consolidated into create-issues and ship-changes, so the old bodies are no longer a contract.
+// What is asserted instead: they are gone from the canonical source and from every provider output.
+test("retired legacy workflows and the git-push format rule are removed everywhere", async (t) => {
+  const root = await fixture(t);
+  await synchronize(root);
+  for (const name of RETIRED_WORKFLOWS)
+    for (const path of [
+      `.agents/skills/${name}`,
+      `.claude/skills/${name}`,
+      `.cursor/commands/${name}.md`,
+      `.gemini/commands/${name}.toml`,
+      `.opencode/commands/${name}.md`,
+    ])
+      await assert.rejects(lstat(resolve(root, path)), /ENOENT/, path);
+  for (const path of [
+    ".ai/rules/apixa-git-push-format.md",
+    ".cursor/rules/apixa-git-push-format.mdc",
+  ])
+    await assert.rejects(lstat(resolve(root, path)), /ENOENT/, path);
   const graph = frontmatter(await read(repo, ".ai/rules/graphify.md")).body;
   assert.equal(
     tokens(graph),
@@ -186,7 +141,7 @@ test("provider paths, wrappers and role definitions resolve to real canonical in
 test("canonical edits and new skills propagate with supporting files and executable modes", async (t) => {
   const root = await fixture(t);
   await synchronize(root);
-  const skill = ".agents/skills/git-push/SKILL.md";
+  const skill = ".agents/skills/create-issues/SKILL.md";
   await put(root, skill, (await read(root, skill)) + "\nExtra canonical requirement.\n");
   await put(
     root,
@@ -202,7 +157,9 @@ test("canonical edits and new skills propagate with supporting files and executa
   );
   await synchronize(root);
   assert.ok(
-    (await read(root, ".claude/skills/git-push/SKILL.md")).includes("Extra canonical requirement."),
+    (await read(root, ".claude/skills/create-issues/SKILL.md")).includes(
+      "Extra canonical requirement.",
+    ),
   );
   for (const path of [
     ".cursor/commands/new-workflow.md",
@@ -233,7 +190,7 @@ test("second sync and ai:check change no contents, modes or mtimes", async (t) =
 test("check detects stale adapters without writing and sync repairs missing outputs", async (t) => {
   const root = await fixture(t);
   await synchronize(root);
-  await rm(resolve(root, ".cursor/commands/git-push.md"));
+  await rm(resolve(root, ".cursor/commands/create-issues.md"));
   const before = await snapshot(root);
   await assert.rejects(synchronize(root, { check: true }), /stale/);
   assert.deepEqual(await snapshot(root), before);
@@ -297,13 +254,13 @@ for (const target of ["/nonexistent/apixa-broken-link", "external"]) {
 
 test("canonical symlinks and output leaf symlinks are refused without following targets", async (t) => {
   const root = await fixture(t);
-  await rm(resolve(root, ".agents/skills/git-push/SKILL.md"));
-  await symlink("/nonexistent/skill", resolve(root, ".agents/skills/git-push/SKILL.md"));
+  await rm(resolve(root, ".agents/skills/create-issues/SKILL.md"));
+  await symlink("/nonexistent/skill", resolve(root, ".agents/skills/create-issues/SKILL.md"));
   await assert.rejects(synchronize(root), /symlink refused/);
-  await rm(resolve(root, ".agents/skills/git-push/SKILL.md"));
+  await rm(resolve(root, ".agents/skills/create-issues/SKILL.md"));
   await cp(
-    resolve(repo, ".agents/skills/git-push/SKILL.md"),
-    resolve(root, ".agents/skills/git-push/SKILL.md"),
+    resolve(repo, ".agents/skills/create-issues/SKILL.md"),
+    resolve(root, ".agents/skills/create-issues/SKILL.md"),
   );
   await symlink("/nonexistent/agents", resolve(root, "AGENTS.md"));
   await assert.rejects(synchronize(root), /symlink refused/);
@@ -349,12 +306,15 @@ test("conditional rules retain canonical activation and always rules stay always
 test("manual generated edits and conflicting native definitions fail before writes", async (t) => {
   const root = await fixture(t);
   await synchronize(root);
-  await put(root, ".cursor/commands/git-push.md", "Manual changes must survive.\n");
+  await put(root, ".cursor/commands/create-issues.md", "Manual changes must survive.\n");
   await assert.rejects(synchronize(root), /unowned\/manual changes/);
-  assert.equal(await read(root, ".cursor/commands/git-push.md"), "Manual changes must survive.\n");
-  await rm(resolve(root, ".cursor/commands/git-push.md"));
+  assert.equal(
+    await read(root, ".cursor/commands/create-issues.md"),
+    "Manual changes must survive.\n",
+  );
+  await rm(resolve(root, ".cursor/commands/create-issues.md"));
   await synchronize(root);
-  await put(root, ".claude/commands/git-push.md", "Shadow workflow.\n");
+  await put(root, ".claude/commands/create-issues.md", "Shadow workflow.\n");
   const before = await snapshot(root);
   await assert.rejects(synchronize(root), /conflicting provider definition/);
   assert.deepEqual(await snapshot(root), before);
@@ -378,10 +338,10 @@ test("removed skills retire only their owned generated files, preserving unrelat
   const root = await fixture(t);
   await synchronize(root);
   await put(root, ".claude/skills/local/SKILL.md", "Local workflow not managed here.\n");
-  await rm(resolve(root, ".agents/skills/git-push"), { recursive: true });
+  await rm(resolve(root, ".agents/skills/create-issues"), { recursive: true });
   await assert.rejects(synchronize(root, { check: true }), /stale/);
   await synchronize(root);
-  await assert.rejects(read(root, ".claude/skills/git-push/SKILL.md"), /ENOENT/);
+  await assert.rejects(read(root, ".claude/skills/create-issues/SKILL.md"), /ENOENT/);
   assert.equal(
     await read(root, ".claude/skills/local/SKILL.md"),
     "Local workflow not managed here.\n",
@@ -390,12 +350,15 @@ test("removed skills retire only their owned generated files, preserving unrelat
 
 test("invalid metadata, duplicate fields, wrong names and malformed native JSON fail clearly", async (t) => {
   const root = await fixture(t);
-  const path = ".agents/skills/git-push/SKILL.md";
+  const path = ".agents/skills/create-issues/SKILL.md";
   const original = await read(root, path);
   for (const [text, error] of [
     ["No frontmatter", /frontmatter/],
-    [original.replace("name: git-push", "name: other"), /name must match/],
-    [original.replace("name: git-push", "name: git-push\nname: git-push"), /duplicate/],
+    [original.replace("name: create-issues", "name: other"), /name must match/],
+    [
+      original.replace("name: create-issues", "name: create-issues\nname: create-issues"),
+      /duplicate/,
+    ],
     [original.replace(/description:.*\n/, ""), /description/],
     [original.replace(/description:.*\n/, "description: [invalid]\n"), /unsupported YAML/],
   ]) {
@@ -442,8 +405,8 @@ export function render({skills, emit}) { for (const skill of skills) for (const 
   );
   await synchronize(root);
   assert.equal(
-    await read(root, ".future/skills/git-push/SKILL.md"),
-    await read(root, ".agents/skills/git-push/SKILL.md"),
+    await read(root, ".future/skills/create-issues/SKILL.md"),
+    await read(root, ".agents/skills/create-issues/SKILL.md"),
   );
 });
 

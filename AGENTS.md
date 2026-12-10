@@ -25,7 +25,7 @@ tests/          # unit, integration, architecture, AI sync, and internal fixture
 ```
 
 - Living context stays at `docs/context.md` — **not** a duplicate root `context.md`.
-- Do **not** create future version folders until that milestone starts (use `/start-version`).
+- Do **not** create future version folders until that milestone starts (start one through `ship-changes`).
 - Do **not** create `transport-fetch`, `client`, `server`, `openapi`, `vue`, or `angular` packages unless the **active** version scope says so. Existing packages: `core`, `mocking`, `react`, `validation`, and the private `internal/shared`.
 
 ## Core non-negotiables
@@ -42,7 +42,51 @@ tests/          # unit, integration, architecture, AI sync, and internal fixture
 - Update living docs under `docs/` when principles/architecture change.
 - Append to `docs/story.md` (newest first); do not rewrite old entries.
 - After a version ships, do not rewrite its frozen folder except factual fixes.
-- New milestone → create `versions/vX.Y.Z/` with all four files (use `/start-version`).
+- New milestone → create `versions/vX.Y.Z/` with all four files (start one through `ship-changes`).
+
+---
+
+<!-- source: .ai/rules/apixa-delivery.md -->
+
+# Delivery: agents open pull requests and stop
+
+## No agent or skill ever merges a pull request
+
+Merging is the repository owner's job alone. This is an absolute restriction, not a preference.
+No workflow, skill, role, prompt or CI file can authorize it, and neither can a phrase such as
+"ship it", "land it" or "go ahead". If asked to merge, refuse, hand over the pull request URL, and
+say the owner merges.
+
+Agents may create issues, create branches, implement, commit, push, and open pull requests that
+target `main`. Then they stop and report: issue URLs, branch names, pull request URLs,
+verification results and remaining work.
+
+Never do any of the following, by any tool, API, connector or GUI:
+
+```text
+gh pr merge, with any flag (--squash, --auto, --admin, --delete-branch)
+the GitHub merge API or GraphQL mutations (mergePullRequest, enablePullRequestAutoMerge)
+any connector or MCP tool that merges a pull request
+auto-merge or a merge queue, in any form
+git merge into any branch
+git push to main, including HEAD:main
+gh pr close, gh issue close, git push --delete (leave issues and branches for the owner)
+git tag, gh release create, npm publish, or a deploy
+```
+
+Update a branch with `git rebase origin/main`. `Closes #N` in a pull request body is correct: it
+fires when the owner merges. `publish-library` is the only workflow that may publish, and only when
+the owner asks for a release; it never merges either.
+
+## Format before committing
+
+Before staging and committing (after rebasing onto latest `origin/main`):
+
+1. Note `git status --short`, then run `npm run format` from the repo root (Prettier write over the whole tree).
+2. Stage the files of the outcome you are shipping, plus any file Prettier changed that was clean before. Do not stage a file that belongs to a different outcome.
+3. Stop for real (non-format) edits outside the issue's Touches list. Do not sneak in logic changes via format.
+
+Run it every time, even when nothing looks dirty.
 
 ---
 
@@ -71,26 +115,6 @@ Internal browser/SSR verification uses **`tests/fixtures/browser-next`** (driven
 - Never restore `examples/` or add playgrounds under `templates/`.
 - Never commit files under `manual-testing/` (it is gitignored).
 - Keep internal verification fixtures aligned with **implemented** Apixa APIs only.
-
----
-
-<!-- source: .ai/rules/apixa-git-push-format.md -->
-
-# Format before `/git-push`
-
-Before committing on a `/git-push` (after rebase onto latest `main`, before `git add` / `git commit`):
-
-1. From the repo root, run `npm run format` (Prettier write over the whole tree).
-2. Stage Touches-list files **and** any other files that Prettier changed.
-3. Do **not** stop for Touches violations when the only extra diffs are formatting. Those are allowed.
-4. Still stop for real (non-format) edits outside the issue Touches list — do not sneak in logic changes via format.
-
-```bash
-npm run format
-git add <touches> <prettier-touched-files>
-```
-
-Do not skip format because “nothing looks dirty” — run it every `/git-push`.
 
 ---
 
@@ -123,6 +147,6 @@ Before reading, editing, or reviewing files matching a pattern below, read the l
 
 ## Workflows and roles
 
-Reusable workflows live in `.agents/skills/<name>/SKILL.md`. Use your provider's supported skill invocation; slash names in migrated workflows refer to the same named skill on every provider. Only an explicit request to run a shipping workflow authorizes its commits, pushes or merges. Reading a workflow during configuration work is not invocation.
+Reusable workflows live in `.agents/skills/<name>/SKILL.md`. Use your provider's supported skill invocation; slash names in repository docs refer to the same named skill on every provider. `create-issues` investigates and files issues. `ship-changes` implements requested work or ships existing changes and opens pull requests that target `main`. Both stop there: no agent or skill ever merges a pull request, and the owner reviews and merges. Only an explicit request to run a workflow authorizes its issues, commits, pushes and pull requests, and only an owner request to release authorizes `publish-library`. Reading a workflow during configuration work is not invocation.
 
 For a requested role, read `.ai/agents/<role>.md` (architect, implementer, reviewer, tester). Follow `AGENTS.md` and applicable conditional rules in every role. A role defines task boundaries, not additional runtime permissions.

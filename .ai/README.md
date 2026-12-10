@@ -36,6 +36,30 @@ Layout diagrams that show `.ai/config.yaml` or a `.ai/commands/` store describe 
 
 Edit `.ai/rules/`, `.ai/agents/` or `.agents/skills/`. Generated provider files are checked-in compatibility artifacts, never authoritative copies. The manifest permits safe updates and removal of individual obsolete owned files; it does not replace directories. Preserve native runtime configuration in its provider's own format. Sync never installs tools, configures a model, changes permissions, copies MCP credentials or writes to a home directory. It reuses the repository's existing Prettier dependency for stable Markdown output; no dependency or lockfile change is needed.
 
+## Workflows
+
+Two primary workflows handle most development work. Specialized skills exist only where they solve a separate problem.
+
+| Skill             | Use it to                                                                                     | It ends when                                         |
+| ----------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `create-issues`   | Investigate an area, verify each finding against code and tests, and file deduplicated issues | Issues are created. It never edits files or branches |
+| `ship-changes`    | Implement a request, or ship changes you already made, as issues, branches and pull requests  | Pull requests that target `main` are open            |
+| `publish-library` | Publish the root `apixa` package, only when the owner asks for a release                      | npm shows the version, or it reports a blocker       |
+
+```text
+create-issues  ->  issues  ->  ship-changes  ->  pull requests  ->  owner reviews and merges
+                                                                        |
+                                                  owner asks for a release: publish-library
+```
+
+- **Requested work (Mode A).** `/ship-changes add a retry limit to createFetchTransport` investigates, creates or reuses issues, branches from latest `origin/main`, implements with tests, verifies, commits, pushes and opens pull requests. `/ship-changes #12 #15` ships existing issues, for example ones `create-issues` filed.
+- **Existing changes (Mode B).** `/ship-changes` with no brief reads the whole diff, leaves secrets, generated output and local artifacts unshipped, groups the rest into outcomes, and opens one issue, branch and pull request per independent outcome. It stages explicit paths, never everything.
+- **Organization.** One issue, one branch and one pull request per independently reviewable outcome. Tightly coupled work shares a branch. Branches start from latest `main` and are never stacked on each other.
+- **Why agents stop after the pull request.** Review and merge are the owner's decision. No skill, role or rule may merge, enable auto-merge, push to `main`, close issues, delete branches, tag, publish (other than `publish-library` on request) or deploy. The `apixa-delivery` rule states this once for every provider through `AGENTS.md`.
+- **Releases.** Merging the release pull request is the owner's step. `publish-library` then verifies the owner-merged `main`, publishes, and checks npm. If a prerequisite is not merged it stops and names the blocker; it never merges one.
+
+Enforcement: `pnpm ai:test` (`tests/ai/workflow-policy.test.mjs`) checks the exact skill inventory, canonical-to-generated consistency, that no skill, role, rule, provider output, native permission list or `.github` file can merge, that `ship-changes` runs nothing mutating after `gh pr create`, that `create-issues` runs only read-only commands and `gh issue create`, and that `publish-library` stops on unmerged prerequisites. These tests guard the text agents read. They cannot stop a tool call at runtime, so repository permissions (branch protection, a `deny` entry for merge commands in your own provider settings) remain the owner's decision; sync does not touch native settings.
+
 ## Compatibility matrix
 
 N = native mechanism; G = generated adapter; P = partial equivalence; U = unsupported by this integration. “Preserved” means the sync does not author, translate or overwrite that runtime configuration; it does not imply that a runtime feature was exercised.
@@ -52,17 +76,17 @@ No runtime sandbox is implemented by role prose. Roles inherit native permission
 
 ## Discovery and invocation
 
-All eight shared skills are canonical directories under `.agents/skills/`: `apixa-workflow`, `check-structure`, `git-push`, `implement-version`, `plan-change`, `publish-library`, `ship-changes`, `start-version`. `publish-library` is the only release-authorizing workflow; it publishes the root `apixa` package to the `latest` dist-tag and is separate from `git-push`.
+Four shared skills are canonical directories under `.agents/skills/`: `create-issues`, `ship-changes`, `publish-library`, `frontend-engineering`. [Workflows](#workflows) explains the first two; `publish-library` is the only release-authorizing workflow and is separate from them; `frontend-engineering` is independent architecture guidance for frontend code.
 
-| Provider    | Skill discovery                                                 | Exact invocation of git-push                                                      |
-| ----------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Cursor      | `.agents/skills`; command wrappers under `.cursor/commands`     | `/git-push`                                                                       |
-| Codex       | `.agents/skills` from working directory up to repository root   | `$git-push`                                                                       |
-| Claude Code | generated `.claude/skills/git-push/SKILL.md`                    | `/git-push`                                                                       |
-| Gemini CLI  | `.agents/skills` workspace alias; command in `.gemini/commands` | `/git-push` (generated command); natural-language requests can activate the skill |
-| OpenCode V2 | `.agents/skills` compatibility; command in `.opencode/commands` | `/git-push` (generated command)                                                   |
+| Provider    | Skill discovery                                                 | Exact invocation of ship-changes                                                      |
+| ----------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Cursor      | `.agents/skills`; command wrappers under `.cursor/commands`     | `/ship-changes`                                                                       |
+| Codex       | `.agents/skills` from working directory up to repository root   | `$ship-changes`                                                                       |
+| Claude Code | generated `.claude/skills/ship-changes/SKILL.md`                | `/ship-changes`                                                                       |
+| Gemini CLI  | `.agents/skills` workspace alias; command in `.gemini/commands` | `/ship-changes` (generated command); natural-language requests can activate the skill |
+| OpenCode V2 | `.agents/skills` compatibility; command in `.opencode/commands` | `/ship-changes` (generated command)                                                   |
 
-The original workflows use slash names in their prose. On Codex, the same named workflow is invoked with `$name`; all arguments, stop conditions and operational steps still apply. Native skill activation alone does not grant permission to commit, push, merge or publish: those steps require the explicit workflow request described by the skill. A configuration audit is not a shipping invocation.
+Workflow prose uses slash names. On Codex, the same named workflow is invoked with `$name`; all arguments, stop conditions and operational steps still apply. Native skill activation alone does not grant permission to commit, push, open a pull request or publish: those steps require the explicit workflow request the skill describes. No invocation, on any provider, authorizes merging; see [Workflows](#workflows). A configuration audit is not a shipping invocation.
 
 Gemini forwards `{{args}}`; OpenCode forwards `$ARGUMENTS`; Cursor and Claude use their invocation's request/arguments. Wrappers ask the agent to read the complete canonical skill. The legacy full instructions no longer reside in Cursor commands. Claude has no generated duplicate command files because its native skills already expose `/name`.
 
@@ -72,15 +96,15 @@ Cursor can also discover Claude's skill and role directories. Its compatibility 
 
 Rule descriptions, glob strings and `alwaysApply` flags live in `.ai/rules/*.md` and generated MDC metadata.
 
-| Canonical rule          | Original activation                                                         | Integration                                                                   |
-| ----------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `apixa-core`            | `alwaysApply: true`, no globs                                               | Body in `AGENTS.md`                                                           |
-| `apixa-examples`        | `alwaysApply: true`, `templates/**/*,tests/fixtures/**/*`                   | Body in `AGENTS.md`; still always-on (Cursor ignores globs when true)         |
-| `apixa-git-push-format` | `alwaysApply: true`, no globs                                               | Body in `AGENTS.md`; its instructions apply when running git-push             |
-| `apixa-architecture`    | false; `packages/**/*,scripts/**/*,docs/architecture.md,docs/public-api.md` | Conditional table in `AGENTS.md`; full body in matching MDC adapter           |
-| `apixa-docs`            | false; `docs/**/*,versions/**/*`                                            | Conditional table and full MDC body                                           |
-| `apixa-packages`        | false; `packages/**/*,tests/**/*`                                           | Conditional table and full MDC body                                           |
-| `graphify`              | Existing repository-wide `AGENTS.md` section                                | Body in `AGENTS.md`; preserves its superset of the former CLAUDE instructions |
+| Canonical rule       | Original activation                                                         | Integration                                                                   |
+| -------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `apixa-core`         | `alwaysApply: true`, no globs                                               | Body in `AGENTS.md`                                                           |
+| `apixa-examples`     | `alwaysApply: true`, `templates/**/*,tests/fixtures/**/*`                   | Body in `AGENTS.md`; still always-on (Cursor ignores globs when true)         |
+| `apixa-delivery`     | `alwaysApply: true`, no globs                                               | Body in `AGENTS.md`; the no-merge policy and format-before-commit rule        |
+| `apixa-architecture` | false; `packages/**/*,scripts/**/*,docs/architecture.md,docs/public-api.md` | Conditional table in `AGENTS.md`; full body in matching MDC adapter           |
+| `apixa-docs`         | false; `docs/**/*,versions/**/*`                                            | Conditional table and full MDC body                                           |
+| `apixa-packages`     | false; `packages/**/*,tests/**/*`                                           | Conditional table and full MDC body                                           |
+| `graphify`           | Existing repository-wide `AGENTS.md` section                                | Body in `AGENTS.md`; preserves its superset of the former CLAUDE instructions |
 
 For always-on Cursor rules, MDC keeps activation metadata but points to the common instructions already loaded through `AGENTS.md`, avoiding a second body injection. Conditional rules are referenced by exact repository-relative file patterns in `AGENTS.md`: read the rule before reading, editing or reviewing matching files. This is an explicit instruction mechanism, not an automatic glob engine outside Cursor. Nested `AGENTS.md` files would not accurately represent the original cross-directory/exact-file patterns, so this integration does not generate approximate scopes or turn conditional policies into unconditional text. Claude and Gemini import only `AGENTS.md`, avoiding recursive imports and the former duplicate graphify block.
 
@@ -103,7 +127,7 @@ Names must match the directory, use lowercase letters/digits separated by single
 
 The validator deliberately supports a portable YAML subset: flat scalar fields and literal/folded multiline strings. Skill fields are `name`, `description`, `license`, `compatibility` (1–500 characters), `allowed-tools`, and an optional two-space-indented `metadata` string map; provider-specific UI/invocation metadata can live in supporting files and is copied intact. Mappings other than `metadata`, arrays, anchors and implicit numeric/null scalars are not a portable configuration interface here. Unsupported syntax fails clearly; use double-quoted JSON-compatible strings for punctuation. Do not assume every provider enforces `allowed-tools` or other optional skill fields identically. Runtime permissions remain native.
 
-Run `pnpm ai:sync && pnpm ai:check && pnpm ai:test`. No per-provider edit is needed. Adding `apixa-workflow` routing is optional only when the new workflow belongs in that existing router.
+Run `pnpm ai:sync && pnpm ai:check && pnpm ai:test`. No per-provider edit is needed. A new skill must keep inside the delivery boundary: `pnpm ai:test` scans every skill, role, rule and provider output for merge-capable commands.
 
 ## Create a role
 
@@ -132,7 +156,7 @@ pnpm test        # AI tests followed by the existing Vitest suite
 pnpm verify      # AI consistency check plus all existing project checks
 ```
 
-`scripts/sync-agent-rules.sh` remains a compatibility launcher and accepts `--check`. It no longer installs files under `~/.codex/prompts`. Old user-level `apixa-*` prompts previously installed by that script are not removed or refreshed; the owner may retire them manually and use `$name` skills.
+`scripts/sync-agent-rules.sh` remains a compatibility launcher and accepts `--check`. It no longer installs files under `~/.codex/prompts`. Old user-level `apixa-*` prompts previously installed by that script are not removed or refreshed by sync, and some of them still carry the retired merge workflows. Delete `~/.codex/prompts/apixa-*.md` and use `$name` skills instead.
 
 Sync reports created, updated, unchanged, skipped native files, and removed obsolete owned files. The complete output plan is validated before writes. Paths cannot escape the repo. Canonical directories, supporting files, output files and all their in-repo parents must not be symlinks, including broken links. The one-time migration checked the exact three old link targets before unlinking them, after retaining originals and verifying the copied contents. Future sync refuses unexpected links rather than following or deleting them. Missing output directories are created; missing canonical sources fail.
 

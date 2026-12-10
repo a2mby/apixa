@@ -2,6 +2,10 @@
 
 Project log. Newest entry first.
 
+## 2026-12-10 — Two agent workflows, and no agent merges
+
+Eight overlapping agent skills became two primary workflows plus two specialized ones. `create-issues` investigates, verifies and files issues; `ship-changes` implements requested work or ships existing local changes as one issue, branch and pull request per independent outcome, then stops. `plan-change`, `check-structure`, `git-push`, `implement-version`, `start-version` and `apixa-workflow` were folded in or removed, along with every `gh pr merge` in the skills and generated provider files. The new always-on `apixa-delivery` rule makes merging the owner's job alone, `publish-library` stops on unmerged prerequisites instead of landing them, and `tests/ai/workflow-policy.test.mjs` fails if any agent-facing file gains a merge-capable operation.
+
 ## 2026-12-10 — Starter templates for vanilla, React, Next.js and Angular
 
 With `3.0.0` stable on npm, the "postpone templates until the API is stable" condition was met, and `templates/` now holds four standalone starters: vanilla TypeScript (Vite), React (Vite), Next.js App Router (server prefetch and hydration), and Angular (Core through a signals service; `apixa/angular` stays planned). Each defines one mocked `todos` resource, runs without a backend, and was installed from npm, built against `apixa@3.0.0`, and clicked through in headless Chromium. The `apixa-examples` rule, the `check-structure` and `implement-version` skills and the living docs now treat templates as maintained instead of postponed.
