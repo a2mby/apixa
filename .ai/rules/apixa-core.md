@@ -24,7 +24,7 @@ tests/          # unit, integration, architecture, AI sync, and internal fixture
 ```
 
 - Living context stays at `docs/context.md` — **not** a duplicate root `context.md`.
-- Do **not** create future version folders until that milestone starts (use `/start-version`).
+- Do **not** create future version folders until that milestone starts (start one through `ship-changes`).
 - Do **not** create `transport-fetch`, `client`, `server`, `openapi`, `vue`, or `angular` packages unless the **active** version scope says so. Existing packages: `core`, `mocking`, `react`, `validation`, and the private `internal/shared`.
 
 ## Core non-negotiables
@@ -41,4 +41,4 @@ tests/          # unit, integration, architecture, AI sync, and internal fixture
 - Update living docs under `docs/` when principles/architecture change.
 - Append to `docs/story.md` (newest first); do not rewrite old entries.
 - After a version ships, do not rewrite its frozen folder except factual fixes.
-- New milestone → create `versions/vX.Y.Z/` with all four files (use `/start-version`).
+- New milestone → create `versions/vX.Y.Z/` with all four files (start one through `ship-changes`).

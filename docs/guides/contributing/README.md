@@ -7,4 +7,4 @@
 | [Extend mock dataset types](./extend-mock-dataset-types.md)       | You want new autocomplete ids for `mock: "…"`                 |
 | [Apixa versioning and release policy](./publish-a-release.md)     | You are choosing a version or preparing an npm release        |
 
-Agents plan and land changes with the `plan-change` and `git-push` workflows in `.agents/skills/`.
+Agents investigate with `create-issues` and implement with `ship-changes` (workflows in `.agents/skills/`). They open pull requests and stop; the owner merges.

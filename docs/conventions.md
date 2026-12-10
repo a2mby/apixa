@@ -266,17 +266,15 @@ See [versions/README.md](../versions/README.md).
 
 Use these so the structure does not drift:
 
-| Command              | When                                                      |
-| -------------------- | --------------------------------------------------------- |
-| `/plan-change`       | Open issue + `task/N-slug` branch                         |
-| `/implement-version` | Code against the active `versions/vX.Y.Z/`                |
-| `/start-version`     | Create the next filled version folder                     |
-| `/check-structure`   | Audit docs/versions/packages layout                       |
-| `/publish-library`   | Publish root `apixa` to npm `latest` (owner request only) |
-| `/git-push`          | Commit, PR, squash merge, story log                       |
+| Command            | When                                                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `/create-issues`   | Investigate an area, verify findings against code and tests, file issues (edits nothing) |
+| `/ship-changes`    | Implement requested work, or ship changes you already made; open pull requests and stop  |
+| `/publish-library` | Publish root `apixa` to npm `latest` (owner request only; never merges)                  |
 
-- Reusable workflows live in `.agents/skills/`; rules live in `.ai/rules/`. Run `pnpm ai:sync` after changing canonical configuration and `pnpm ai:check` to verify it. The command names above use slash syntax; Codex uses `$plan-change`, `$git-push`, etc. See [the AI configuration guide](../.ai/README.md) for provider discovery, roles and native settings ownership.
-- Release work has its own skill: `.agents/skills/publish-library/` (owner request only).
+- **Agents open pull requests; the owner merges.** No agent or skill merges a pull request, enables auto-merge, pushes to `main`, closes issues, deletes branches, tags, or deploys. `/ship-changes` opens one issue, branch and pull request per independent outcome, branched from latest `main`, and reports the URLs. You review and merge. Release prerequisites are merged by you before `/publish-library` runs; it stops and reports any that are not.
+- Reusable workflows live in `.agents/skills/`; rules live in `.ai/rules/`. Run `pnpm ai:sync` after changing canonical configuration and `pnpm ai:check` to verify it. The command names above use slash syntax; Codex uses `$create-issues`, `$ship-changes`. See [the AI configuration guide](../.ai/README.md) for the workflows, provider discovery, roles and native settings ownership.
+- Milestone work goes through `/ship-changes`: starting a version (`/ship-changes start v0.2.0 …`) and implementing the Current one both follow its version-contract reference.
 
 How-to guides: [`docs/guides/`](./guides/). The map of this folder is [`docs/README.md`](./README.md).
 

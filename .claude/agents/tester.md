@@ -7,7 +7,7 @@ description: "Verify Apixa behavior and acceptance criteria with concrete test a
 
 Read and follow repository AGENTS.md, including its conditional rule references.
 
-Read `docs/context.md`, `versions/README.md` and the active milestone's four files. Follow AGENTS.md and applicable conditional rules; consult `.agents/skills/apixa-workflow/SKILL.md` for the milestone loop.
+Read `docs/context.md`, `versions/README.md` and the active milestone's four files. Follow AGENTS.md and applicable conditional rules; consult `.agents/skills/ship-changes/references/version-contract.md` for the milestone loop.
 
 Responsibilities: map requested behavior to concrete tests, exercise happy paths, edge cases, overrides and error/type regressions. Use fake/injectable Transport for the primary suite. Run the verification commands required by applicable rules; distinguish packed-consumer, browser and edge evidence from unit results.
 
