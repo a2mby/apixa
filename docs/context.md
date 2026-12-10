@@ -1,7 +1,6 @@
 # Apixa — Project Context and Development Direction
 
-> **Current milestone:** [v3.0.0](../versions/v3.0.0/) — coordinated Core architecture overhaul. See the [versioning and release policy](./guides/contributing/publish-a-release.md).
-> Previous: [v0.10.0](../versions/v0.10.0/) (Fully customizable resource operations, always-on builtins); [v0.9.0](../versions/v0.9.0/) (Flatten Core mock syntax); [v0.8.0](../versions/v0.8.0/) (Unified TanStack Query `useResourceQuery`); [v0.7.0](../versions/v0.7.0/); [v0.6.0](../versions/v0.6.0/); [v0.5.0](../versions/v0.5.0/); [v0.4.0](../versions/v0.4.0/); [v0.3.0](../versions/v0.3.0/); [v0.2.0](../versions/v0.2.0/); [v0.1.0](../versions/v0.1.0/).
+> **Current milestone:** [v3.0.0](../versions/v3.0.0/) — coordinated Core architecture overhaul. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
 > This file is the living project context. Version folders freeze a milestone; update this file when direction changes.
 
 ## 1. Project Identity
@@ -13,7 +12,7 @@ Apixa is an open-source, TypeScript-first library for defining APIs and automati
 - Copyright holder: Abdalrahman bani younes
 - GitHub: https://github.com/a2mby
 - License: MIT
-- Current stage: Initial development
+- Current stage: Stable `apixa@3.0.0` is published on npm. Milestone status is in [versions/README.md](../versions/README.md).
 - Primary language: TypeScript
 - Package manager: pnpm
 

@@ -1,12 +1,12 @@
 # ADR-007 — Apixa v3 Unified API Contract, Response Semantics, Reliability, Security, and Developer Experience
 
-**Status:** ACCEPTED — architecture and behavioral contract; implementation and release verification are separate work  
+**Status:** Implemented in stable `apixa@3.0.0`, published on npm `latest`. The sections below are the historical v3 design record and are not a living feature reference.  
 **Decision date:** 2026-11-15  
 **Target:** Apixa v3.0.0, before the next stable API freeze  
 **Scope:** `defineApi`, `defineApis`, resources, operations, schemas, transforms, pagination, per-call options, mock/live parity, built-in semantics, retries, middleware, security, TypeScript inference, documentation  
 **Related:** ADR-006 — Runtime Schema Validation; existing pagination design and its finalized amendments; Apixa Secrets (deferred backlog)  
 **Supersedes:** Earlier proposals contradicted by the final decisions recorded here. This ADR takes precedence for the topics it explicitly resolves.  
-**Implementation status:** A **design specification**, not a claim that the current source code already implements every decision.
+**Implementation status:** The decisions recorded here shipped in `apixa@3.0.0`. Behavior after that release is recorded in the changelog and the owning guide, not by editing this document.
 
 > **Decision philosophy:** Make the common workflow automatic and simple. Keep unusual behavior explicit and configurable. Do not add flags that duplicate an existing capability; do not weaken response contracts, safety, or security for convenience. Preserve framework independence. Default behavior must be understandable without reading the internal request pipeline.
 

@@ -35,17 +35,12 @@ unpublished root manifest). `@apixa/tanstack-query` was never published to npm.
 
 ### Curated root
 
-Values: `defineApi`, `defineApis`; `ApiError`, `NetworkError`, `HttpError`,
-`ParseError`, `ResponseShapeError`, `ValidationError`, `SchemaValidationError`, `TimeoutError`, `AbortError`, `ConfigError`, `SecurityError`,
-`SerializationError`, `TransformError`, `MockError`, `isApiError`, `isHttpError`,
-`isTimeoutError`, `isMockError`; `createFetchTransport`, `computeBackoffMs`, `parseRetryAfter`,
-`isRetryableStatus`; `convertKey`, `transformKeys`, `KEY_CASES`; `OPERATION_METADATA`,
-`getOperationMetadata`; `nextPageInput`, `previousPageInput`, `paginationContextKey`; `emptyResponse`;
-`createResource`, `inspectSettings`. The exact list is `tests/facade/curated-root-exports.json`, shared by the
-unit test and the packed-consumer check. Types are listed in `src/index.ts`.
+Value exports are the names in [`tests/facade/curated-root-exports.json`](../tests/facade/curated-root-exports.json).
+That file is the list shared by the unit test and the packed-consumer check. Types are listed in
+`src/index.ts`.
 
-Everything else (`MockStore`, `resetMock`, `registerMockDatasetLoader`, `createIdempotencyKey`,
-`expandOperations`, the dataset helpers, all hooks) lives under its specialized subpath.
+`MockStore`, `resetMock`, `registerMockDatasetLoader`, `createIdempotencyKey`, `expandOperations`,
+the dataset helpers, and the React hooks are not in that list. They live under their specialized subpaths.
 
 ## Install matrix
 

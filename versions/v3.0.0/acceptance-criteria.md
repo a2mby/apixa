@@ -47,5 +47,5 @@ actually happens.
 
 - [x] Root `apixa` and the `core`, `mocking`, `react` and `validation` workspaces are versioned `3.0.0`; `@apixa/internal-shared` stays private at `0.0.0`.
 - [x] `CHANGELOG.md` has one `3.0.0` entry relative to `2.0.0`; README and install guides target stable v3.
-- [ ] `apixa@3.0.0` is published to npm `latest` from the merged release commit.
-- [ ] `npm view apixa dist-tags --json` shows `latest` at `3.0.0`, and a clean `npm install apixa` smoke test passes.
+- [x] `apixa@3.0.0` is published to npm `latest`. npm recorded the publish at 2026-12-09T15:26:13.975Z. Release commit `007e4919ba4420a410e92d19e1089388273b2cef` was merged to `main` as `459e8b5d4db5870de93444daf1ae742f68478b51` (PR #152) before that publish. The registry response did not include a `gitHead`.
+- [x] `npm view apixa dist-tags --json` shows `latest` at `3.0.0`. A clean install of `apixa@3.0.0` loads `defineApi` from `apixa`.

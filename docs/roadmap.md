@@ -1,60 +1,42 @@
 # Roadmap
 
-This roadmap describes milestone status and possible future capabilities. Do not implement future
-items all at once. The active coding contract is always the current version folder under
-[`versions/`](../versions/README.md).
+Future work that does not have a version folder yet. Do not implement those items all at once.
 
-Milestone numbers track repository work. See the
-[versioning and release policy](./guides/contributing/publish-a-release.md)
-for how npm release versions are chosen. Milestones v1.1.0–v1.8.1 require a build of the matching checkout.
+Release and milestone status live only in [`versions/README.md`](../versions/README.md). A merged
+milestone is not an npm release. How npm versions are chosen is in the
+[versioning and release policy](./guides/contributing/publish-a-release.md).
 
-## Milestone index
+## Not released separately: v1.9.0 — DX and bug fixes
 
-| Milestone      | Status                                                            | Topic                                                |
-| -------------- | ----------------------------------------------------------------- | ---------------------------------------------------- |
-| v3.0.0         | **Stable release prepared** — `3.0.0`; publication awaits owner   | Coordinated Core architecture overhaul               |
-| v1.9.0         | Carried forward into v3 where applicable; not released separately | DX and bug fixes, starting with live pagination      |
-| v1.8.1         | Environment verified locally; PR/sign-off pending                 | Laravel/PostgreSQL/MongoDB playground                |
-| v1.8.0         | Merged (PR #106); CI green; final sign-off not inferred           | File lifecycle, performance and production hardening |
-| v1.7.0         | Completed and owner-signed-off 2026-11-11 (PR #104)               | Large files and advanced transfers                   |
-| v1.6.0         | Implemented and verified (PR #102); owner sign-off open           | Advanced framework and consumer integration          |
-| v1.5.0         | Completed; owner sign-off recorded 2026-11-09                     | Advanced mock file storage                           |
-| v1.4.0         | Merged and verified; owner sign-off open                          | File validation, middleware and safety               |
-| v1.3.0         | Merged; owner sign-off open                                       | Transfer progress, streaming and reliability         |
-| v1.2.0         | Merged; owner sign-off open                                       | Downloads and binary responses                       |
-| v1.1.0         | Merged; owner sign-off open                                       | Advanced file handling, phase 1                      |
-| v1.0.0         | Release candidate only — `apixa@1.0.0-rc.0` published, not stable | Query/mutation DX, single-package distribution       |
-| v0.11.0        | Shipped                                                           | Harden v0.10.0 and close analyzed gaps               |
-| v0.1.0–v0.10.0 | Shipped                                                           | Foundation through customizable operations           |
+**Spec:** [versions/v1.9.0/](../versions/v1.9.0/)
 
-Exact delivery evidence and frozen checkboxes live in each folder and in
-[`versions/README.md`](../versions/README.md). A merged milestone is not an npm release.
+This milestone was not completed or published on its own. Its first item was live pagination.
+When the folder was opened, `pagination` shaped only types for live resources. The runtime mapping
+(apixa's own shape, a `laravel` preset, a field-path object, and a `parseList` escape hatch) shipped
+in stable `apixa@3.0.0`, not as a separate v1.9.0 release. Current pagination behavior is in
+[conventions](./conventions.md) and the [pagination guide](./guides/features/pagination.md).
 
-## Active: v3.0.0 — Core architecture overhaul (stable `3.0.0` release preparation)
+## Shipped in v3.0.0 — Core architecture overhaul
 
 **Spec:** [versions/v3.0.0/](../versions/v3.0.0/) · [umbrella issue #112](https://github.com/a2mby/apixa/issues/112) · [ADR-007](./decisions/ADR-007-apixa-v3-unified-api-contract.md)
 
 Implemented and verified the approved breaking redesign across operations (13 builtins, derived HTTP
 kinds, positional `(id, body, options?)` write calls and `{ params }`), unified `middleware` hook objects (`{ onRequest?, onAttempt?, onAttemptResponse?, onResponse?, onError? }`), query/body serialization,
 response processing (`unwrap`, `parse`, `validate`, `source`, `schema.response`, `emptyResponse`), safe transforms, and `paginationConfig` / per-operation
-`pagination`, preserving existing advanced capabilities. The prereleases `3.0.0-rc.0` and `3.0.0-rc.1` were published first; stable `3.0.0` is published on npm
-`latest`.
+`pagination`, preserving existing advanced capabilities. The prereleases `3.0.0-rc.0` and `3.0.0-rc.1` were published first. Publication status is in
+[`versions/README.md`](../versions/README.md).
 
-## In progress: v1.9.0 — DX and bug fixes
+## Historical milestone notes
 
-**Spec:** [versions/v1.9.0/](../versions/v1.9.0/)
-
-Core-only milestone for developer-experience problems and bugs found by using Apixa against real
-backends. First item: live pagination. `pagination` currently shapes only types for live resources;
-this adds a runtime mapping with a default (apixa's own shape), a `laravel` preset, a field-path
-object and a `parseList` escape hatch, with `ParseError` on missing fields. No auto-detection, new
-package, version bump or npm release.
+The sections below record what each past milestone set out to do. They are not current release
+status. Starter templates were still postponed when v1.8.1 was written; they later shipped under
+[`templates/`](../templates/README.md).
 
 ## Previous: v1.8.1 — Laravel Real-World Backend Playground
 
 **Spec:** [versions/v1.8.1/](../versions/v1.8.1/)
 
-Independent Laravel 13 backend environment (local PostgreSQL/MongoDB playground in gitignored `manual-testing/backends/laravel-backend/`; starter templates under `templates/` are postponed): native PostgreSQL,
+Independent Laravel 13 backend environment (local PostgreSQL/MongoDB playground in gitignored `manual-testing/backends/laravel-backend/`; starter templates were still postponed at this milestone and later shipped under `templates/`): native PostgreSQL,
 MongoDB documents, empty API routing, configurable built-in CORS, local storage, separate
 development/test/E2E environments, multi-worker local serving and production configuration
 guidance. The author owns all future APIs and business behavior. No SDK integration, Node
@@ -177,7 +159,7 @@ playground currently provides seeded data and models, not application APIs.
 - Resource-wide `useResourceMutation`, the `useResource` facade, and Core `kind` classification
 - Final packaging: one `apixa` npm package, private modular workspaces, optional framework peers
   and isolated public subpaths (ADR 005). Vue and Angular remain future work.
-- Only `apixa@1.0.0-rc.0` is published; no stable `1.0.0` release has been declared.
+- This milestone published `apixa@1.0.0-rc.0` only. A stable `1.0.0` was not declared.
 
 ## Shipped: v0.1.0–v0.11.0
 
@@ -204,7 +186,7 @@ milestone, not part of this roadmap's active line.
 
 ## Later: developer experience follow-ups
 
-- ~~Optional schema validation hooks~~ — per-operation Standard Schema V1 `schema` and optional `apixa/validation` (ADR-006, v3.0.0 RC; owner verification pending)
+- ~~Optional schema validation hooks~~ — per-operation Standard Schema V1 `schema` and optional `apixa/validation` shipped in `apixa@3.0.0` (ADR-006)
 - Operation `deprecated` / versioning metadata
 - Dataset catalog codegen from `datasets/manifest.json` (tooling, not library surface)
 - `crud<>()` preset
