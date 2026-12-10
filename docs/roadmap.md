@@ -5,7 +5,7 @@ items all at once. The active coding contract is always the current version fold
 [`versions/`](../versions/README.md).
 
 Milestone numbers track repository work. See the
-[versioning and release policy](./guides/humans/contributing/publish-a-release.md)
+[versioning and release policy](./guides/contributing/publish-a-release.md)
 for how npm release versions are chosen. Milestones v1.1.0–v1.8.1 require a build of the matching checkout.
 
 ## Milestone index

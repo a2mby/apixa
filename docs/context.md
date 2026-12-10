@@ -1,6 +1,6 @@
 # Apixa — Project Context and Development Direction
 
-> **Current milestone:** [v3.0.0](../versions/v3.0.0/) — coordinated Core architecture overhaul. See the [versioning and release policy](./guides/humans/contributing/publish-a-release.md).
+> **Current milestone:** [v3.0.0](../versions/v3.0.0/) — coordinated Core architecture overhaul. See the [versioning and release policy](./guides/contributing/publish-a-release.md).
 > Previous: [v0.10.0](../versions/v0.10.0/) (Fully customizable resource operations, always-on builtins); [v0.9.0](../versions/v0.9.0/) (Flatten Core mock syntax); [v0.8.0](../versions/v0.8.0/) (Unified TanStack Query `useResourceQuery`); [v0.7.0](../versions/v0.7.0/); [v0.6.0](../versions/v0.6.0/); [v0.5.0](../versions/v0.5.0/); [v0.4.0](../versions/v0.4.0/); [v0.3.0](../versions/v0.3.0/); [v0.2.0](../versions/v0.2.0/); [v0.1.0](../versions/v0.1.0/).
 > This file is the living project context. Version folders freeze a milestone; update this file when direction changes.
 
@@ -219,7 +219,7 @@ packages/
   mocking/                 # implemented: datasets, mock engine adapter, Node loaders
   react/                   # implemented: optional React/TanStack Query integration
   internal/shared/         # implemented, private, never published
-templates/                 # postponed until stable API (templates/README.md only)
+templates/                 # standalone starters: vanilla, react, nextjs, angular
 manual-testing/            # local, gitignored manual-testing backends and frontends
 docs/                      # living docs
 versions/                  # frozen milestone contracts (v0.1.0 ... v1.8.1)

@@ -21,13 +21,20 @@ Apixa aims to reduce this duplication while preserving TypeScript's type safety 
 ## Installation
 
 Apixa publishes one npm package, `apixa` (ESM, Node.js 22+). The current stable release is
-`3.0.0`. Upgrading from v2? See [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md).
+`3.0.0`. Upgrading from v2? See [Migrating from Apixa v2 to v3](./docs/guides/migrations/v2-to-v3.md).
 
 ```sh
 npm install apixa
 
 # React projects
 npm install apixa @tanstack/react-query
+```
+
+Prefer a running project? Copy a starter from [`templates/`](./templates/README.md): vanilla
+TypeScript, React, Next.js, or Angular. Each runs on in-memory mock data with no backend:
+
+```sh
+npx degit a2mby/apixa/templates/react my-app
 ```
 
 Framework integrations are **optional peer dependencies**, so `npm install apixa` never pulls in a
@@ -91,7 +98,7 @@ optional peers the same way.
 
 Core, Mocking, React and shared integration helpers remain private workspace modules. Their
 canonical code is compiled into one distribution with shared runtime chunks. No scoped package
-installation is required. See the [installation guide](./docs/guides/humans/getting-started/install-apixa.md)
+installation is required. See the [installation guide](./docs/guides/getting-started/install-apixa.md)
 and [public API contract](./docs/public-api.md).
 
 ### Runtime support
@@ -138,7 +145,7 @@ await api.users.patch("123", { name: "Ada L." });
 await api.users.delete("123");
 ```
 
-Entity types use a **resource-only** state generic (`ApiState`: resource name → entity; custom operation payloads come from each operation's `schema`, see [docs/guides/humans/features/schemas.md](docs/guides/humans/features/schemas.md)) (no `type()` helper).
+Entity types use a **resource-only** state generic (`ApiState`: resource name → entity; custom operation payloads come from each operation's `schema`, see [docs/guides/features/schemas.md](docs/guides/features/schemas.md)) (no `type()` helper).
 `create` / `update` are derived from the entity (`Omit<Entity,"id">` / `Partial<Entity>`).
 Root config (`baseURL`, `headers`, …) is typed by Core — not listed on `AppApi`:
 
@@ -178,7 +185,7 @@ config chooses paths and enabled methods; the optional generic supplies payload 
 `operations` can disable a builtin with `false`, restore it with `true`, override it with a
 partial config, or define a custom operation. Declarative HTTP operations derive their `kind`
 from the HTTP method; custom functions use `{ kind, run }`. See
-[Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md) if upgrading from v2.
+[Migrating from Apixa v2 to v3](./docs/guides/migrations/v2-to-v3.md) if upgrading from v2.
 
 ```ts
 const api = defineApi<AppApi>()({
@@ -239,7 +246,7 @@ const api = defineApi({
 Unified `middleware` hook lists (`{ onRequest?, onAttempt?, onAttemptResponse?, onResponse?, onError? }`) and `response`
 (`{ unwrap?, parse?, validate? }`) run inside Core's request pipeline. See
 [`packages/core/README.md`](./packages/core/README.md) and the
-[v2-to-v3 migration guide](./docs/guides/humans/migrations/v2-to-v3.md).
+[v2-to-v3 migration guide](./docs/guides/migrations/v2-to-v3.md).
 
 ### Simple Mocking (implemented)
 
@@ -268,11 +275,9 @@ const { data, total } = await api.comments.getAll({ query: { page: 1, pageSize: 
 `apixa/mocking` is dataset infrastructure, not a second way to define APIs: the catalog and lazy
 `loadDataset`, typed data (`import { users, type User } from "apixa/mocking/datasets"`), `register`,
 and Node dataset utilities. The standalone `defineMockApi()` was removed in v3
-([migration](./docs/guides/humans/migrations/v2-to-v3.md#definemockapi-removed)).
+([migration](./docs/guides/migrations/v2-to-v3.md#definemockapi-removed)).
 
 See [`datasets/`](./datasets/) and [`packages/mocking`](./packages/mocking).
-
-See [`templates/`](./templates/README.md) for template status (postponed until Apixa reaches a stable API) and [`tests/fixtures/browser-next`](./tests/fixtures/browser-next) for the internal Next.js App Router verification fixture. Local manual-testing apps live under `manual-testing/` (gitignored). Verification scripts: [`scripts/README.md`](./scripts/README.md).
 
 ## Vision
 
@@ -304,11 +309,11 @@ These planned items are not currently implemented.
 
 ## Design Philosophy
 
-Apixa Core will provide API definitions, type inference, and request execution without requiring React, TanStack Query, or a particular runtime framework.
+Apixa Core provides API definitions, type inference, and request execution without requiring React, TanStack Query, or a particular runtime framework.
 
-Integrations will build on the core rather than become dependencies of it.
+Integrations build on the core rather than become dependencies of it.
 
-API methods are intended to return native promises, allowing them to work naturally with `async`/`await` and libraries such as TanStack Query.
+API methods return native promises, so they work naturally with `async`/`await` and libraries such as TanStack Query.
 
 ## Project Structure
 
@@ -318,16 +323,16 @@ packages/
   core/             # API definitions and execution
   mocking/          # Dataset catalog, lazy loaders, `register`, Node dataset utilities
   react/            # Private React integration
+  validation/       # Private `apixa/validation` (Zod) helpers
   internal/shared/  # Private, never published: framework-neutral integration helpers
-datasets/           # Version-controlled JSON fixtures
-templates/          # Postponed until stable API (templates/README.md only)
-manual-testing/     # Gitignored local manual-testing backends and frontends
-scripts/            # Build, verification, and dataset scripts
-tests/              # Vitest suite (core, mocking, react, facade, ai), fixtures, and packed consumers
-docs/               # Living context, architecture, roadmap, public API, use cases, ADRs
-versions/           # Frozen milestone contracts (active: v3.0.0)
-.ai/                # Canonical rules, roles, adapters and sync script
-.agents/skills/     # Canonical reusable workflows
+datasets/           # Version-controlled JSON fixtures behind `apixa/mocking/datasets`
+templates/          # Standalone starters: vanilla, react, nextjs, angular
+docs/               # Living docs and guides (map: docs/README.md)
+versions/           # Frozen milestone contracts
+scripts/            # Build, verification, and dataset scripts (scripts/README.md)
+tests/              # Vitest suite, AI sync tests, and the internal browser-next fixture
+.ai/, .agents/      # Canonical agent rules, roles, adapters, and workflows
+manual-testing/     # Gitignored local backends and frontends
 ```
 
 Planned later packages (not created yet): `transport-fetch`, `client`, `server`, `openapi`.
@@ -342,27 +347,22 @@ filesystem dependency is required.
 
 ## Documentation
 
-| Doc                                                                     | Purpose                                                |
-| ----------------------------------------------------------------------- | ------------------------------------------------------ |
-| [docs/README.md](./docs/README.md)                                      | Map of living docs, decisions, audits, and guides      |
-| [v2-to-v3 Migration Guide](./docs/guides/humans/migrations/v2-to-v3.md) | Breaking changes and new v3.0.0 capabilities           |
-| [docs/context.md](./docs/context.md)                                    | Project identity, principles, constraints              |
-| [docs/architecture.md](./docs/architecture.md)                          | Core shape and request flow                            |
-| [docs/conventions.md](./docs/conventions.md)                            | How we build and document                              |
-| [docs/public-api.md](./docs/public-api.md)                              | Export contract for every public entry point           |
-| [docs/roadmap.md](./docs/roadmap.md)                                    | Milestones and future phases                           |
-| [docs/use-cases.md](./docs/use-cases.md)                                | Manual-testing catalog (all milestones, v0.1.0–v1.8.1) |
-| [versions/v3.0.0/](./versions/v3.0.0/)                                  | **Active coding contract** (scope, plan, acceptance)   |
-| [.ai/README.md](./.ai/README.md)                                        | AI rule/skill/role layout and provider adapters        |
-| [docs/story.md](./docs/story.md)                                        | Dated project log, newest first                        |
+| Start here                                                                                                      | For                                                    |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| [docs/README.md](./docs/README.md)                                                                              | Map of every doc, by task                              |
+| [Guides](./docs/guides/README.md)                                                                               | Getting started, features, migrations, contributing    |
+| [Templates](./templates/README.md)                                                                              | Runnable vanilla, React, Next.js, and Angular starters |
+| [v2 to v3 migration](./docs/guides/migrations/v2-to-v3.md)                                                      | Breaking changes and new v3 capabilities               |
+| [Public API](./docs/public-api.md)                                                                              | Export contract for every entry point                  |
+| [Core](./packages/core/README.md), [Mocking](./packages/mocking/README.md), [React](./packages/react/README.md) | Full package references, including advanced transfers  |
+| [CONTRIBUTING.md](./CONTRIBUTING.md)                                                                            | Setup, workflow, and pull requests                     |
+| [CHANGELOG.md](./CHANGELOG.md)                                                                                  | Release notes                                          |
 
 ## Project Status
 
-The active repository milestone is [v3.0.0](./versions/README.md). See the
-[versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md)
-for future stable releases.
-
-See [versions/v3.0.0/acceptance-criteria.md](./versions/v3.0.0/acceptance-criteria.md) for the active milestone checklist.
+`apixa@3.0.0` is the current stable release on npm. Milestone contracts and their status live in
+[versions/README.md](./versions/README.md); the direction ahead is in
+[docs/roadmap.md](./docs/roadmap.md).
 
 ## Author
 
@@ -371,10 +371,3 @@ Created and maintained by **Abdalrahman bani younes** ([a2mby](https://github.co
 ## License
 
 Apixa is licensed under the MIT License. See [LICENSE](./LICENSE) for details.
-
-Advanced chunk/session uploads (implemented in v1.7.0, not yet npm-published) are explicit operation strategies through the same Core request
-pipeline. Ordinary file uploads/downloads keep their existing zero-config behavior. See the
-[advanced transfer guide](packages/core/README.md#advanced-transfers-v170) for typed checkpoints,
-server reconciliation, bounded concurrency, controls, presigned security and the SDK-free S3 recipe.
-
-Starter templates under [`templates/`](./templates/README.md) are postponed until Apixa stabilizes; local manual-testing backends and frontends belong in gitignored `manual-testing/`.

@@ -200,7 +200,7 @@ during an observed transfer.
 
 ## File lifecycle and hardening (v1.8.0, implemented)
 
-Guarantees are stated per owner (`docs/guides/humans/features/production-file-handling.md`): Apixa owns client-side mock storage
+Guarantees are stated per owner (`docs/guides/features/production-file-handling.md`): Apixa owns client-side mock storage
 (atomic managed commits per client; low-level `delete`/`clear` stay deliberate and may leave stale refs) and its own
 transfer sessions (part delivery at least once, completion exactly once by authoritative reconciliation, abort ordered
 against completion); a backend owns remote files, sessions and their expiry; the author owns replacement and deletion
@@ -609,7 +609,7 @@ packages/react/            # @apixa/react: native Query reads + separate Mutatio
 packages/validation/       # @apixa/validation: Zod shorthand `defineApi`, compiled into `apixa/validation`
 packages/internal/shared/  # private, never published: framework-neutral keys + operation classification
 datasets/                  # version-controlled JSON fixtures
-templates/                 # postponed until stable API (templates/README.md only)
+templates/                 # standalone starters: vanilla, react, nextjs, angular
 manual-testing/            # local, gitignored manual-testing backends and frontends
 src/                       # the `apixa` facade: re-export entries only
 tests/                     # vitest (Core + mocking + react + facade + shared) and internal fixtures (`tests/fixtures/`)

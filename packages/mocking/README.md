@@ -64,7 +64,7 @@ const api = defineApi({
 - Records are validated when the first call loads them (plain objects, unique string/number ids).
   The array you pass is copied at that moment; changing it later does not change the store.
 - A mocked resource never reaches a transport, whatever the URL looks like after middleware.
-- `paginationConfig` is the resource-level pagination configuration (resource `pagination` is rejected with `ConfigError`; `pagination` is the operation-level key); `"offset"` returns `{ data, total, offset, pageSize, nextOffset }` and takes `{ offset, pageSize }`. See [docs/guides/humans/features/pagination.md](../../docs/guides/humans/features/pagination.md) for mock limits (no cursor stability, ordering or snapshot guarantees).
+- `paginationConfig` is the resource-level pagination configuration (resource `pagination` is rejected with `ConfigError`; `pagination` is the operation-level key); `"offset"` returns `{ data, total, offset, pageSize, nextOffset }` and takes `{ offset, pageSize }`. See [docs/guides/features/pagination.md](../../docs/guides/features/pagination.md) for mock limits (no cursor stability, ordering or snapshot guarantees).
 - `pagination` accepts `true` (`"page"`), `"page"`, `"cursor"`, `"offset"`, preset shorthands (`"laravel"`, `"laravel-paginator"`, `"strapi"`, `"payload"`, `"nestjs"`), `false` (to shadow/disable per operation), or `{ strategy?, preset | fields | parseList, params }` (per operation on `getAll`, `getMany`, and declarative custom operations; `paginationConfig` on a resource for `getAll`). `slice` caps the **list result** of
   `getAll` (first N, or `{ start, end }`); `count`, lookups and writes still see every record. An
   invalid `slice`, or `slice` combined with `pagination`, fails when the client is built (`ConfigError`).
@@ -278,7 +278,7 @@ returns `[]`. Browser-safe, bundled records come from `apixa/mocking/datasets`.
   operations with `ctx.rows()` / `ctx.defaults` / `ctx.fail()`), together with `MockApiError`,
   `MockApiErrorCode`, `MockingErrors`, `InvalidSliceError` and the `MockApi*` configuration and adapter types (full list in [public-api.md](../../docs/public-api.md#v300-breaking-removal-definemockapi)),
   were removed in v3. Define resources with `defineApi()` and an inline `mock` instead; the
-  [v2 to v3 guide](../../docs/guides/humans/migrations/v2-to-v3.md#definemockapi-removed) maps each
+  [v2 to v3 guide](../../docs/guides/migrations/v2-to-v3.md#definemockapi-removed) maps each
   piece. Mock failures are Core's `MockError` (narrow with `isMockError`) and an invalid `slice` is a
   `ConfigError`.
 - `createMockTransport()` and `createSelectiveMockTransport`, and `apixa/mocking/data` and

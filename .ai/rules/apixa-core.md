@@ -16,16 +16,16 @@ alwaysApply: true
 ```text
 docs/           # living: context, architecture, roadmap, conventions, decisions/, story
 versions/       # frozen milestones only — never empty future stubs
-packages/       # private core, mocking, react, internal/shared implementations
+packages/       # private core, mocking, react, validation, internal/shared implementations
 src/            # facade for the only published npm package: apixa
-templates/      # postponed until stable API (templates/README.md only)
+templates/      # standalone starters: vanilla, react, nextjs, angular
 manual-testing/ # local, gitignored manual-testing backends and frontends
 tests/          # unit, integration, architecture, AI sync, and internal fixtures (`tests/fixtures/`)
 ```
 
 - Living context stays at `docs/context.md` — **not** a duplicate root `context.md`.
 - Do **not** create future version folders until that milestone starts (use `/start-version`).
-- Do **not** create `transport-fetch`, `client`, `server`, `openapi`, `vue`, or `angular` packages unless the **active** version scope says so. Existing packages: `core`, `mocking`, `react`, and the private `internal/shared`.
+- Do **not** create `transport-fetch`, `client`, `server`, `openapi`, `vue`, or `angular` packages unless the **active** version scope says so. Existing packages: `core`, `mocking`, `react`, `validation`, and the private `internal/shared`.
 
 ## Core non-negotiables
 

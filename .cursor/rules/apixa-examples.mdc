@@ -1,5 +1,5 @@
 ---
-description: "Rules for postponed templates, internal browser fixtures, and ignored manual-testing apps"
+description: "Rules for starter templates, internal browser fixtures, and ignored manual-testing apps"
 globs: "templates/**/*,tests/fixtures/**/*"
 alwaysApply: true
 ---

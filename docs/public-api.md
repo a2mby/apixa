@@ -127,7 +127,7 @@ No symbol or import path changed; the generated export snapshot is unchanged. On
 v3 line. `defineApi()` with an inline `mock` (inline records, a provider, or a named dataset) is the
 single documented way to define a resource; `@apixa/mocking` now provides dataset infrastructure, not a
 second API-definition system. Rationale: [ADR 003 amendment](./decisions/003-client-scoped-mocking-in-core.md#amendment-v300-definemockapi-removed)
-and [story.md](./story.md). Migration recipe: [v2 to v3](./guides/humans/migrations/v2-to-v3.md#definemockapi-removed).
+and [story.md](./story.md). Migration recipe: [v2 to v3](./guides/migrations/v2-to-v3.md#definemockapi-removed).
 
 Removed values: `defineMockApi` (root `apixa` and `apixa/mocking`); `MockApiError`, `InvalidSliceError`
 (root and `apixa/mocking`); `MockingErrors` (`apixa/mocking`).
@@ -166,7 +166,7 @@ mention `defineMockApi` are historical records and are kept as written.
 - **Breaking:** removed types `ResourceState`, `OperationState`, `ResourceTypeOnlyKey`,
   `OperationTypeOnlyKey`, `QueryOf`. `ApiState` entries are entities
   (`interface ApiState { products: Product }`); the old `{ entity, list, query, operations }` wrapper is
-  a type error with a migration message. Migration: [schemas guide](./guides/humans/features/schemas.md) and
+  a type error with a migration message. Migration: [schemas guide](./guides/features/schemas.md) and
   [ADR-007](./decisions/ADR-007-apixa-v3-unified-api-contract.md).
 
 ## v3.0.0-rc.0 changes (Core overhaul; first v3 prerelease, part of stable 3.0.0)
@@ -213,7 +213,7 @@ query/body serialization, response processing, transforms, middleware and per-op
   (resource `pagination` is rejected with `ConfigError`); operation definitions use `pagination`; call
   options accept `options.pagination` or `options.query`. `PageResult` is now the page contract (the former
   page/cursor union is `PaginatedResult`). Pagination error text now names `"offset"`.
-  See the [pagination guide](./guides/humans/features/pagination.md).
+  See the [pagination guide](./guides/features/pagination.md).
 - **Serialization, responses & pagination**: Added client-wide `query` (`nulls`, `emptyArrays`,
   `booleans`) alongside `queryArrayFormat` and `querySerializer`, strict JSON/explicit `responseType`,
   `response` (`unwrap`, `parse`, `validate`, `source`), bounded/excluded `transforms` (`TransformError`

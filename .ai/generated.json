@@ -22,7 +22,7 @@
       "mode": 420
     },
     ".claude/skills/check-structure/SKILL.md": {
-      "sha256": "5558bdce499134f93b55ea08727074ddc0e5cf2b6257f50e091a1eb352a85200",
+      "sha256": "2425b44b954cdb279c3e8c323e1a742693ea488234df5f6f3a21fa3b4d0c2173",
       "mode": 420
     },
     ".claude/skills/frontend-engineering/SKILL.md": {
@@ -94,7 +94,7 @@
       "mode": 420
     },
     ".claude/skills/implement-version/SKILL.md": {
-      "sha256": "fc85f7e1826a8794abc99ae63688e3814f68e36944c0aa88cfbe17a307a39616",
+      "sha256": "765597f4d03ac5db1957c785486c91786a9239d7762d4f4bcb47fd943212f653",
       "mode": 420
     },
     ".claude/skills/plan-change/SKILL.md": {
@@ -102,7 +102,7 @@
       "mode": 420
     },
     ".claude/skills/publish-library/SKILL.md": {
-      "sha256": "a1a69a732d791c8e3c37a38e1709c9e8db8419b9d60305820d490f19634ce920",
+      "sha256": "1e74d8255b4ae73ace9c9e37168a0e47f03823dbfac15688b1b5e13d6371dbbe",
       "mode": 420
     },
     ".claude/skills/ship-changes/SKILL.md": {
@@ -174,11 +174,11 @@
       "mode": 420
     },
     ".cursor/rules/apixa-docs.mdc": {
-      "sha256": "d65f5788d5552b723b296bef4ddc1240e032d8cfeca340bcf1f0d6434aa4d6d0",
+      "sha256": "bea31949e8e23665e5ce1b91a34bb21044ab813229b6145b2923912dd1a2abb2",
       "mode": 420
     },
     ".cursor/rules/apixa-examples.mdc": {
-      "sha256": "78ed02adaf84817fc085a3928c4f5b063c1e1dcc437430ea975c05fb5cbae3b8",
+      "sha256": "ca66715ffa8040f24130590f866f3545af2d1b0c4115e50841bc6b235052fabb",
       "mode": 420
     },
     ".cursor/rules/apixa-git-push-format.mdc": {
@@ -186,7 +186,7 @@
       "mode": 420
     },
     ".cursor/rules/apixa-packages.mdc": {
-      "sha256": "cd789da2e7f80174d6d7431fb6b2501dca13988e916fd8dd769a87155c9b8965",
+      "sha256": "d7fb49988d31bee288d095d53d99faa5b147e52fcec55de20fa43e672d8f7c59",
       "mode": 420
     },
     ".cursor/rules/graphify.mdc": {
@@ -298,7 +298,7 @@
       "mode": 420
     },
     "AGENTS.md": {
-      "sha256": "02ecc7391b4ffd7e52e741b949b625f0cbbad688e69124c60369907a6a2078ec",
+      "sha256": "a3ae87d6352ba9e89286329e64cba60d7115e35041c82eaec9b9b207ca5522fe",
       "mode": 420
     },
     "CLAUDE.md": {

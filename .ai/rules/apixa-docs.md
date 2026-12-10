@@ -8,24 +8,24 @@ alwaysApply: false
 
 ## Living docs (`docs/`)
 
-| File                 | Role                                                         |
-| -------------------- | ------------------------------------------------------------ |
-| `context.md`         | Identity, principles, constraints                            |
-| `architecture.md`    | Core shape, request flow, source map                         |
-| `roadmap.md`         | Phases; later versions as headings only                      |
-| `conventions.md`     | How we build and document                                    |
-| `story.md`           | Dated log, newest first                                      |
-| `decisions/NNN-*.md` | ADRs (Context / Decision / Consequences)                     |
-| `guides/`            | Short how-tos — `humans/` (prose) and `agents/` (checklists) |
+| File                 | Role                                     |
+| -------------------- | ---------------------------------------- |
+| `context.md`         | Identity, principles, constraints        |
+| `architecture.md`    | Core shape, request flow, source map     |
+| `roadmap.md`         | Phases; later versions as headings only  |
+| `conventions.md`     | How we build and document                |
+| `story.md`           | Dated log, newest first                  |
+| `decisions/NNN-*.md` | ADRs (Context / Decision / Consequences) |
+| `guides/`            | Short how-tos, one folder per topic      |
 
 Do not move living context to the repo root.
 
 ### Guides (`docs/guides/`)
 
 - Task-oriented only — not a second `context.md` or architecture dump.
-- Put human-facing prose under `guides/humans/`; agent checklists and Cursor command pointers under `guides/agents/`.
-- Group each audience by topic: `getting-started/`, `features/`, `migrations/`, and `contributing/`. Migrations for upgrading Apixa and for adopting it in a consumer project stay in those `migrations/` folders.
-- Keep the indexes updated when you add a guide: `guides/README.md`, each audience README, and the topic README.
+- One audience, grouped by topic: `getting-started/`, `features/`, `migrations/`, and `contributing/`. Agent workflows live in `.agents/skills/`, not in `docs/guides/`.
+- Keep the indexes updated when you add a guide: the topic README, and `guides/README.md` when a topic is added.
+- Do not commit temporary handoffs, paste-in agent prompts, or point-in-time audits under `docs/`. Record decisions as ADRs and history in `story.md`.
 - Prefer linking to package READMEs / source for long code samples instead of duplicating them.
 
 ## Version folders (`versions/vX.Y.Z/`)

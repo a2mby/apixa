@@ -44,7 +44,7 @@ const OVERRIDES: Override[] = [
     skip: "fragment: uses the `api` client built in an earlier block",
   },
   {
-    file: "docs/guides/humans/features/pagination.md",
+    file: "docs/guides/features/pagination.md",
     contains: 'nextPageInput("page", page, input)',
     prelude: `import { defineApi } from "apixa";
 const api = defineApi({
@@ -59,27 +59,27 @@ const api = defineApi({
 });`,
   },
   {
-    file: "docs/guides/humans/features/schemas.md",
+    file: "docs/guides/features/schemas.md",
     contains: "ProductSchema",
     skip: "fragment: uses types and schemas declared earlier on the page",
   },
   {
-    file: "docs/guides/humans/getting-started/use-with-react.md",
+    file: "docs/guides/getting-started/use-with-react.md",
     contains: "./api",
     skip: "JSX in a `ts` fence and a project-local `./api` module",
   },
   {
-    file: "docs/guides/humans/migrations/adopt-apixa.md",
+    file: "docs/guides/migrations/adopt-apixa.md",
     contains: "features/users",
     skip: "project-local imports of the reader's own files",
   },
   {
-    file: "docs/guides/humans/migrations/v2-to-v3.md",
+    file: "docs/guides/migrations/v2-to-v3.md",
     contains: "defineMockApi",
     skip: "the v2 `defineMockApi` snippet is the removed API on purpose",
   },
   {
-    file: "docs/guides/humans/migrations/v2-to-v3.md",
+    file: "docs/guides/migrations/v2-to-v3.md",
     contains: "const refresh: Middleware",
     from: "// After (v3)",
     prelude: `declare function getToken(): string;
@@ -107,7 +107,7 @@ type Example = { id: string; file: string; line: number; code: string; prelude: 
 function collect(): { examples: Example[]; unmatched: Override[] } {
   const found: Example[] = [];
   const used = new Set<Override>();
-  for (const file of [...readmes, ...markdownUnder("docs/guides/humans")]) {
+  for (const file of [...readmes, ...markdownUnder("docs/guides")]) {
     const text = readFileSync(join(root, file), "utf8");
     let index = 0;
     for (const match of text.matchAll(/```(?:ts|tsx|typescript)\n([\s\S]*?)```/g)) {
