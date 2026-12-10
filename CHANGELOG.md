@@ -1,6 +1,6 @@
 # Changelog
 
-Releases follow the [Apixa versioning and release policy](./docs/guides/humans/contributing/publish-a-release.md).
+Releases follow the [Apixa versioning and release policy](./docs/guides/contributing/publish-a-release.md).
 `3.0.0` is the first stable v3 release. The previous stable release is `2.0.0`. `3.0.0-rc.0` and
 `3.0.0-rc.1` were published prereleases during the v3 transition; their notes are kept below.
 
@@ -8,7 +8,7 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/humans/c
 
 The first stable v3 release. Everything below is relative to `2.0.0`, the previous stable release,
 and consolidates the published `3.0.0-rc.0` and `3.0.0-rc.1` prereleases with the fixes that
-followed them. Upgrade with [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md).
+followed them. Upgrade with [Migrating from Apixa v2 to v3](./docs/guides/migrations/v2-to-v3.md).
 Apixa is still one public npm package, `apixa` (ESM, Node.js 22+). `react`, `@tanstack/react-query`
 and `zod` remain optional peers.
 
@@ -115,8 +115,8 @@ onError? }`, composed root → resource → operation. _(rc.0)_
 - `createResource<T>()` checks `mock` and `schema.response` against `T`, and `mock: { idKey }` that
   differs from the resource `idKey` is a type error. This is compile-time only and can surface a
   latent mismatch.
-- New and revised guides: [Middleware](./docs/guides/humans/features/middleware.md),
-  [production file handling](./docs/guides/humans/features/production-file-handling.md) (exact
+- New and revised guides: [Middleware](./docs/guides/features/middleware.md),
+  [production file handling](./docs/guides/features/production-file-handling.md) (exact
   multipart wire names, upload-progress meaning, tested runtimes), and the mock / TanStack reset,
   retry and idempotency contracts. Cross-system integration tests cover Core, Mocking, Files and
   TanStack together.
@@ -228,7 +228,7 @@ validation failed: the body is larger than maxResponseSize (10 bytes, at least 1
 ### Detailed notes: documentation and tests after 3.0.0-rc.1
 
 - **Files documentation, final pass (no behavior change).** The [production file-handling
-  guide](./docs/guides/humans/features/production-file-handling.md) now states, from the current
+  guide](./docs/guides/features/production-file-handling.md) now states, from the current
   wire output: how arrays, single-file arrays, empty arrays, `null` items, arrays of objects, aliases
   (including that `docs[]` is right only for an all-file array), `multipart.arrays` and `jsonFields` are
   sent, and that conventions differ between backends; what upload progress measures (bytes pulled
@@ -246,8 +246,8 @@ validation failed: the body is larger than maxResponseSize (10 bytes, at least 1
   `create`, `update`, `patch` and `createMany`, including the footgun cases), `upload-progress-meaning`
   and `file-request-order`; `data-format-validation` now inspects the sent body instead of only
   asserting that a call resolved.
-- New [Middleware](./docs/guides/humans/features/middleware.md) guide. The handler-result limitation
-  in the [Mocking guide](./docs/guides/humans/features/mocking.md#response-contract) now records why
+- New [Middleware](./docs/guides/features/middleware.md) guide. The handler-result limitation
+  in the [Mocking guide](./docs/guides/features/mocking.md#response-contract) now records why
   the compile-time check stays out, and shows the return-annotation workaround.
 - `tests/docs` type-checks the README and guide examples; `tests/core/live-mock-conformance.test.ts`
   runs the 13 built-ins against a fake HTTP backend and an inline mock; `pnpm check:api` fails if a
@@ -265,7 +265,7 @@ Published prerelease (2026-12-04, npm dist-tag `experimental`). Superseded by `3
   `MockOperationFn`, `MockOperationValue`, `MockResourceDefaults`, `MockSlice`, `Page`, `CursorPage`,
   `OffsetPage`, `PaginationConfig`, `PageParams`, `ResourceInput`). Every `apixa/mocking/*` subpath
   is unchanged. Errors are `MockError`; an invalid `slice` is a `ConfigError`. See
-  [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md#definemockapi-removed)
+  [Migrating from Apixa v2 to v3](./docs/guides/migrations/v2-to-v3.md#definemockapi-removed)
   and [public-api.md](./docs/public-api.md#v300-breaking-removal-definemockapi).
 - Adds `settings` on `defineApis`, `defineApi` and resources, resource entity and error schemas,
   `inspectSettings`, and typed same-scope conflict detection. See
@@ -274,7 +274,7 @@ Published prerelease (2026-12-04, npm dist-tag `experimental`). Superseded by `3
 
 ## [3.0.0-rc.0] — Coordinated Core architecture overhaul
 
-See [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md) for upgrade examples.
+See [Migrating from Apixa v2 to v3](./docs/guides/migrations/v2-to-v3.md) for upgrade examples.
 
 ### Breaking changes & removals
 
@@ -311,7 +311,7 @@ See [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md)
   before `onResponse`, and `schema.response` runs after `onResponse` and before final built-in
   structural/pagination checks). See [ADR-006](./docs/decisions/006-operation-schema-and-simplified-api-state.md),
   [ADR-007](./docs/decisions/ADR-007-apixa-v3-unified-api-contract.md), and the
-  [schemas guide](./docs/guides/humans/features/schemas.md).
+  [schemas guide](./docs/guides/features/schemas.md).
 
 ### Added
 
@@ -322,7 +322,7 @@ See [Migrating from Apixa v2 to v3](./docs/guides/humans/migrations/v2-to-v3.md)
   validation and collision detection shared by live and mock calls, `buildRequest` (query / body /
   headers), `parseList` with `{ status, headers, request }`, pure navigation helpers `nextPageInput` /
   `previousPageInput` / `paginationContextKey`, `OffsetPage` for `defineMockApi`, and
-  `docs/guides/humans/features/pagination.md`. Breaking for TypeScript: `PageResult` is now the page contract
+  `docs/guides/features/pagination.md`. Breaking for TypeScript: `PageResult` is now the page contract
   (the union is `PaginatedResult`); result types carry optional metadata; custom mappings may omit `total`;
   `laravel-paginator` cursor results include `previousCursor`.
 - **Built-in `getMany` and `count` contracts (ADR-007):** `getMany([])` fast-paths with zero network

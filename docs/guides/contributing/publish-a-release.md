@@ -62,6 +62,11 @@ manifests in step, and record the release and its user-facing changes in
 4. Confirm the new version and `latest` with `npm view apixa dist-tags --json`.
 5. Smoke-test `npm install apixa@latest` in an empty project. For React, add
    `react @tanstack/react-query`.
+6. Record the release revision. Publishing a packed tarball does not write `gitHead` into the
+   registry manifest, so the registry alone cannot tell consumers which commit was released.
+   After authorization, create an annotated tag `vX.Y.Z` on the exact verified commit, push it,
+   and publish a GitHub release for it. Documentation that is generated for a release, such as
+   the developer portal's Stable channel, pins this commit.
 
 ## Existing transition artifacts
 
