@@ -2,7 +2,7 @@
 
 **Define your API once. Use it everywhere.**
 
-**Website:** [Apixa docs and playground](https://claude.ai/artifact/B1h2BMACrySdgPYnvd5aFv)
+**Website:** [Apixa docs and playground](https://apixa-frontend.abdalrahmanyounes06.workers.dev/)
 
 Apixa is an open-source, TypeScript-first library for defining APIs and generating fully typed API clients from a single source of truth.
 
