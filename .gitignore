@@ -22,3 +22,6 @@ scripts/datasets/.cache/
 # graphify
 graphify-out/
 graph.json
+
+# Local Codex runtime settings may hold credentials; never track them.
+/.codex/config.toml
