@@ -91,6 +91,7 @@
         "properties": {
           "archivedAt": {
             "format": "date-time",
+            "maxLength": 64,
             "type": "string"
           },
           "user": {
@@ -123,6 +124,7 @@
         "properties": {
           "email": {
             "format": "email",
+            "maxLength": 254,
             "type": "string"
           },
           "name": {
@@ -177,6 +179,7 @@
         "properties": {
           "email": {
             "format": "email",
+            "maxLength": 254,
             "type": "string"
           },
           "name": {
@@ -196,10 +199,12 @@
         "properties": {
           "deletedAt": {
             "format": "date-time",
+            "maxLength": 64,
             "type": ["string", "null"]
           },
           "email": {
             "format": "email",
+            "maxLength": 254,
             "type": "string"
           },
           "id": {

@@ -1,0 +1,567 @@
+/**
+ * Contract -> generation PLAN -> `defineApi` module text (Phase 1 spike; pure, dependency-free, erasable TS).
+ *
+ * Everything that is a DECISION about how a contract maps to Core lives here so it can be unit-tested without Ajv,
+ * esbuild or openapi-typescript (those only run in `tools/generate.mjs`):
+ *   - which parameters apply (operation-level overrides path-level),
+ *   - which response is "the" success response, which bodies are optional,
+ *   - names of derived validators and of the generated constants (collision-free by construction),
+ *   - the JSON Schemas handed to Ajv (every `$ref` rewritten, nested pointers included),
+ *   - the text of the generated module.
+ * A plan is only built from a contract that passed `validateProfile` without errors.
+ */
+import { effectiveParameters, listOperations, resolveObjectRef } from "./contract-checks.ts";
+import {
+  GENERATED_IDENTIFIERS,
+  RESERVED_WORDS,
+  errorsOf,
+  formatDiagnostic,
+  normalizeMediaType,
+  operationName,
+  toCorePath,
+  validateProfile,
+} from "./contract-profile.ts";
+import type { Diagnostic, ProfileOptions } from "./contract-profile.ts";
+
+type Obj = Record<string, any>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+
+export interface PlanOptions extends ProfileOptions {
+  /** Contract name: `store` -> `StoreApi`, `storeConfig`, `store`. Must be a lower-case identifier. */
+  name: string;
+  /** Import specifier of the Standard Schema adapter, as seen from the generated module. */
+  adapterImport: string;
+  /** Import specifier of the generated types module (`./store.types.js`). */
+  typesImport: string;
+}
+
+/** How a constant is built: `required`, `optional` (type includes undefined: bodies) or `acceptUndefined` (runtime only: queries). */
+export type Presence = "required" | "optional" | "acceptUndefined";
+export interface PlannedOperation {
+  operationId: string;
+  method: string;
+  /** OpenAPI template, e.g. `/users/{id}`. */
+  path: string;
+  /** Path relative to the resource, in Core syntax (`/:id`). */
+  rel: string;
+  resource: string;
+  name: string;
+  builtin?: string;
+  query?: { export: string; optional: boolean };
+  body?: { export: string; optional: boolean };
+  response?: { export: string; schema: Obj; status: string };
+  idempotent: boolean;
+  summary: string | null;
+  deprecated: boolean;
+  tags: string[];
+  security: Record<string, string[]>[];
+}
+export interface PlannedResource {
+  name: string;
+  path: string;
+  idKey?: string;
+  entity?: string;
+  errorExport?: string;
+  operations: PlannedOperation[];
+}
+export interface DerivedSchema {
+  name: string;
+  schema: Obj;
+  type: string;
+}
+export interface ContractPlan {
+  name: string;
+  baseURL: string;
+  resources: PlannedResource[];
+  /** Component schema names, in document order. */
+  components: string[];
+  derived: DerivedSchema[];
+  /** export name -> TypeScript type expression (openapi-typescript names). */
+  typeOf: Record<string, string>;
+  /** [export name, presence] pairs the config uses, in order of first use. */
+  usages: [string, Presence][];
+  warnings: Diagnostic[];
+  securitySchemes: Record<string, Obj>;
+  servers: { url: string; description?: string }[];
+  info: { title: string; version: string };
+}
+
+/* ------------------------------------------------------------------------------------------------ */
+
+export const schemaId = (name: string): string => `apixa-contract:/schemas/${name}`;
+const DATA_KEYWORDS = new Set(["enum", "const", "default", "examples", "example"]);
+const NAME_MAPS = new Set(["properties", "patternProperties", "$defs", "dependentSchemas"]);
+
+/**
+ * Rewrite every schema `$ref` (`#/components/schemas/Name` or `#/components/schemas/Name/properties/x`) to the
+ * absolute id of the component (`apixa-contract:/schemas/Name` + the remaining JSON pointer as fragment).
+ * Walks keywords only: `$ref` inside `enum`/`const`/`default`/`examples` is DATA and a property NAMED `$ref` is a name.
+ */
+export function rewriteRefs<T>(node: T, inNameMap = false): T {
+  if (Array.isArray(node)) return node.map((x) => rewriteRefs(x)) as T;
+  if (!isObj(node)) return node;
+  const out: Obj = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (!inNameMap && k === "$ref" && typeof v === "string") {
+      const m = /^#\/components\/schemas\/([^/]+)(\/.*)?$/.exec(v);
+      out[k] = m ? `${schemaId(decodeURIComponent(m[1]!))}${m[2] ? `#${m[2]}` : ""}` : v;
+    } else if (!inNameMap && DATA_KEYWORDS.has(k)) out[k] = v;
+    else out[k] = rewriteRefs(v, !inNameMap && NAME_MAPS.has(k));
+  }
+  return out as T;
+}
+
+/** Name of a component when a schema is exactly `{ $ref: "#/components/schemas/Name" }`. */
+export const componentName = (schema: unknown): string | undefined =>
+  isObj(schema) && Object.keys(schema).length === 1
+    ? /^#\/components\/schemas\/([^/]+)$/.exec(String(schema.$ref ?? ""))?.[1]
+    : undefined;
+
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_k, x) =>
+    isObj(x)
+      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : x,
+  );
+const pascal = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+const statusIndex = (s: string): string => (/^\d+$/.test(s) ? s : JSON.stringify(s));
+
+/** The single JSON media entry of a (validated) body/response: `[normalised key as written, schema]`. */
+function jsonEntry(content: unknown): [string, Obj] | undefined {
+  if (!isObj(content)) return undefined;
+  const entries = Object.entries(content);
+  if (entries.length !== 1) return undefined;
+  const [media, entry] = entries[0]!;
+  if (normalizeMediaType(media) === undefined || !isObj(entry) || entry.schema === undefined)
+    return undefined;
+  return [media, entry.schema];
+}
+
+export function planContract(
+  doc: any,
+  options: PlanOptions,
+): { diagnostics: Diagnostic[]; plan?: ContractPlan } {
+  const diagnostics = validateProfile(doc, options);
+  const bad = (code: "APX025" | "APX093", path: string, message: string) =>
+    diagnostics.push({ code, severity: "error", path, message });
+  if (!/^[a-z][A-Za-z0-9_]*$/.test(options.name) || RESERVED_WORDS.has(options.name))
+    bad(
+      "APX025",
+      "$",
+      `contract name ${JSON.stringify(options.name)} must be an identifier starting with a lower-case letter`,
+    );
+
+  const server = doc?.servers?.[0]?.url;
+  if (typeof server !== "string" || !/^https?:\/\/[^{}\s]+$/.test(server))
+    bad(
+      "APX093",
+      "$.servers[0].url",
+      "servers[0].url must be a concrete absolute http(s) URL (it becomes baseURL; server variables are not supported)",
+    );
+  if (errorsOf(diagnostics).length) return { diagnostics };
+
+  const apiName = `${pascal(options.name)}Api`;
+  const configName = `${options.name}Config`;
+  const taken = new Set<string>([...GENERATED_IDENTIFIERS, apiName, configName, options.name]);
+  const components = Object.keys(doc.components?.schemas ?? {});
+  for (const c of components)
+    if (taken.has(c))
+      bad(
+        "APX025",
+        `$.components.schemas.${c}`,
+        `component name ${JSON.stringify(c)} collides with an identifier of the generated module (${apiName}, ${configName}, ${options.name}, ...)`,
+      );
+  for (const r of Object.keys(doc["x-apixa"]?.resources ?? {}))
+    if (taken.has(r) && r !== options.name)
+      bad(
+        "APX025",
+        `$.x-apixa.resources.${r}`,
+        `resource name ${JSON.stringify(r)} collides with a generated identifier`,
+      );
+
+  const typeOf: Record<string, string> = {};
+  const exportNames = new Set(components);
+  for (const c of components) typeOf[c] = `components["schemas"]["${c}"]`;
+  const derived: DerivedSchema[] = [];
+  const derive = (name: string, schema: Obj, type: string, at: string): string => {
+    if (exportNames.has(name)) {
+      bad(
+        "APX025",
+        at,
+        `derived validator name "${name}" collides with a component schema or another derived name; rename the operation/resource/schema`,
+      );
+      return name;
+    }
+    exportNames.add(name);
+    derived.push({ name, schema, type });
+    typeOf[name] = type;
+    return name;
+  };
+  const exportFor = (schema: Obj, derivedName: string, type: string, at: string) =>
+    componentName(schema) ?? derive(derivedName, schema, type, at);
+
+  const resourceHints = (doc["x-apixa"]?.resources ?? {}) as Obj;
+  const byResource = new Map<string, PlannedResource>();
+  const warnings = diagnostics.filter((d) => d.severity === "warning");
+
+  for (const { method, path, op, item } of listOperations(doc)) {
+    const at = `$.paths.${path}.${method}`;
+    const hint = (op["x-apixa"] ?? {}) as Obj;
+    const resourceName = String(hint.resource);
+    let resource = byResource.get(resourceName);
+    if (!resource) {
+      resource = {
+        name: resourceName,
+        path: resourceHints[resourceName].path,
+        ...(resourceHints[resourceName].idKey !== undefined
+          ? { idKey: resourceHints[resourceName].idKey }
+          : {}),
+        operations: [],
+      };
+      byResource.set(resourceName, resource);
+    }
+    const id = String(op.operationId);
+    const { params } = effectiveParameters(doc, item, op);
+    const M = method.toUpperCase();
+
+    const planned: PlannedOperation = {
+      operationId: id,
+      method: M,
+      path,
+      rel: toCorePath(path.slice(resource.path.length)),
+      resource: resourceName,
+      name: operationName(hint, id),
+      ...(hint.builtin !== undefined ? { builtin: hint.builtin } : {}),
+      idempotent: params.some(
+        (p) => p.in === "header" && String(p.name).toLowerCase() === "idempotency-key",
+      ),
+      summary: typeof op.summary === "string" ? op.summary : null,
+      deprecated: op.deprecated === true,
+      tags: Array.isArray(op.tags) ? op.tags : [],
+      security: op.security ?? doc.security ?? [],
+    };
+
+    const query = params.filter((p) => p.in === "query");
+    if (query.length) {
+      const required = query.filter((p) => p.required === true).map((p) => p.name);
+      planned.query = {
+        export: derive(
+          `${id}_query`,
+          {
+            type: "object",
+            properties: Object.fromEntries(query.map((p) => [p.name, p.schema])),
+            ...(required.length ? { required } : {}),
+          },
+          `NonNullable<operations["${id}"]["parameters"]["query"]>`,
+          at,
+        ),
+        // Core validates a MISSING query as `undefined`: only a query with no required parameter may be absent.
+        optional: required.length === 0,
+      };
+    }
+
+    const body = resolveObjectRef(doc, op.requestBody) as Obj | undefined;
+    if (body) {
+      const [media, schema] = jsonEntry(body.content)!;
+      const optional = body.required !== true;
+      planned.body = {
+        export: exportFor(
+          schema,
+          `${id}_body`,
+          `${optional ? `NonNullable<operations["${id}"]["requestBody"]>` : `operations["${id}"]["requestBody"]`}["content"][${JSON.stringify(media)}]`,
+          at,
+        ),
+        optional,
+      };
+    }
+
+    // One success shape (validated). Prefer an explicit 2xx over a 2XX range for the type path; both carry the same schema.
+    const successes = Object.keys(op.responses)
+      .filter((s) => /^2(\d\d|XX)$/.test(s))
+      .sort();
+    for (const status of successes) {
+      const resp = resolveObjectRef(doc, op.responses[status]) as Obj;
+      const entry = jsonEntry(resp.content);
+      if (!entry) continue;
+      const [media, schema] = entry;
+      planned.response = {
+        export: exportFor(
+          schema,
+          `${id}_response`,
+          `operations["${id}"]["responses"][${statusIndex(status)}]["content"][${JSON.stringify(media)}]`,
+          at,
+        ),
+        schema,
+        status,
+      };
+      break;
+    }
+    resource.operations.push(planned);
+  }
+
+  // One `schema.error` per resource (Core has a single error validator): the union of ALL its JSON error bodies,
+  // component references and inline schemas alike, deduplicated by canonical form.
+  for (const resource of byResource.values()) {
+    const members = new Map<string, { schema: Obj; type: string }>();
+    for (const o of resource.operations) {
+      const op = listOperations(doc).find((x) => x.op.operationId === o.operationId)!.op;
+      for (const status of Object.keys(op.responses).sort()) {
+        if (!/^([45](\d\d|XX)|default)$/.test(status)) continue;
+        const entry = jsonEntry((resolveObjectRef(doc, op.responses[status]) as Obj).content);
+        if (!entry) continue;
+        const [media, schema] = entry;
+        const name = componentName(schema);
+        const key = name ? `#${name}` : canonical(schema);
+        if (!members.has(key))
+          members.set(key, {
+            schema: name ? { $ref: `#/components/schemas/${name}` } : schema,
+            type: name
+              ? typeOf[name]!
+              : `operations["${o.operationId}"]["responses"][${statusIndex(status)}]["content"][${JSON.stringify(media)}]`,
+          });
+      }
+    }
+    const list = [...members.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, m]) => m);
+    const single = list.length === 1 ? componentName(list[0]!.schema) : undefined;
+    if (single) resource.errorExport = single;
+    else if (list.length >= 1)
+      resource.errorExport = derive(
+        `${resource.name}_error`,
+        list.length === 1 ? list[0]!.schema : { anyOf: list.map((m) => m.schema) },
+        list.map((m) => m.type).join(" | "),
+        `$.x-apixa.resources.${resource.name}`,
+      );
+    const getById = resource.operations.find((o) => o.builtin === "getById");
+    if (getById?.response) resource.entity = componentName(getById.response.schema);
+  }
+
+  // Constants: one per (export, optional) the config actually uses.
+  const usages: [string, Presence][] = [];
+  const use = (name: string, presence: Presence) => {
+    if (!usages.some(([n, p]) => n === name && p === presence)) usages.push([name, presence]);
+  };
+  for (const r of byResource.values()) {
+    if (r.entity) use(r.entity, "required");
+    if (r.errorExport) use(r.errorExport, "required");
+    for (const o of r.operations) {
+      if (o.query) use(o.query.export, o.query.optional ? "acceptUndefined" : "required");
+      if (o.body) use(o.body.export, o.body.optional ? "optional" : "required");
+      if (o.response && !isEntityShaped(o, r)) use(o.response.export, "required");
+    }
+  }
+  if (errorsOf(diagnostics).length) return { diagnostics };
+
+  return {
+    diagnostics,
+    plan: {
+      name: options.name,
+      baseURL: server,
+      resources: [...byResource.values()],
+      components,
+      derived,
+      typeOf,
+      usages,
+      warnings,
+      securitySchemes: doc.components?.securitySchemes ?? {},
+      servers: (doc.servers ?? []).map((s: Obj) => ({
+        url: s.url,
+        ...(s.description ? { description: s.description } : {}),
+      })),
+      info: { title: doc.info?.title ?? "", version: doc.info?.version ?? "" },
+    },
+  };
+}
+
+/** A builtin whose response is the resource entity (or a list of it) is already covered by the resource-level schema.response. */
+function isEntityShaped(o: PlannedOperation, r: PlannedResource): boolean {
+  if (!o.builtin || !o.response || !r.entity) return false;
+  const schema = o.response.schema;
+  return (
+    o.response.export === r.entity ||
+    (schema.type === "array" && componentName(schema.items) === r.entity)
+  );
+}
+
+/** The JSON Schemas Ajv compiles (components + the derived views the config uses), with every `$ref` absolute. */
+export function schemaSet(
+  doc: any,
+  plan: ContractPlan,
+): {
+  schemas: Obj[];
+  exportsMap: Record<string, string>;
+} {
+  const used = new Set(plan.usages.map(([n]) => n));
+  const schemas: Obj[] = [];
+  const exportsMap: Record<string, string> = {};
+  for (const name of plan.components) {
+    schemas.push({ ...rewriteRefs(doc.components.schemas[name]), $id: schemaId(name) });
+    exportsMap[name] = schemaId(name);
+  }
+  for (const d of plan.derived) {
+    if (!used.has(d.name)) continue;
+    schemas.push({ ...rewriteRefs(d.schema), $id: schemaId(d.name) });
+    exportsMap[d.name] = schemaId(d.name);
+  }
+  return { schemas, exportsMap };
+}
+
+/** The exports (validators) the generated `validators.mjs` must provide, with their TS types. */
+export function validatorTypes(plan: ContractPlan): [string, string][] {
+  const used = new Set(plan.usages.map(([n]) => n));
+  return [
+    ...plan.components.map((c): [string, string] => [c, plan.typeOf[c]!]),
+    ...plan.derived.filter((d) => used.has(d.name)).map((d): [string, string] => [d.name, d.type]),
+  ];
+}
+
+/** `listUsers_query` -> `ListUsersQuerySchema`. Distinct exports may still map to one name: `allocate` resolves that. */
+const constName = (n: string): string =>
+  `${pascal(n)}Schema`.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+
+export function emitApiModule(
+  plan: ContractPlan,
+  options: Pick<PlanOptions, "name" | "adapterImport" | "typesImport">,
+): string {
+  const L: string[] = [];
+  const w = (s = "") => L.push(s);
+  const apiName = `${pascal(plan.name)}Api`;
+
+  // Constant names: unique by construction (a clash gets a numeric suffix, deterministically).
+  const vars = new Map<string, string>();
+  const taken = new Set<string>([
+    ...GENERATED_IDENTIFIERS,
+    apiName,
+    `${plan.name}Config`,
+    plan.name,
+    ...plan.components,
+  ]);
+  const varOf = (name: string, presence: Presence): string => {
+    const key = `${name}|${presence}`;
+    const hit = vars.get(key);
+    if (hit) return hit;
+    const base = constName(name);
+    let candidate = base;
+    for (let i = 2; taken.has(candidate); i++) candidate = `${base}_${i}`;
+    taken.add(candidate);
+    vars.set(key, candidate);
+    return candidate;
+  };
+  for (const [name, presence] of plan.usages) varOf(name, presence);
+
+  w("/* GENERATED by tools/generate.mjs from the contract (Phase 1 spike). DO NOT EDIT. */");
+  w('import { defineApi } from "@apixa/core";');
+  w('import type { ApiRootConfig } from "@apixa/core";');
+  w(`import { fromJsonSchemaValidator } from ${JSON.stringify(options.adapterImport)};`);
+  w('import * as V from "./validators.mjs";');
+  w(`import type { components } from ${JSON.stringify(options.typesImport)};`);
+  w();
+  w('type S = components["schemas"];');
+  for (const name of plan.components) w(`export type ${name} = S["${name}"];`);
+  w();
+  for (const [name, presence] of plan.usages)
+    w(
+      `export const ${varOf(name, presence)} = fromJsonSchemaValidator(V.${name}${presence === "required" ? "" : presence === "optional" ? ", { optional: true }" : ", { acceptUndefined: true }"});`,
+    );
+  w();
+  w("/** Entity map for `defineApi<…>()`. */");
+  w(`export interface ${apiName} {`);
+  for (const r of plan.resources) if (r.entity) w(`  ${r.name}: ${r.entity};`);
+  w("}");
+  w();
+  w(
+    "/** Literal config. `as const` keeps literal inference; `satisfies` checks it at the emission site. */",
+  );
+  w(`export const ${plan.name}Config = {`);
+  w(`  baseURL: ${JSON.stringify(plan.baseURL)},`);
+  w("  resources: {");
+  for (const r of plan.resources) {
+    w(`    ${r.name}: {`);
+    w(`      path: ${JSON.stringify(r.path)},`);
+    if (r.idKey) w(`      idKey: ${JSON.stringify(r.idKey)},`);
+    const rs: string[] = [];
+    if (r.entity) rs.push(`response: ${varOf(r.entity, "required")}`);
+    if (r.errorExport) rs.push(`error: ${varOf(r.errorExport, "required")}`);
+    if (rs.length) w(`      schema: { ${rs.join(", ")} },`);
+    w("      operations: {");
+    w("        preset: [],");
+    for (const o of r.operations) {
+      const schema: string[] = [];
+      if (o.query)
+        schema.push(
+          `query: ${varOf(o.query.export, o.query.optional ? "acceptUndefined" : "required")}`,
+        );
+      if (o.body)
+        schema.push(`body: ${varOf(o.body.export, o.body.optional ? "optional" : "required")}`);
+      if (o.response && !isEntityShaped(o, r))
+        schema.push(`response: ${varOf(o.response.export, "required")}`);
+      const props: string[] = [];
+      if (!o.builtin)
+        props.push(`method: ${JSON.stringify(o.method)}`, `path: ${JSON.stringify(o.rel)}`);
+      if (o.idempotent) props.push("idempotency: true");
+      if (schema.length) props.push(`schema: { ${schema.join(", ")} }`);
+      w(`        ${o.name}: ${o.builtin && !props.length ? "true" : `{ ${props.join(", ")} }`},`);
+    }
+    w("      },");
+    w("    },");
+  }
+  w("  },");
+  w("} as const satisfies ApiRootConfig;");
+  w();
+  w(
+    "/** Contract facts Core has no config key for: ids, descriptions, deprecation, tags and the FULL security requirements (scopes included). */",
+  );
+  w("export const operationMeta = {");
+  for (const r of plan.resources)
+    for (const o of r.operations)
+      w(
+        `  ${JSON.stringify(`${r.name}.${o.name}`)}: { operationId: ${JSON.stringify(o.operationId)}, method: ${JSON.stringify(o.method)}, path: ${JSON.stringify(o.path)}, ` +
+          `summary: ${JSON.stringify(o.summary)}, deprecated: ${o.deprecated}, tags: ${JSON.stringify(o.tags)}, security: ${JSON.stringify(o.security)} },`,
+      );
+  w("} as const;");
+  w();
+  w(
+    "/** The contract's security SCHEMES (descriptions only: Core never authenticates from a contract). */",
+  );
+  w(
+    `export const securitySchemes = ${JSON.stringify(describeSchemes(plan.securitySchemes))} as const;`,
+  );
+  w();
+  w("/** Every `servers` entry; the first one is `baseURL`. */");
+  w(`export const contractServers = ${JSON.stringify(plan.servers)} as const;`);
+  w();
+  w(
+    "/** Accepted-but-not-enforced contract facts the generator reports instead of dropping them. */",
+  );
+  w(
+    `export const contractWarnings = ${JSON.stringify(plan.warnings.map(({ code, path, message }) => ({ code, path, message })))} as const;`,
+  );
+  w();
+  w(`export const ${plan.name} = defineApi<${apiName}>()(${plan.name}Config);`);
+  return L.join("\n") + "\n";
+}
+
+function describeSchemes(schemes: Obj): Obj {
+  const out: Obj = {};
+  for (const [name, s] of Object.entries(schemes)) {
+    out[name] = {
+      type: s.type,
+      ...(s.scheme !== undefined ? { scheme: s.scheme } : {}),
+      ...(s.bearerFormat !== undefined ? { bearerFormat: s.bearerFormat } : {}),
+      ...(s.name !== undefined ? { name: s.name } : {}),
+      ...(s.in !== undefined ? { in: s.in } : {}),
+      ...(isObj(s.flows)
+        ? {
+            flows: Object.fromEntries(
+              Object.entries(s.flows).map(([flow, f]) => [
+                flow,
+                { scopes: Object.keys((f as Obj).scopes ?? {}) },
+              ]),
+            ),
+          }
+        : {}),
+    };
+  }
+  return out;
+}
+
+export { errorsOf, formatDiagnostic };

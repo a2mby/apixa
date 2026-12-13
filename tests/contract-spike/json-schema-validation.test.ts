@@ -62,18 +62,14 @@ describe("JSON Schema 2020-12 vocabulary through the generated standalone valida
     expect(issues.map((i) => i.path)).toEqual([["user", "role"]]);
   });
 
-  it("evaluates a recursive $ref to arbitrary depth with exact paths", () => {
+  it("evaluates a recursive $ref to arbitrary depth and reports the exact path of the first failure", () => {
     const tree = { id: 1, name: "a", children: [{ id: 2, name: "b", children: [] }] };
     expect(V.Category(tree)).toBe(true);
     const bad = { id: 1, name: "a", children: [{ id: 2, name: "b", children: [{ id: "x" }] }] };
+    // Fail-fast (allErrors off, the secure default): ONE issue, located at the deepest node that failed.
     const issues = issuesOf(fromJsonSchemaValidator(V.Category), bad);
-    expect(issues.map((i) => i.path)).toEqual(
-      expect.arrayContaining([
-        ["children", 0, "children", 0, "id"],
-        ["children", 0, "children", 0, "name"],
-        ["children", 0, "children", 0, "children"],
-      ]),
-    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.path?.slice(0, 4)).toEqual(["children", 0, "children", 0]);
   });
 
   it("validates tuples (prefixItems + minItems/maxItems), constraints and unions", () => {

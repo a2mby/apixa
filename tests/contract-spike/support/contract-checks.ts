@@ -186,12 +186,14 @@ const K = {
     "schema",
     "style",
     "explode",
+    "example",
+    "examples",
     "$ref",
   ],
   requestBody: ["description", "required", "content", "$ref"],
-  media: ["schema"],
+  media: ["schema", "example", "examples"],
   response: ["description", "headers", "content", "$ref"],
-  header: ["description", "required", "schema", "$ref"],
+  header: ["description", "required", "schema", "example", "examples", "$ref"],
   scheme: [
     "type",
     "description",
@@ -384,14 +386,62 @@ export function checkStructure(doc: unknown): string[] {
   return out;
 }
 
+/** Follow `$ref` chains (cycle-safe) to the object they name. `undefined` = dangling, non-local or cyclic. */
+export function resolveObjectRef(doc: unknown, node: unknown): unknown {
+  const seen = new Set<string>();
+  let cur = node;
+  while (isObj(cur) && typeof cur.$ref === "string") {
+    if (seen.has(cur.$ref)) return undefined;
+    seen.add(cur.$ref);
+    const hit = resolvePointer(doc, cur.$ref);
+    if (!hit.found) return undefined;
+    cur = hit.value;
+  }
+  return cur;
+}
+
+/** OpenAPI identity of a parameter: `in` + name (header names are case-insensitive). */
+export const parameterKey = (p: { in?: unknown; name?: unknown }): string =>
+  `${String(p.in)}:${p.in === "header" ? String(p.name).toLowerCase() : String(p.name)}`;
+
+/**
+ * The parameters that actually apply to an operation: path-level and operation-level parameters merged by
+ * (in, name), the operation-level declaration WINNING (OpenAPI 3.1, Path Item Object `parameters`). A
+ * duplicate inside one list is a contract error and is returned in `duplicates` (never silently merged).
+ */
+export function effectiveParameters(
+  doc: unknown,
+  item: any,
+  op: any,
+): { params: any[]; duplicates: string[]; unresolved: number[] } {
+  const merged = new Map<string, any>();
+  const duplicates: string[] = [];
+  const unresolved: number[] = [];
+  for (const [level, list] of [
+    ["path-level", item?.parameters],
+    ["operation-level", op?.parameters],
+  ] as const) {
+    const seenHere = new Set<string>();
+    ((list ?? []) as unknown[]).forEach((raw, i) => {
+      const p = resolveObjectRef(doc, raw);
+      if (!isObj(p)) {
+        if (level === "operation-level") unresolved.push(i);
+        return;
+      }
+      const key = parameterKey(p);
+      if (seenHere.has(key)) duplicates.push(`${level} parameter ${key.replace(":", " ")}`);
+      seenHere.add(key);
+      merged.set(key, p);
+    });
+  }
+  return { params: [...merged.values()], duplicates, unresolved };
+}
+
 /** Path template params ({id}) must each be a declared required path parameter. */
 export function checkPathParams(doc: any): string[] {
   const out: string[] = [];
-  const deref = (p: any) => (p?.$ref ? resolvePointer(doc, p.$ref).value : p) as any;
   for (const { method, path, op, item } of listOperations(doc)) {
-    const declared = [...(item.parameters ?? []), ...(op.parameters ?? [])]
-      .map(deref)
-      .filter((p: any) => p?.in === "path");
+    const declared = effectiveParameters(doc, item, op).params.filter((p: any) => p?.in === "path");
     for (const name of [...path.matchAll(/\{([^}]+)\}/g)].map((m) => m[1])) {
       const p = declared.find((d: any) => d.name === name);
       if (!p) out.push(`${method.toUpperCase()} ${path}: no path parameter "${name}"`);

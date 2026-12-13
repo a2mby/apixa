@@ -159,7 +159,7 @@ describe("authentication: described by the contract, executed by application cod
       ).toThrow(/unknown option/);
     }
     expect(JSON.stringify(storeConfig)).not.toMatch(/bearer|security|authorization/i);
-    expect(operationMeta["users.getAll"].security).toEqual([["bearerAuth"]]);
+    expect(operationMeta["users.getAll"].security).toEqual([{ bearerAuth: [] }]);
     expect(operationMeta["products.getAll"].security).toEqual([]);
   });
 
@@ -171,7 +171,7 @@ describe("authentication: described by the contract, executed by application cod
     });
     const attachBearer = (request: ApiRequest) => {
       const key = `${request.resource}.${request.operation}` as keyof typeof operationMeta;
-      if (operationMeta[key]?.security.some((requirement) => requirement.includes("bearerAuth"))) {
+      if (operationMeta[key]?.security.some((requirement) => "bearerAuth" in requirement)) {
         request.headers.set("Authorization", "Bearer token-1");
       }
     };

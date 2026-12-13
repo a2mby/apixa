@@ -1,0 +1,420 @@
+// Pure tests of the generator's decisions (PR #168 review): no Ajv, esbuild or openapi-typescript needed.
+// The same decisions are pinned end to end, against real Ajv output and Core, in edge-generation.test.ts.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { BUILTIN_CONVENTIONS } from "../../packages/core/src/operation/conventions.ts";
+import { effectiveParameters } from "./support/contract-checks.ts";
+import {
+  emitApiModule,
+  planContract,
+  rewriteRefs,
+  schemaId,
+  schemaSet,
+} from "./support/contract-plan.ts";
+import type { ContractPlan, PlanOptions } from "./support/contract-plan.ts";
+import { errorsOf } from "./support/contract-profile.ts";
+
+const read = (name: string) =>
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}.contract.json`, import.meta.url), "utf8"));
+const opts = (name: string): PlanOptions => ({
+  name,
+  builtins: BUILTIN_CONVENTIONS,
+  adapterImport: "../support/standard-schema-adapter.js",
+  typesImport: `./${name}.types.js`,
+});
+function planOf(name: "store" | "edge", mutate: (doc: any) => void = () => {}): ContractPlan {
+  const doc = structuredClone(read(name));
+  mutate(doc);
+  const { plan, diagnostics } = planContract(doc, opts(name));
+  if (!plan)
+    throw new Error(diagnostics.map((d) => `${d.code} ${d.path}: ${d.message}`).join("\n"));
+  return plan;
+}
+const operation = (plan: ContractPlan, resource: string, name: string) => {
+  const found = plan.resources
+    .find((r) => r.name === resource)
+    ?.operations.find((o) => o.name === name);
+  if (!found) throw new Error(`no ${resource}.${name}`);
+  return found;
+};
+
+describe("Bugbot #1: a query is optional only when NO query parameter is required", () => {
+  it("edge: GET (override) optional, HEAD (inherited required) and searchItems (required) are not", () => {
+    const plan = planOf("edge");
+    expect(operation(plan, "items", "getAll").query?.optional).toBe(true);
+    expect(operation(plan, "items", "headItems").query?.optional).toBe(false);
+    expect(operation(plan, "items", "searchItems").query?.optional).toBe(false);
+  });
+  it("store: all-optional queries stay optional", () => {
+    expect(operation(planOf("store"), "users", "getAll").query?.optional).toBe(true);
+  });
+  it("the derived query schema lists the required names", () => {
+    const plan = planOf("edge");
+    const search = plan.derived.find((d) => d.name === "searchItems_query")!;
+    expect(search.schema.required).toEqual(["q"]);
+    expect(plan.derived.find((d) => d.name === "listItems_query")!.schema.required).toBeUndefined();
+  });
+  it("is emitted: required => no flag, all-optional => the runtime-only `acceptUndefined` (types stay unchanged)", () => {
+    const text = emitApiModule(planOf("edge"), opts("edge"));
+    expect(text).toContain("fromJsonSchemaValidator(V.searchItems_query);");
+    expect(text).toContain(
+      "fromJsonSchemaValidator(V.listItems_query, { acceptUndefined: true });",
+    );
+  });
+});
+
+describe("Bugbot #2: request body optionality follows requestBody.required", () => {
+  it("edge createItem (no `required`) is optional; addNote (required: true) is not", () => {
+    const plan = planOf("edge");
+    expect(operation(plan, "items", "create").body?.optional).toBe(true);
+    expect(operation(plan, "items", "addNote").body?.optional).toBe(false);
+  });
+  it("the TYPE of an optional inline body is taken through NonNullable (openapi-typescript marks requestBody optional)", () => {
+    const plan = planOf("edge", (d) => {
+      d.paths["/items"].post.requestBody.content["application/json"].schema = {
+        type: "object",
+        additionalProperties: false,
+        properties: { a: { type: "string", maxLength: 3 } },
+      };
+    });
+    expect(plan.typeOf["createItem_body"]).toBe(
+      'NonNullable<operations["createItem"]["requestBody"]>["content"]["application/json"]',
+    );
+  });
+  it("the same component used as an optional AND a required body gets two constants", () => {
+    const plan = planOf("edge", (d) => {
+      d.paths["/items/{id}/notes"].post.requestBody = {
+        content: { "application/json": { schema: { $ref: "#/components/schemas/NewItem" } } },
+      };
+    });
+    const text = emitApiModule(plan, opts("edge"));
+    expect(text.match(/export const NewItemSchema\w* = /g)).toHaveLength(1);
+    const both = planOf("edge", (d) => {
+      d.paths["/items/{id}/notes"].post.requestBody = {
+        required: true,
+        content: { "application/json": { schema: { $ref: "#/components/schemas/NewItem" } } },
+      };
+    });
+    const bothText = emitApiModule(both, opts("edge"));
+    expect(bothText).toMatch(
+      /export const NewItemSchema = fromJsonSchemaValidator\(V\.NewItem, \{ optional: true \}\);/,
+    );
+    expect(bothText).toMatch(
+      /export const NewItemSchema_2 = fromJsonSchemaValidator\(V\.NewItem\);/,
+    );
+  });
+});
+
+describe("Bugbot #3: parameters merge by (in, name) with the operation winning", () => {
+  const doc = read("edge");
+  const params = (path: string, method: string) =>
+    effectiveParameters(doc, doc.paths[path], doc.paths[path][method]).params;
+  it("an operation-level declaration replaces the path-level one", () => {
+    expect(params("/items", "get").map((p) => [p.name, p.required])).toEqual([["limit", false]]);
+  });
+  it("a sibling operation keeps the path-level declaration", () => {
+    expect(params("/items", "head").map((p) => [p.name, p.required])).toEqual([["limit", true]]);
+  });
+  it("different locations with one name are different parameters; header names are case-insensitive", () => {
+    const item = {
+      parameters: [
+        { name: "id", in: "query", schema: {} },
+        { name: "X-A", in: "header", schema: {} },
+      ],
+    };
+    const op = {
+      parameters: [
+        { name: "id", in: "path", required: true, schema: {} },
+        { name: "x-a", in: "header", schema: { type: "string" } },
+      ],
+    };
+    const merged = effectiveParameters({}, item, op).params;
+    expect(merged).toHaveLength(3);
+    expect(merged.find((p) => p.in === "header")?.name).toBe("x-a");
+  });
+  it("a duplicate inside ONE list is reported, never merged silently", () => {
+    const op = {
+      parameters: [
+        { name: "a", in: "query", schema: {} },
+        { name: "a", in: "query", schema: {} },
+      ],
+    };
+    expect(effectiveParameters({}, {}, op).duplicates).toHaveLength(1);
+  });
+  it("$ref parameters take part in the override", () => {
+    const d = {
+      components: {
+        parameters: { Limit: { name: "limit", in: "query", required: true, schema: {} } },
+      },
+    };
+    const merged = effectiveParameters(
+      d,
+      { parameters: [{ $ref: "#/components/parameters/Limit" }] },
+      { parameters: [{ name: "limit", in: "query", required: false, schema: {} }] },
+    );
+    expect(merged.params.map((p) => p.required)).toEqual([false]);
+  });
+});
+
+describe("Bugbot #4: the resource error union contains inline schemas too", () => {
+  it("edge items: ApiError + Problem (default, problem+json) + the inline 404 body", () => {
+    const plan = planOf("edge");
+    const union = plan.derived.find((d) => d.name === "items_error")!;
+    expect(union.schema.anyOf).toHaveLength(3);
+    expect(
+      union.schema.anyOf.some(
+        (s: any) => s.properties?.code?.maxLength === 40 && s.required?.[0] === "code" && !s.$ref,
+      ),
+    ).toBe(true);
+    expect(union.type).toContain(
+      'operations["getItem"]["responses"][404]["content"]["application/json"]',
+    );
+    expect(plan.resources.find((r) => r.name === "items")?.errorExport).toBe("items_error");
+  });
+  it("a resource whose only error body is one inline schema derives a single-member export (not dropped)", () => {
+    const plan = planOf("edge", (d) => {
+      delete d.paths["/items/search"].get.responses["401"];
+      delete d.paths["/items"].post.responses.default;
+    });
+    expect(plan.derived.find((d) => d.name === "items_error")).toBeDefined();
+  });
+  it("identical inline schemas are deduplicated", () => {
+    const plan = planOf("edge", (d) => {
+      d.paths["/items"].get.responses["404"] = structuredClone(
+        d.paths["/items/{id}"].get.responses["404"],
+      );
+    });
+    expect(plan.derived.find((d) => d.name === "items_error")!.schema.anyOf).toHaveLength(3);
+  });
+});
+
+describe("Bugbot #5: generated names are unique by construction", () => {
+  const constants = (text: string) =>
+    [...text.matchAll(/^export const (\w+) =/gm)].map((m) => m[1]);
+  it("item_list and itemList map to the same base name: the second gets a deterministic suffix", () => {
+    const text = emitApiModule(planOf("edge"), opts("edge"));
+    expect(text).toContain("export const ItemListSchema = fromJsonSchemaValidator(V.item_list);");
+    expect(text).toContain("export const ItemListSchema_2 = fromJsonSchemaValidator(V.itemList);");
+    const names = constants(text);
+    expect(new Set(names).size).toBe(names.length);
+  });
+  it("a three-way clash is also unique and stable", () => {
+    const plan = planOf("edge", (d) => {
+      d.components.schemas.Item_list = {
+        type: "array",
+        maxItems: 3,
+        items: { type: "string", maxLength: 3 },
+      };
+      d.paths["/items/search"].get.responses["200"].content["application/json"].schema = {
+        $ref: "#/components/schemas/Item_list",
+      };
+      d.paths["/items"].get.responses["200"].content["application/json"].schema = {
+        $ref: "#/components/schemas/item_list",
+      };
+    });
+    const a = emitApiModule(plan, opts("edge"));
+    expect(emitApiModule(plan, opts("edge"))).toBe(a);
+    const names = constants(a);
+    expect(new Set(names).size).toBe(names.length);
+  });
+  it("a derived validator name that collides with a component is REJECTED, not merged", () => {
+    const { diagnostics, plan } = planContract(
+      (() => {
+        const d = structuredClone(read("edge"));
+        d.components.schemas.listItems_query = { type: "string", maxLength: 3 };
+        return d;
+      })(),
+      opts("edge"),
+    );
+    expect(plan).toBeUndefined();
+    expect(errorsOf(diagnostics).map((d) => d.code)).toContain("APX025");
+  });
+  it("a component named like the generated entity map / config is rejected", () => {
+    for (const name of ["StoreApi", "storeConfig", "store"]) {
+      const d = structuredClone(read("store"));
+      d.components.schemas[name] = { type: "string", maxLength: 3 };
+      const { diagnostics } = planContract(d, opts("store"));
+      expect(
+        errorsOf(diagnostics).map((x) => x.code),
+        name,
+      ).toContain("APX025");
+    }
+  });
+  it("an unsafe contract name is rejected", () => {
+    const { diagnostics } = planContract(structuredClone(read("store")), {
+      ...opts("store"),
+      name: "Store-API",
+    });
+    expect(errorsOf(diagnostics).map((d) => d.code)).toContain("APX025");
+  });
+});
+
+describe("Bugbot #6: the relative path of an operation is computed on a segment boundary", () => {
+  it("edge: /items/search -> /search; /items-archive -> '' in resource archive", () => {
+    const plan = planOf("edge");
+    expect(operation(plan, "items", "searchItems").rel).toBe("/search");
+    expect(operation(plan, "items", "addNote").rel).toBe("/:id/notes");
+    expect(operation(plan, "archive", "listArchived").rel).toBe("");
+    expect(operation(plan, "archive", "listArchived").resource).toBe("archive");
+  });
+  it("a path that only string-prefixes the resource cannot be planned", () => {
+    const { plan } = planContract(
+      (() => {
+        const d = structuredClone(read("edge"));
+        d["x-apixa"].resources.archive.path = "/item";
+        return d;
+      })(),
+      opts("edge"),
+    );
+    expect(plan).toBeUndefined();
+  });
+});
+
+describe("Bugbot #7: success selection covers ranges, several statuses and `default` errors", () => {
+  it("2XX is a success; its type index is a string key", () => {
+    const o = operation(planOf("edge"), "items", "getById");
+    expect(o.response?.status).toBe("2XX");
+    expect(planOf("edge").typeOf["getItem_response"]).toBeUndefined(); // an entity response reuses the component
+  });
+  it("a numeric status is indexed numerically, a range as a string", () => {
+    const plan = planOf("edge", (d) => {
+      d.paths["/items/{id}"].get.responses["2XX"].content["application/json"].schema = {
+        type: "object",
+        additionalProperties: false,
+        properties: { a: { type: "string", maxLength: 3 } },
+      };
+    });
+    expect(plan.typeOf["getItem_response"]).toBe(
+      'operations["getItem"]["responses"]["2XX"]["content"]["application/json"]',
+    );
+    expect(planOf("edge").typeOf["readRole_response"]).toBe(
+      'operations["readRole"]["responses"][200]["content"]["application/json"]',
+    );
+  });
+  it("200 and 201 with ONE schema produce one response export", () => {
+    const create = operation(planOf("edge"), "items", "create");
+    expect(create.response?.export).toBe("Item");
+  });
+  it("`default` is an ERROR body (problem+json), and joins the error union", () => {
+    const union = planOf("edge").derived.find((d) => d.name === "items_error")!;
+    expect(JSON.stringify(union.schema)).toContain("#/components/schemas/Problem");
+  });
+});
+
+describe("Bugbot #8: every method Core supports is planned", () => {
+  it("HEAD becomes a custom operation with method HEAD", () => {
+    expect(operation(planOf("edge"), "items", "headItems").method).toBe("HEAD");
+    expect(emitApiModule(planOf("edge"), opts("edge"))).toContain('method: "HEAD"');
+  });
+  it("OPTIONS is planned too", () => {
+    const plan = planOf("edge", (d) => {
+      d.paths["/items/search"].options = {
+        operationId: "optionsSearch",
+        responses: { "200": { description: "ok" } },
+        "x-apixa": { resource: "items", name: "optionsSearch" },
+      };
+    });
+    expect(operation(plan, "items", "optionsSearch").method).toBe("OPTIONS");
+  });
+});
+
+describe("Bugbot #9: schema $ref rewriting is pointer-aware and keyword-aware", () => {
+  it("rewrites a component ref and keeps the remaining pointer as the fragment", () => {
+    expect(rewriteRefs({ $ref: "#/components/schemas/Item" })).toEqual({ $ref: schemaId("Item") });
+    expect(rewriteRefs({ $ref: "#/components/schemas/Item/properties/role" })).toEqual({
+      $ref: `${schemaId("Item")}#/properties/role`,
+    });
+  });
+  it("never touches data: enum/const/default/examples, or a property NAMED $ref", () => {
+    const schema = {
+      properties: { $ref: { $ref: "#/components/schemas/A" } },
+      enum: [{ $ref: "#/components/schemas/Data" }],
+      const: { $ref: "#/components/schemas/Data" },
+      default: { $ref: "#/components/schemas/Data" },
+      examples: [{ $ref: "#/components/schemas/Data" }],
+    };
+    expect(rewriteRefs(schema)).toEqual({
+      ...schema,
+      properties: { $ref: { $ref: schemaId("A") } },
+    });
+  });
+  it("rewrites refs inside every applicator", () => {
+    const out = JSON.stringify(
+      rewriteRefs({
+        allOf: [{ $ref: "#/components/schemas/A" }],
+        items: { $ref: "#/components/schemas/B" },
+        additionalProperties: { $ref: "#/components/schemas/C" },
+      }),
+    );
+    expect(out).not.toContain("#/components");
+  });
+  it("the Ajv schema set contains no unresolved document-relative ref", () => {
+    for (const name of ["store", "edge"] as const) {
+      const doc = read(name);
+      const plan = planOf(name);
+      const { schemas } = schemaSet(doc, plan);
+      expect(JSON.stringify(schemas)).not.toMatch(/"\$ref":"#\/components/);
+      expect(new Set(schemas.map((s) => s.$id)).size).toBe(schemas.length);
+    }
+  });
+});
+
+describe("Security, sidecar and other gaps found while reviewing", () => {
+  it("OAuth scopes are kept per operation (the old sidecar kept only scheme names)", () => {
+    const plan = planOf("edge");
+    expect(operation(plan, "items", "addNote").security).toEqual([{ oauth: ["notes:write"] }]);
+    expect(operation(plan, "archive", "listArchived").security).toEqual([]);
+    expect(operation(plan, "items", "getAll").security).toEqual([{ apiKey: [] }]);
+  });
+  it("idKey is emitted into the resource config", () => {
+    expect(emitApiModule(planOf("edge"), opts("edge"))).toMatch(/path: "\/items",\s+idKey: "id"/);
+    expect(emitApiModule(planOf("edge"), opts("edge"))).not.toMatch(
+      /path: "\/items-archive",\s+idKey/,
+    );
+  });
+  it("warnings are carried into the generated module", () => {
+    expect(emitApiModule(planOf("edge"), opts("edge"))).toMatch(
+      /contractWarnings = \[[^\]]*APX090[^\]]*APX091/s,
+    );
+  });
+  it("a relative or templated server is rejected (it becomes baseURL)", () => {
+    for (const url of ["/api", "https://{env}.x.dev", ""]) {
+      const { diagnostics, plan } = planContract(
+        (() => {
+          const d = structuredClone(read("store"));
+          d.servers = [{ url }];
+          return d;
+        })(),
+        opts("store"),
+      );
+      expect(plan, url).toBeUndefined();
+      expect(
+        errorsOf(diagnostics).map((d) => d.code),
+        url,
+      ).toContain("APX093");
+    }
+  });
+  it("planning is deterministic", () => {
+    for (const name of ["store", "edge"] as const) {
+      expect(emitApiModule(planOf(name), opts(name))).toBe(emitApiModule(planOf(name), opts(name)));
+    }
+  });
+});
+
+describe("the generator is gated by the profile", () => {
+  const source = readFileSync(new URL("./tools/generate.mjs", import.meta.url), "utf8");
+  it("stops before touching any tool when the profile reports an error", () => {
+    const gate = source.indexOf("process.exit(1)");
+    expect(gate).toBeGreaterThan(0);
+    for (const later of ["openapiTS(doc)", "new Ajv2020", "build({", "writeFileSync("])
+      expect(source.indexOf(later), later).toBeGreaterThan(gate);
+  });
+  it("hardens Ajv: allErrors off by default, ownProperties on, no mutating options, no $data", () => {
+    expect(source).toMatch(/const allErrors = flag\("--all-errors"\)/);
+    expect(source).toMatch(/ownProperties: true/);
+    expect(source).toMatch(
+      /for \(const option of \["coerceTypes", "useDefaults", "removeAdditional"\]\)/,
+    );
+    expect(source).not.toMatch(/\$data\s*:\s*true/);
+  });
+});

@@ -69,9 +69,10 @@ describe("response-side contract validation", () => {
     expect(error.phase).toBe("response");
     expect(error.resource).toBe("users");
     expect(error.operation).toBe("getById");
-    expect(error.issues.map((i) => i.path?.join("."))).toEqual(
-      expect.arrayContaining(["id", "email", "deletedAt", "role"]),
-    );
+    // Fail-fast: the validators are generated with allErrors OFF, so a hostile or broken server cannot make
+    // one response expand into an unbounded issue list. Exactly one issue, naming a real offending field.
+    expect(error.issues).toHaveLength(1);
+    expect(["id", "email", "deletedAt", "role"]).toContain(error.issues[0]?.path?.join("."));
   });
 
   it("validates every item of a list and the recursive tree to depth", async () => {
@@ -89,9 +90,8 @@ describe("response-side contract validation", () => {
     const list = (await failure(api.users.getAll())) as SchemaValidationError;
     expect(list.phase).toBe("response");
     const tree = (await failure(api.categories.getById(1))) as SchemaValidationError;
-    expect(tree.issues.map((i) => i.path)).toEqual(
-      expect.arrayContaining([["children", 0, "children", 0, "id"]]),
-    );
+    expect(tree.issues).toHaveLength(1);
+    expect(tree.issues[0]?.path?.slice(0, 4)).toEqual(["children", 0, "children", 0]);
   });
 
   it("validates the custom operation's body and response from the contract", async () => {

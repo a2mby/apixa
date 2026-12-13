@@ -1,0 +1,250 @@
+# The EDGE contract: a second, small fixture that exercises every construct the Store contract does not.
+# It exists so the corrected generator behaviours (PR #168 review) run end to end through real Ajv output and Core:
+#   - path-level parameter overridden by an operation-level one (and not overridden on a sibling operation)
+#   - a REQUIRED query parameter, an OPTIONAL request body, HEAD
+#   - `2XX` range success, several success statuses sharing one schema, `default` as an error body (problem+json)
+#   - inline error schemas next to component error schemas (one resource-level union)
+#   - a nested $ref pointer (#/components/schemas/Item/properties/role)
+#   - two component names that map to the same constant name (item_list / itemList)
+#   - a resource whose path is a string prefix of another (/items vs /items-archive)
+#   - OAuth scopes, a public operation, Idempotency-Key, documentation-only response headers
+openapi: 3.1.0
+info:
+  title: Edge
+  version: 1.0.0
+servers:
+  - url: https://edge.test
+    description: Test server
+security:
+  - apiKey: []
+tags:
+  - name: items
+paths:
+  /items:
+    parameters:
+      - {
+          name: limit,
+          in: query,
+          required: true,
+          schema: { type: integer, minimum: 1, maximum: 50 },
+        }
+    get:
+      operationId: listItems
+      tags: [items]
+      summary: List items (the operation overrides the path-level required limit)
+      parameters:
+        - {
+            name: limit,
+            in: query,
+            required: false,
+            schema: { type: integer, minimum: 1, maximum: 50 },
+          }
+      responses:
+        "200":
+          description: Items.
+          content:
+            application/json:
+              schema: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Item" } }
+      x-apixa: { resource: items, builtin: getAll }
+    head:
+      operationId: headItems
+      tags: [items]
+      summary: Probe the list (inherits the path-level REQUIRED limit)
+      responses:
+        "200": { description: Exists. }
+      x-apixa: { resource: items, name: headItems }
+    post:
+      operationId: createItem
+      tags: [items]
+      summary: Create an item (the body is optional because `required` is not set)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewItem" }
+      responses:
+        "200":
+          description: Existing item returned.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        default:
+          description: Problem details.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+      x-apixa: { resource: items, builtin: create }
+  /items/search:
+    get:
+      operationId: searchItems
+      tags: [items]
+      summary: Search with a required query parameter
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "200":
+          description: Matches.
+          headers:
+            X-Total-Count:
+              description: Total matches (documentation only; Core exposes no response headers).
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/item_list" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "500": { description: The server failed without a body. }
+      x-apixa: { resource: items, name: searchItems }
+  /items/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      operationId: getItem
+      tags: [items]
+      summary: Get an item with a range success and an inline error body
+      responses:
+        2XX:
+          description: The item.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "404":
+          description: Not found (inline schema).
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [code]
+                properties:
+                  code: { type: string, maxLength: 40 }
+      x-apixa: { resource: items, builtin: getById }
+  /items/{id}/notes:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: addNote
+      tags: [items]
+      summary: Add a note (OAuth scope, Idempotency-Key)
+      security:
+        - oauth: ["notes:write"]
+      parameters:
+        - {
+            name: Idempotency-Key,
+            in: header,
+            required: false,
+            schema: { type: string, minLength: 8, maxLength: 64 },
+          }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewNote" }
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Note" }
+      x-apixa: { resource: items, name: addNote }
+  /items/{id}/role:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      operationId: readRole
+      tags: [items]
+      summary: The role of an item (the response is a nested $ref pointer)
+      responses:
+        "200":
+          description: The role.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item/properties/role" }
+      x-apixa: { resource: items, name: readRole }
+  /items-archive:
+    get:
+      operationId: listArchived
+      tags: [archive]
+      summary: Archived items (public, and /items-archive is NOT under /items)
+      security: []
+      responses:
+        "200":
+          description: Archived.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/itemList" }
+      x-apixa: { resource: archive, name: listArchived }
+components:
+  securitySchemes:
+    apiKey: { type: apiKey, name: X-Key, in: header }
+    oauth:
+      type: oauth2
+      flows:
+        authorizationCode:
+          authorizationUrl: https://edge.test/oauth/authorize
+          tokenUrl: https://edge.test/oauth/token
+          scopes:
+            "notes:read": Read notes.
+            "notes:write": Write notes.
+  responses:
+    Unauthorized:
+      description: Missing or invalid credentials.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+  schemas:
+    Item:
+      type: object
+      additionalProperties: false
+      required: [id, name, role]
+      properties:
+        id: { type: integer }
+        name: { type: string, maxLength: 100 }
+        role: { enum: [admin, member] }
+        tags:
+          { type: array, maxItems: 5, uniqueItems: true, items: { type: string, maxLength: 20 } }
+    NewItem:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 100 }
+    Note:
+      type: object
+      additionalProperties: false
+      required: [id, text]
+      properties:
+        id: { type: integer }
+        text: { type: string, maxLength: 500 }
+    NewNote:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string, maxLength: 500 }
+    item_list: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Item" } }
+    itemList: { type: array, maxItems: 10, items: { $ref: "#/components/schemas/Item" } }
+    Problem:
+      type: object
+      required: [title, status]
+      properties:
+        title: { type: string, maxLength: 200 }
+        status: { type: integer }
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { type: string, maxLength: 40 }
+        message: { type: string, maxLength: 500 }
+x-apixa:
+  profile: "1"
+  resources:
+    items: { path: /items, idKey: id }
+    archive: { path: /items-archive }

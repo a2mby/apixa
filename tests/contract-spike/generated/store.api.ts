@@ -22,13 +22,15 @@ export const ApiErrorSchema = fromJsonSchemaValidator(V.ApiError);
 export const ProductSchema = fromJsonSchemaValidator(V.Product);
 export const UserSchema = fromJsonSchemaValidator(V.User);
 export const UsersErrorSchema = fromJsonSchemaValidator(V.users_error);
-export const ListUsersQuerySchema = fromJsonSchemaValidator(V.listUsers_query, { optional: true });
+export const ListUsersQuerySchema = fromJsonSchemaValidator(V.listUsers_query, {
+  acceptUndefined: true,
+});
 export const CreateUserSchema = fromJsonSchemaValidator(V.CreateUser);
 export const UpdateUserSchema = fromJsonSchemaValidator(V.UpdateUser);
 export const ArchiveRequestSchema = fromJsonSchemaValidator(V.ArchiveRequest);
 export const ArchiveResponseSchema = fromJsonSchemaValidator(V.ArchiveResponse);
 
-/** Entity map for `defineApi<StoreApi>()`. */
+/** Entity map for `defineApi<…>()`. */
 export interface StoreApi {
   categories: Category;
   products: Product;
@@ -41,6 +43,7 @@ export const storeConfig = {
   resources: {
     categories: {
       path: "/categories",
+      idKey: "id",
       schema: { response: CategorySchema, error: ApiErrorSchema },
       operations: {
         preset: [],
@@ -50,6 +53,7 @@ export const storeConfig = {
     },
     products: {
       path: "/products",
+      idKey: "id",
       schema: { response: ProductSchema, error: ApiErrorSchema },
       operations: {
         preset: [],
@@ -59,6 +63,7 @@ export const storeConfig = {
     },
     users: {
       path: "/users",
+      idKey: "id",
       schema: { response: UserSchema, error: UsersErrorSchema },
       operations: {
         preset: [],
@@ -77,68 +82,111 @@ export const storeConfig = {
   },
 } as const satisfies ApiRootConfig;
 
-/** Contract metadata Core has no config key for (descriptions, deprecation, security requirements). */
+/** Contract facts Core has no config key for: ids, descriptions, deprecation, tags and the FULL security requirements (scopes included). */
 export const operationMeta = {
   "categories.getAll": {
     operationId: "listCategories",
+    method: "GET",
+    path: "/categories",
     summary: "List category trees",
     deprecated: false,
-    security: [["bearerAuth"]],
+    tags: ["categories"],
+    security: [{ bearerAuth: [] }],
   },
   "categories.getById": {
     operationId: "getCategory",
+    method: "GET",
+    path: "/categories/{id}",
     summary: "Get a category tree",
     deprecated: false,
-    security: [["bearerAuth"]],
+    tags: ["categories"],
+    security: [{ bearerAuth: [] }],
   },
   "products.getAll": {
     operationId: "listProducts",
+    method: "GET",
+    path: "/products",
     summary: "List products (public)",
     deprecated: false,
+    tags: ["products"],
     security: [],
   },
   "products.getById": {
     operationId: "getProduct",
+    method: "GET",
+    path: "/products/{id}",
     summary: "Get a product (public)",
     deprecated: false,
+    tags: ["products"],
     security: [],
   },
   "users.getAll": {
     operationId: "listUsers",
+    method: "GET",
+    path: "/users",
     summary: "List users",
     deprecated: false,
-    security: [["bearerAuth"]],
+    tags: ["users"],
+    security: [{ bearerAuth: [] }],
   },
   "users.create": {
     operationId: "createUser",
+    method: "POST",
+    path: "/users",
     summary: "Create a user",
     deprecated: false,
-    security: [["bearerAuth"]],
+    tags: ["users"],
+    security: [{ bearerAuth: [] }],
   },
   "users.getById": {
     operationId: "getUser",
+    method: "GET",
+    path: "/users/{id}",
     summary: "Get a user",
     deprecated: false,
-    security: [["bearerAuth"]],
+    tags: ["users"],
+    security: [{ bearerAuth: [] }],
   },
   "users.update": {
     operationId: "updateUser",
+    method: "PUT",
+    path: "/users/{id}",
     summary: "Replace a user",
     deprecated: false,
-    security: [["bearerAuth"]],
+    tags: ["users"],
+    security: [{ bearerAuth: [] }],
   },
   "users.delete": {
     operationId: "deleteUser",
+    method: "DELETE",
+    path: "/users/{id}",
     summary: "Delete a user",
     deprecated: false,
-    security: [["bearerAuth"]],
+    tags: ["users"],
+    security: [{ bearerAuth: [] }],
   },
   "users.archive": {
     operationId: "archiveUser",
+    method: "POST",
+    path: "/users/{id}/archive",
     summary: "Archive a user (not a CRUD builtin)",
     deprecated: false,
-    security: [["bearerAuth"]],
+    tags: ["users"],
+    security: [{ bearerAuth: [] }],
   },
 } as const;
+
+/** The contract's security SCHEMES (descriptions only: Core never authenticates from a contract). */
+export const securitySchemes = {
+  bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
+} as const;
+
+/** Every `servers` entry; the first one is `baseURL`. */
+export const contractServers = [
+  { url: "https://api.store.test", description: "Test server" },
+] as const;
+
+/** Accepted-but-not-enforced contract facts the generator reports instead of dropping them. */
+export const contractWarnings = [] as const;
 
 export const store = defineApi<StoreApi>()(storeConfig);

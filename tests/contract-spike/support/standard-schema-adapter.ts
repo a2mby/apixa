@@ -48,9 +48,21 @@ export interface FromJsonSchemaOptions {
   readonly unions?: "all" | "best";
   /**
    * Core validates a missing body/query as `undefined` (no silent `{}`). JSON Schema cannot express
-   * "undefined", so `optional: true` accepts `undefined` and returns `{ value: undefined }`.
+   * "undefined", so `optional: true` accepts `undefined` and returns `{ value: undefined }`, and the schema's TYPES
+   * include `undefined` too. Use it for a request BODY that may be omitted (a positional argument).
    */
   readonly optional?: boolean;
+  /**
+   * Runtime-only variant of `optional`: accepts `undefined` but leaves the types alone. Use it for a QUERY whose
+   * parameters are all optional: Core already types `query` as an optional property, so adding `undefined` to the
+   * schema type would change the generated client's type.
+   */
+  readonly acceptUndefined?: boolean;
+  /**
+   * Upper bound on the issues returned (default 100). Defence in depth for `allErrors` validators: one hostile
+   * response must not become an unbounded error object that is stored, logged or re-thrown.
+   */
+  readonly maxIssues?: number;
   /** Override per-error message formatting. `received` is the value found at the issue path. */
   readonly message?: (error: AjvLikeError, received: unknown) => string | undefined;
 }
@@ -187,16 +199,34 @@ export function assertNonMutatingAjv(ajv: { opts: Record<string, unknown> }): vo
 // (e.g. when called inline inside `schema: { body: fromJsonSchemaValidator(...) }`), which silently turned the body type into `unknown`.
 export function fromJsonSchemaValidator<Output, Input = Output>(
   validate: AjvLikeValidate<Output>,
+  options: FromJsonSchemaOptions & { readonly optional: true },
+): StandardSchemaV1<NoInfer<Input> | undefined, Output | undefined>;
+export function fromJsonSchemaValidator<Output, Input = Output>(
+  validate: AjvLikeValidate<Output>,
+  options?: FromJsonSchemaOptions,
+): StandardSchemaV1<NoInfer<Input>, Output>;
+export function fromJsonSchemaValidator<Output, Input = Output>(
+  validate: AjvLikeValidate<Output>,
   options: FromJsonSchemaOptions = {},
-): StandardSchemaV1<NoInfer<Input>, Output> {
+): StandardSchemaV1<NoInfer<Input> | undefined, Output | undefined> {
   const guard = options.mutationGuard ?? "none";
   const run = (value: unknown): StandardSchemaResult<Output> => {
-    if (value === undefined && options.optional === true) return { value: undefined as Output };
+    if (value === undefined && (options.optional === true || options.acceptUndefined === true))
+      return { value: undefined as Output };
     let subject = value;
     let before: string | undefined;
     if (guard === "clone") subject = structuredClone(value);
     else if (guard === "detect") before = JSON.stringify(value);
-    const ok = validate(subject);
+    let ok: boolean;
+    try {
+      ok = validate(subject);
+    } catch (error) {
+      // A recursive schema validated against a hostile, deeply nested payload overflows the stack. Fail CLOSED with an
+      // ordinary validation issue instead of an untyped RangeError escaping from Core's schema step.
+      if (error instanceof RangeError)
+        return { issues: [{ message: "Value is nested too deeply to validate" }] };
+      throw error;
+    }
     if (guard === "detect" && JSON.stringify(value) !== before) {
       throw new Error(
         "JSON Schema validator mutated its input (coerceTypes/useDefaults/removeAdditional?)",
@@ -207,7 +237,9 @@ export function fromJsonSchemaValidator<Output, Input = Output>(
     const errors = options.unions === "best" ? collapseUnions(raw) : raw;
     const seen = new Set<string>();
     const issues: StandardSchemaIssue[] = [];
+    const limit = options.maxIssues ?? 100;
     for (const e of errors) {
+      if (issues.length >= limit) break;
       const path = pathOf(e, value);
       const received = valueAt(value, pointerToPath(e.instancePath, value));
       const message = options.message?.(e, received) ?? messageOf(e, received);
@@ -226,7 +258,7 @@ export function fromJsonSchemaValidator<Output, Input = Output>(
       vendor: options.vendor ?? "apixa-json-schema",
       validate: run,
       // Phantom: carries Input/Output for InferSchemaInput/Output. Never read at runtime.
-      types: undefined as unknown as { input: Input; output: Output },
+      types: undefined as unknown as { input: Input | undefined; output: Output | undefined },
     },
   };
 }

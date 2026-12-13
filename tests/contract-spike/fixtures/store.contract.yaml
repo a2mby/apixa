@@ -225,17 +225,17 @@ components:
       required: [id, email, name, deletedAt, role]
       properties:
         id: { type: integer }
-        email: { type: string, format: email }
+        email: { type: string, format: email, maxLength: 254 }
         name: { type: string }
         nickname: { type: string }
-        deletedAt: { type: [string, "null"], format: date-time }
+        deletedAt: { type: [string, "null"], format: date-time, maxLength: 64 }
         role: { $ref: "#/components/schemas/Role" }
     CreateUser:
       type: object
       additionalProperties: false
       required: [email, name, role]
       properties:
-        email: { type: string, format: email }
+        email: { type: string, format: email, maxLength: 254 }
         name: { type: string }
         nickname: { type: string }
         role: { $ref: "#/components/schemas/Role" }
@@ -243,7 +243,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        email: { type: string, format: email }
+        email: { type: string, format: email, maxLength: 254 }
         name: { type: string }
         nickname: { type: string }
         role: { $ref: "#/components/schemas/Role" }
@@ -280,7 +280,7 @@ components:
       type: object
       required: [archivedAt, user]
       properties:
-        archivedAt: { type: string, format: date-time }
+        archivedAt: { type: string, format: date-time, maxLength: 64 }
         user: { $ref: "#/components/schemas/User" }
     ApiError:
       type: object
