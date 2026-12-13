@@ -185,6 +185,12 @@ export const securitySchemes = {
   },
 } as const;
 
+/** Resource facts the contract DESCRIBES (idKey is also in the config; envelope and pagination are NOT enforced by Core). */
+export const contractResources = {
+  items: { path: "/items", idKey: "id" },
+  archive: { path: "/items-archive" },
+} as const;
+
 /** Every `servers` entry; the first one is `baseURL`. */
 export const contractServers = [{ url: "https://edge.test", description: "Test server" }] as const;
 

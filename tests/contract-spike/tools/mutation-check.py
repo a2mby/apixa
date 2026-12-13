@@ -16,6 +16,10 @@ muts=[
  ("path-param constraints unchecked", "contract-profile.ts", 'if (constraints.length)\n          report(\n            "APX036",\n            pAt,\n            `path parameter', 'if (false)\n          report(\n            "APX036",\n            pAt,\n            `path parameter'),
  ("list builtin treated as covered despite maxItems", "contract-plan.ts", 'Object.keys(schema).every((k) => k === "type" || k === "items" || DESCRIPTIVE_KEYS.has(k))', 'true'),
  ("constName folds digits", "contract-plan.ts", '/_([A-Za-z])/g', '/_(\\w)/g'),
+ ("a nullable builtin (getBy) treated as list-covered", "contract-plan.ts", '  getAll: "list",', '  getAll: "list",\n  getBy: "list",'),
+ ("contract name not checked against generated identifiers", "contract-plan.ts", '    RESERVED_WORDS.has(options.name) ||\n    GENERATED_IDENTIFIERS.has(options.name)', '    RESERVED_WORDS.has(options.name)'),
+ ("secure is no longer the default", "contract-profile.ts", 'options.secure !== false', 'options.secure === true'),
+ ("profile accepted without semver", "contract-profile.ts", '!/^1\\.\\d+\\.\\d+$/.test(String(hints.profile))', 'false'),
  ("contractServers not reserved", "contract-profile.ts", '  "contractServers",\n', ''),
  ("OAuth scopes dropped", "contract-plan.ts", "      security: op.security ?? doc.security ?? [],", "      security: (op.security ?? doc.security ?? []).map((r: any) => Object.fromEntries(Object.keys(r).map((k) => [k, []]))),"),
 ]

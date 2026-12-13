@@ -60,6 +60,9 @@ export interface PlannedResource {
   name: string;
   path: string;
   idKey?: string;
+  /** Described contract facts, carried in the sidecar and NOT enforced by Core. */
+  envelope?: Obj;
+  pagination?: Obj;
   entity?: string;
   errorExport?: string;
   operations: PlannedOperation[];
@@ -219,6 +222,12 @@ export function planContract(
         path: resourceHints[resourceName].path,
         ...(resourceHints[resourceName].idKey !== undefined
           ? { idKey: resourceHints[resourceName].idKey }
+          : {}),
+        ...(resourceHints[resourceName].envelope !== undefined
+          ? { envelope: resourceHints[resourceName].envelope }
+          : {}),
+        ...(resourceHints[resourceName].pagination !== undefined
+          ? { pagination: resourceHints[resourceName].pagination }
           : {}),
         operations: [],
       };
@@ -572,6 +581,13 @@ export function emitApiModule(
   );
   w(
     `export const securitySchemes = ${JSON.stringify(describeSchemes(plan.securitySchemes))} as const;`,
+  );
+  w();
+  w(
+    "/** Resource facts the contract DESCRIBES (idKey is also in the config; envelope and pagination are NOT enforced by Core). */",
+  );
+  w(
+    `export const contractResources = ${JSON.stringify(Object.fromEntries(plan.resources.map((r) => [r.name, { path: r.path, ...(r.idKey ? { idKey: r.idKey } : {}), ...(r.envelope ? { envelope: r.envelope } : {}), ...(r.pagination ? { pagination: r.pagination } : {}) }])))} as const;`,
   );
   w();
   w("/** Every `servers` entry; the first one is `baseURL`. */");

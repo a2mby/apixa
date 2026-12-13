@@ -155,7 +155,7 @@ export interface Components {
 /* ---------- Apixa-only hints (ignored by every other tool) ---------- */
 export interface ApixaContractHints {
   /** Revision of this profile, so Apixa can evolve it independently of OpenAPI. */
-  profile?: "1";
+  profile?: `1.${number}.${number}`;
   /** Resource grouping and entity facts, keyed by resource name. */
   resources?: Record<string, ApixaResourceHint>;
 }

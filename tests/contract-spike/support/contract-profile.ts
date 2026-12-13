@@ -35,7 +35,10 @@ export interface Diagnostic {
 
 /** code -> what it means. The documentation table in the README is generated from the same facts. */
 export const PROFILE_RULES = {
-  APX001: ["error", "document version: `openapi` must be 3.1.x (3.2 is an open decision)"],
+  APX001: [
+    "error",
+    "document version: `openapi` must be 3.1.x (3.2 is revisited later; ADR 009 decision 2)",
+  ],
   APX002: ["error", "the contract must be plain JSON data"],
   APX003: [
     "error",
@@ -80,10 +83,13 @@ export const PROFILE_RULES = {
   APX054: ["error", "`default` is the only response, so success cannot be told from failure"],
   APX060: ["error", "security requirement names an undeclared scheme or invalid scheme"],
   APX061: ["error", "OAuth scope not declared by the scheme"],
-  APX070: ["error", "x-apixa hint reserved but not generated yet (envelope, pagination)"],
+  APX070: [
+    "warning",
+    "x-apixa envelope/pagination are described contract facts: carried in the sidecar, NOT enforced by Core",
+  ],
   APX071: ["error", "resource hint invalid or inconsistent"],
   APX072: ["warning", "resource declared in x-apixa.resources but used by no operation"],
-  APX073: ["error", "x-apixa.profile revision not supported"],
+  APX073: ["error", "x-apixa.profile is not a supported semantic version (1.x.y)"],
   APX080: ["error", "unsupported JSON Schema dialect ($schema)"],
   APX081: [
     "error",
@@ -93,7 +99,7 @@ export const PROFILE_RULES = {
   APX083: ["error", "`pattern` is invalid, too long or looks catastrophic (ReDoS heuristic)"],
   APX084: [
     "warning",
-    "unbounded input for an expensive keyword (format/pattern without maxLength, uniqueItems without maxItems, patternProperties without propertyNames); an error with `secure: true`",
+    "unbounded input for an expensive keyword (format/pattern without maxLength, uniqueItems without maxItems, patternProperties without propertyNames); an ERROR unless `secure: false` is passed explicitly",
   ],
   APX093: ["error", "servers[0].url must be a concrete absolute http(s) URL"],
   APX090: ["warning", "response headers are documentation only: Core exposes no response headers"],
@@ -103,7 +109,10 @@ export type ProfileCode = keyof typeof PROFILE_RULES;
 export interface ProfileOptions {
   /** Core's builtin conventions (method + relative path), used to verify `x-apixa.builtin`. */
   builtins?: Record<string, { method: string; path: string }>;
-  /** Treat unbounded expensive keywords (APX084) as errors. */
+  /**
+   * Treat unbounded expensive keywords (APX084) as errors. DEFAULT: true. `false` is an explicit, loud opt-out
+   * (`--allow-unbounded` in the generator); production generation must not use it.
+   */
   secure?: boolean;
 }
 
@@ -233,6 +242,7 @@ export const GENERATED_IDENTIFIERS = new Set([
   "securitySchemes",
   "contractWarnings",
   "contractServers",
+  "contractResources",
   "Promise",
   "Record",
   "NonNullable",
@@ -327,7 +337,7 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
   const out: Diagnostic[] = [];
   const report = (code: ProfileCode, path: string, message: string) => {
     let severity: Severity = PROFILE_RULES[code][0];
-    if (code === "APX084" && options.secure) severity = "error";
+    if (code === "APX084" && options.secure !== false) severity = "error";
     out.push({ code, severity, path, message });
   };
 
@@ -347,7 +357,7 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
     report(
       "APX001",
       "$.openapi",
-      `openapi must be 3.1.x (got ${JSON.stringify(doc.openapi)}); OpenAPI 3.2 is not accepted until the 3.1-vs-3.2 decision is made`,
+      `openapi must be 3.1.x (got ${JSON.stringify(doc.openapi)}); OpenAPI 3.2 is not accepted until 3.2 is revisited (ADR 009 decision 2)`,
     );
   }
   if (!isObj(doc.paths)) {
@@ -355,11 +365,11 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
     return out;
   }
   const hints = doc["x-apixa"] as Obj | undefined;
-  if (hints?.profile !== undefined && hints.profile !== "1")
+  if (hints?.profile !== undefined && !/^1\.\d+\.\d+$/.test(String(hints.profile)))
     report(
       "APX073",
       "$.x-apixa.profile",
-      `unsupported profile revision ${JSON.stringify(hints.profile)} (supported: "1")`,
+      `unsupported profile version ${JSON.stringify(hints.profile)}: the profile is semantically versioned MAJOR.MINOR.PATCH and this reader supports 1.x.y`,
     );
 
   /* ---- 1. references: every $ref is local, resolvable, of the right kind, and not an alias cycle ---- */
@@ -592,7 +602,7 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
         report(
           "APX070",
           `${at}.${k}`,
-          `x-apixa ${k} is part of the proposed model but is not generated in Phase 1; it is rejected rather than silently ignored`,
+          `x-apixa ${k} is carried in the generated sidecar (contractResources) as a contract fact; Core does not enforce or implement it`,
         );
   }
 

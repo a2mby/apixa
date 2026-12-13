@@ -12,6 +12,6 @@ Architecture decision records. Each file is Context, Decision, and Consequences.
 | 006 | [Per-operation schema](./006-operation-schema-and-simplified-api-state.md) | `schema` on operations and a flat `ApiState`                                                                  |
 | 007 | [Unified v3 contract](./ADR-007-apixa-v3-unified-api-contract.md)          | v3 operations, responses, reliability, and call shapes                                                        |
 | 008 | [Unified advanced settings](./008-unified-advanced-settings.md)            | One `settings` input resolved through the existing layer rules                                                |
-| 009 | [Universal API contracts](./009-universal-api-contracts.md)                | Proposed: a restricted OpenAPI 3.1 contract drives generated types, validators and the existing `defineApi()` |
+| 009 | [Universal API contracts](./009-universal-api-contracts.md)                | Accepted (spike only): a restricted OpenAPI 3.1 contract drives generated types, validators and `defineApi()` |
 
 The human guide for ADR-006 is [Schemas and ApiState](../guides/features/schemas.md). The v2-to-v3 upgrade guide is [Migrating from Apixa v2 to v3](../guides/migrations/v2-to-v3.md).

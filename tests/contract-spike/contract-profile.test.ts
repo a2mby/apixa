@@ -15,7 +15,7 @@ import {
 import type { ProfileCode, ProfileOptions } from "./support/contract-profile.ts";
 
 const read = (name: string) =>
-  JSON.parse(readFileSync(new URL(`./fixtures/${name}.contract.json`, import.meta.url), "utf8"));
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}.apixa.json`, import.meta.url), "utf8"));
 const fresh = (name: "store" | "edge" = "store"): any => structuredClone(read(name));
 const options: ProfileOptions = { builtins: BUILTIN_CONVENTIONS };
 const planOptions = {
@@ -449,7 +449,12 @@ const CASES: [ProfileCode, string, () => any][] = [
     "a resource no operation uses",
     store((d) => (d["x-apixa"].resources.ghosts = { path: "/ghosts" })),
   ],
-  ["APX073", "an unknown profile revision", store((d) => (d["x-apixa"].profile = "2"))],
+  [
+    "APX073",
+    "an unsupported profile major version",
+    store((d) => (d["x-apixa"].profile = "2.0.0")),
+  ],
+  ["APX073", "the pre-semver profile marker", store((d) => (d["x-apixa"].profile = "1"))],
   [
     "APX080",
     "a draft-07 $schema",
@@ -577,17 +582,48 @@ describe("every unsupported or unsafe construct is reported, never silently igno
     expect(errorsOf(validateProfile(fresh("store"), options))).toEqual([]);
   });
 
-  it("APX084 is a warning by default and an ERROR in secure mode", () => {
+  it("secure is the DEFAULT: an unbounded expensive keyword (APX084) is an ERROR, and only an explicit opt-out makes it a warning", () => {
     const doc = fresh("store");
     delete doc.components.schemas.User.properties.email.maxLength;
-    const lax = validateProfile(doc, options).filter((d) => d.code === "APX084");
-    expect(lax.length).toBeGreaterThan(0);
-    expect(lax.every((d) => d.severity === "warning")).toBe(true);
-    expect(
-      validateProfile(doc, { ...options, secure: true })
-        .filter((d) => d.code === "APX084")
-        .every((d) => d.severity === "error"),
-    ).toBe(true);
+    const byDefault = validateProfile(doc, options).filter((d) => d.code === "APX084");
+    expect(byDefault.length).toBeGreaterThan(0);
+    expect(byDefault.every((d) => d.severity === "error")).toBe(true);
+    expect(planContract(doc, planOptions).plan).toBeUndefined();
+    const optedOut = validateProfile(doc, { ...options, secure: false }).filter(
+      (d) => d.code === "APX084",
+    );
+    expect(optedOut.every((d) => d.severity === "warning")).toBe(true);
+    expect(planContract(doc, { ...planOptions, secure: false }).plan).toBeDefined();
+  });
+
+  it("the generator makes the opt-out explicit and loud, and keeps --all-errors out of production", () => {
+    const source = readFileSync(new URL("./tools/generate.mjs", import.meta.url), "utf8");
+    expect(source).toMatch(/const secure = !flag\("--allow-unbounded"\)/);
+    expect(source).toMatch(/WARNING: --allow-unbounded bypasses the secure profile/);
+    expect(source).toMatch(/NODE_ENV === "production"/);
+    expect(source).toMatch(/--all-errors is development-only/);
+  });
+
+  it("the profile version is semantic: 1.x.y is read, anything else is rejected", () => {
+    for (const ok of ["1.0.0", "1.4.12"]) {
+      const doc = fresh("store");
+      doc["x-apixa"].profile = ok;
+      expect(codesOf(doc), ok).not.toContain("APX073");
+    }
+    for (const bad of ["1", "2.0.0", "1.0", "1.x.0", "v1.0.0", 1]) {
+      const doc = fresh("store");
+      doc["x-apixa"].profile = bad;
+      expect(codesOf(doc), String(bad)).toContain("APX073");
+    }
+  });
+
+  it("envelope and pagination are described facts: a warning, never an error", () => {
+    const doc = fresh("store");
+    doc["x-apixa"].resources.users.envelope = { unwrap: "data" };
+    doc["x-apixa"].resources.users.pagination = { strategy: "page" };
+    const found = validateProfile(doc, options).filter((d) => d.code === "APX070");
+    expect(found).toHaveLength(2);
+    expect(found.every((d) => d.severity === "warning")).toBe(true);
   });
 
   it("a warning never blocks planning; an error always does", () => {
@@ -605,6 +641,29 @@ describe("the documentation cannot drift from the rules", () => {
   const readme = readFileSync(new URL("./README.md", import.meta.url), "utf8");
   it("README lists every profile code", () => {
     for (const code of Object.keys(PROFILE_RULES)) expect(readme, code).toContain(`\`${code}\``);
+  });
+  it("README and ADR 009 agree on the finalized decisions", () => {
+    const adr = readFileSync(
+      new URL("../../docs/decisions/009-universal-api-contracts.md", import.meta.url),
+      "utf8",
+    );
+    for (const [needle, where] of [
+      [".apixa.yaml", "both"],
+      ["3.1.x", "both"],
+      ["--all-errors", "both"],
+      ["x-apixa.profile", "both"],
+      ["openapi-typescript", "both"],
+      ["multipart", "both"],
+    ] as const) {
+      expect(adr, `ADR mentions ${needle}`).toContain(needle);
+      expect(readme.toLowerCase(), `README mentions ${needle}`).toContain(needle.toLowerCase());
+      void where;
+    }
+    expect(adr).toMatch(/Status: \*\*accepted for the initial M1 profile; spike only\.\*\*/);
+    expect(adr).not.toMatch(/Status: \*\*proposed\*\*/);
+    expect(readme).toMatch(/experimental spike/i);
+    expect(readme).not.toMatch(/production[- ]ready/i);
+    expect(adr).toMatch(/not a\s+production contract compiler/);
   });
   it("README does not mention a code the profile does not define", () => {
     for (const [, code] of readme.matchAll(/`(APX\d{3})`/g))

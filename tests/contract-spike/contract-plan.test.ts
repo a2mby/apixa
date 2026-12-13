@@ -17,7 +17,7 @@ import type { ContractPlan, PlanOptions } from "./support/contract-plan.ts";
 import { GENERATED_IDENTIFIERS, IDENTIFIER, errorsOf } from "./support/contract-profile.ts";
 
 const read = (name: string) =>
-  JSON.parse(readFileSync(new URL(`./fixtures/${name}.contract.json`, import.meta.url), "utf8"));
+  JSON.parse(readFileSync(new URL(`./fixtures/${name}.apixa.json`, import.meta.url), "utf8"));
 const opts = (name: string): PlanOptions => ({
   name,
   builtins: BUILTIN_CONVENTIONS,
@@ -563,5 +563,119 @@ describe("Bugbot (re-review) #3: constant names are always valid identifiers", (
       };
     });
     expect(emitApiModule(plan, opts("edge"))).not.toMatch(/export const \d/);
+  });
+});
+
+describe("Phase 1 finalization: more regression coverage", () => {
+  const constrained = (extra: Record<string, unknown>) =>
+    planOf("store", (d) => {
+      Object.assign(
+        d.paths["/users"].get.responses["200"].content["application/json"].schema,
+        extra,
+      );
+    });
+  it.each([
+    ["maxItems", { maxItems: 5 }],
+    ["minItems", { minItems: 1 }],
+    ["uniqueItems", { uniqueItems: true, maxItems: 50 }],
+    ["contains", { contains: { $ref: "#/components/schemas/User" } }],
+    ["prefixItems", { prefixItems: [{ $ref: "#/components/schemas/User" }] }],
+  ])("a list builtin with array-level `%s` keeps its OWN response validator", (_name, extra) => {
+    expect(operation(constrained(extra), "users", "getAll").response?.export).toBe(
+      "listUsers_response",
+    );
+  });
+  it("documentation-only keywords on the array do not force an extra validator", () => {
+    const plan = constrained({ description: "all users", title: "Users" });
+    const text = emitApiModule(plan, opts("store"));
+    expect(text).not.toMatch(/getAll: \{[^}]*response:/);
+  });
+  it.each(["getMany", "createMany"])(
+    "%s is a LIST-mode builtin: a bare array of the entity is covered",
+    (builtin) => {
+      expect(ENTITY_SCHEMA_MODE[builtin]).toBe("list");
+    },
+  );
+  it.each(["getBy", "findFirst", "count", "exists", "delete", "deleteMany"])(
+    "%s has no entity mode we rely on, so its response is never treated as covered",
+    (builtin) => {
+      expect(ENTITY_SCHEMA_MODE[builtin]).toBeUndefined();
+    },
+  );
+  it("an entity-mode builtin returning an array is not covered", () => {
+    const plan = planOf("store", (d) => {
+      d.paths["/users/{id}"].get.responses["200"].content["application/json"].schema = {
+        type: "array",
+        items: { $ref: "#/components/schemas/User" },
+      };
+    });
+    expect(operation(plan, "users", "getById").response?.export).toBe("getUser_response");
+  });
+  it("every identifier the module declares is reserved: contract names, components, derived validators", () => {
+    for (const name of [
+      "operationMeta",
+      "securitySchemes",
+      "contractServers",
+      "contractWarnings",
+      "contractResources",
+      "defineApi",
+      "fromJsonSchemaValidator",
+    ]) {
+      expect(
+        errorsOf(
+          planContract(structuredClone(read("store")), { ...opts("store"), name }).diagnostics,
+        ).map((d) => d.code),
+        `name ${name}`,
+      ).toContain("APX025");
+      const d = structuredClone(read("store"));
+      d.components.schemas[name] = { type: "string", maxLength: 3 };
+      expect(
+        errorsOf(planContract(d, opts("store")).diagnostics).length,
+        `component ${name}`,
+      ).toBeGreaterThan(0);
+      const r = structuredClone(read("store"));
+      r["x-apixa"].resources[name] = { path: "/zzz" };
+      expect(
+        errorsOf(planContract(r, opts("store")).diagnostics).length,
+        `resource ${name}`,
+      ).toBeGreaterThan(0);
+    }
+  });
+  it("two different names that normalize to one constant stay distinct, stable and valid", () => {
+    const names = ["foo_bar", "fooBar", "Foo_bar", "_foo_bar", "FooBar"];
+    expect(new Set(names.map(constName)).size).toBeLessThan(names.length); // they DO normalize together
+    const plan = planOf("edge", (d) => {
+      for (const n of names) d.components.schemas[n] = { type: "string", maxLength: 3 };
+      names.forEach((n, i) => {
+        d.paths[`/items/{id}/c${i}`] = {
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+          get: {
+            operationId: `readC${i}`,
+            responses: {
+              "200": {
+                description: "x",
+                content: { "application/json": { schema: { $ref: `#/components/schemas/${n}` } } },
+              },
+            },
+            "x-apixa": { resource: "items", name: `readC${i}` },
+          },
+        };
+      });
+    });
+    const text = emitApiModule(plan, opts("edge"));
+    const consts = [...text.matchAll(/^export const (\w+) =/gm)].map((m) => m[1]!);
+    expect(new Set(consts).size).toBe(consts.length);
+    for (const c of consts) expect(c).toMatch(IDENTIFIER);
+    expect(emitApiModule(plan, opts("edge"))).toBe(text);
+  });
+  it("envelope and pagination facts are carried in the sidecar, not in the Core config", () => {
+    const plan = planOf("store", (d) => {
+      d["x-apixa"].resources.users.pagination = { strategy: "page", params: { page: "page" } };
+    });
+    const text = emitApiModule(plan, opts("store"));
+    expect(text).toMatch(/contractResources = \{[^;]*"pagination":\{"strategy":"page"/);
+    expect(
+      text.slice(text.indexOf("storeConfig = {"), text.indexOf("as const satisfies")),
+    ).not.toContain("pagination");
   });
 });

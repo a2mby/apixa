@@ -181,6 +181,13 @@ export const securitySchemes = {
   bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
 } as const;
 
+/** Resource facts the contract DESCRIBES (idKey is also in the config; envelope and pagination are NOT enforced by Core). */
+export const contractResources = {
+  categories: { path: "/categories", idKey: "id" },
+  products: { path: "/products", idKey: "id" },
+  users: { path: "/users", idKey: "id" },
+} as const;
+
 /** Every `servers` entry; the first one is `baseURL`. */
 export const contractServers = [
   { url: "https://api.store.test", description: "Test server" },

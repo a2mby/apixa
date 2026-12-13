@@ -1,8 +1,9 @@
-# 009 — Universal API contracts (proposed, from the Phase 1 spike)
+# 009 — Universal API contracts (M1 profile decisions, from the Phase 1 spike)
 
-Status: **proposed**. Nothing in this record is implemented in the published package. The evidence is a spike under
-[`tests/contract-spike/`](../../tests/contract-spike/README.md); every decision below still needs the owner's approval
-before it becomes scope. There is no v4 version folder yet and none is created by this record.
+Status: **accepted for the initial M1 profile; spike only.** The decisions below are the architecture direction approved
+by the owner. Nothing here is implemented in the published package, no v4 version folder exists, and the evidence is
+the experimental, unpublished spike under [`tests/contract-spike/`](../../tests/contract-spike/README.md), which is not a
+production contract compiler. Questions that are genuinely unresolved are listed at the end.
 
 ## Context
 
@@ -18,84 +19,142 @@ which static types **and** runtime validation can be produced, while `defineApi(
 
 - **A contract can drive the existing `defineApi()` with no Core change.** A generated module emits a literal config and
   calls `defineApi<Entities>()(config)`. The resulting client type is identical (strict `Equal`, compiled with `tsc`) to the
-  hand-written Zod client for 13 checks: resources, operations, inputs, outputs, path and query parameters, bodies,
-  responses, optional and nullable fields, a recursive schema, disabled operations, and builtin versus custom operations.
-  Four deliberately broken variants (no `as const`, lost nullability, no `preset`, a disabled operation) are rejected.
+  hand-written Zod client for 13 checks. Deliberately broken variants (no `as const`, lost nullability, no `preset`, a
+  disabled operation) are rejected.
 - **Types come from code generation, not from loading the file.** A JSON `import` widens literals and a runtime read is
-  untyped, so a typed client needs emitted TypeScript. No type-level contract parser is needed or used.
+  untyped, so a typed client needs emitted TypeScript.
 - **JSON Schema 2020-12 plus Ajv works for validation, with a build step.** Standalone generated validators are
   self-contained once bundled (no imports, no `new Function`, deterministic output) and run with code generation from
-  strings disabled. The committed 12-validator module is about 39 KB minified, 6.4 KB gzip (with the hardened options below).
-  Ajv at runtime is about 135 to 149 KB minified and needs `unsafe-eval`.
+  strings disabled, in a real browser under a CSP without `unsafe-eval` and in an edge runtime.
 - **Standard Schema V1 integration needs only an adapter.** Valid data keeps its reference, invalid data yields issues with
-  correct paths, nothing is mutated when Ajv's mutating options stay off, and types attach through the validator's
-  declaration. Core consumes it unchanged.
-- **The contract describes the wire; Core validates at fixed stages.** `schema.body` and `schema.query` see client-shaped
-  data before the request key transform, `schema.response` sees it after the response transform, and `schema.error` sees the
-  raw wire body. With no `transforms` the shapes coincide. This needs no Core change, but the generator must not emit
-  `transforms`, and an app that adds them owns the consequence.
-- **Mocking, file handling and TanStack Query are unaffected at runtime**, because they read only Core configuration and
-  operation metadata. Limits found: a mocked `create` cannot invent server-computed required fields; Core's compile-time check
-  rejects inline `mock` data for an entity with both an enum and a nullable field (the same for a hand-written Zod client, so
-  it is existing Core behavior, and the mock overlay must be applied untyped); and Core has one `schema.response` and one
-  `schema.error` per operation or resource, so status-specific responses collapse into a union.
+  correct paths, nothing is mutated, and types attach through the validator's declaration. Core consumes it unchanged.
+- **The contract describes the wire; Core validates at fixed stages.** `schema.body`/`schema.query` see client-shaped data
+  before the request key transform, `schema.response` after the response transform, and `schema.error` the raw wire body.
+  The generator must not emit `transforms`.
+- **Core has one `schema.response` per operation and one `schema.error` per resource**, so status-specific responses
+  collapse into a union, and the resource-level entity schema validates builtin results only per item. The generator
+  accounts for both.
+- **Mocking, file handling and TanStack Query are unaffected at runtime**, because they read only Core configuration.
 
-## Decision (proposed)
+## Decisions
 
-1. **Option C: the contract is a restricted OpenAPI 3.1 document.** It is valid OpenAPI, validated by the official 3.1
-   schema and linted by Redocly, with schemas in JSON Schema 2020-12 and optional `x-apixa` hints that every other tool
-   ignores. A fully native format was converted to OpenAPI by a 35-line script, so it would only be OpenAPI with different
-   spelling, while losing every existing tool.
-2. **The model is path-oriented.** Operations are method, path and `operationId`. Resources and builtin names (`getAll`,
-   `getById`) are an optional Apixa projection in `x-apixa` and are never the universal vocabulary. A builtin is emitted
-   only for an explicit hint verified against Core's convention table. An operation without a `builtin` hint becomes a custom
-   declarative operation (the committed `archive` operation; a variant with every `builtin` hint removed was also run once
-   and behaved the same). The cost: ids go through `options.params` instead of a positional argument, no entity type is
-   inferred from `getById`, and every operation on a mocked resource then fails with `MOCK_UNSUPPORTED`. The spike generator
-   still requires `x-apixa.resource` and never guesses one.
-3. **Schemas are JSON Schema 2020-12.** No new schema language.
-4. **Validation is Ajv-generated standalone validators behind a Standard Schema V1 adapter**, produced at build time.
-   Runtime Ajv remains an opt-in path for schemas that are not known at build time. The generated validators are
-   **fail-fast** (`allErrors` off: Ajv's own security guidance), count only **own** properties (`ownProperties`), and the
-   adapter caps issues and fails closed on a recursion overflow. See the README section "Ajv security" for the evidence.
-5. **TypeScript is generated** with an existing tool (`openapi-typescript`, which reads the contract unchanged) plus a small
-   custom emitter for the `defineApi` glue. `openapi-typescript` is an **experimental choice** (maintenance and
-   TypeScript 7 risks, exit criteria in the README); nothing else depends on it.
-6. **The profile is code, and a contract that leaves it is rejected, never partly honored.** `validateProfile()` returns
-   stable `APX0xx` diagnostics; every OpenAPI construct is mapped to Core, carried in the generated sidecar, or rejected.
-   The generator stops before emitting anything on an error. Accepted-but-unenforced facts are warnings recorded in
-   `contractWarnings`. The full table is in the spike README.
-7. **Composition stays plain object spread.** Policy (token provider, middleware, retry, transport, mocks, transforms) lives
-   in application TypeScript and is spread over the generated config. Security schemes, descriptions and deprecation travel
-   in a generated sidecar, because Core rejects unknown config keys.
-8. **Packaging follows ADR 005:** a subpath and a `bin` inside the single `apixa` package, no new public package, and the
-   generator's tools (YAML parser, Ajv, esbuild, openapi-typescript) as build-time dependencies, never Core dependencies.
+### Architecture (unchanged from the proposal)
+
+- **The contract is a restricted OpenAPI 3.1 document** (Option C): valid OpenAPI, schemas in JSON Schema 2020-12, plus
+  optional `x-apixa` hints that every other tool ignores. No new contract syntax.
+- **The model is path-oriented.** Operations are method, path and `operationId`. Resources and builtin names are an optional
+  Apixa projection in `x-apixa`, emitted only for an explicit hint verified against Core's convention table.
+- **Validation is Ajv-generated standalone validators behind a Standard Schema V1 adapter**, produced at build time. Ajv is
+  never a production runtime dependency.
+- **The profile is code.** `validateProfile()` returns stable `APX0xx` diagnostics. Every OpenAPI construct is mapped to
+  Core, carried in the generated sidecar, or rejected; **an unsupported construct is never silently dropped**. The generator
+  stops before emitting anything on an error.
+- **Composition stays plain object spread.** Policy (token provider, middleware, retry, transport, mocks, transforms) lives
+  in application TypeScript; descriptions, deprecation and security requirements travel in a generated sidecar.
+- **Packaging follows ADR 005:** a subpath and a `bin` inside the single `apixa` package, no new public package, and the
+  generator's tools as build-time dependencies, never Core dependencies.
+
+### 1. File format
+
+`.apixa.yaml` is the recommended authoring extension (`contracts/users.apixa.yaml`, `products.apixa.yaml`, ...).
+
+- Strict YAML 1.2: no anchors, aliases, merge keys or custom tags; duplicate keys are errors.
+- The loader normalizes to **deterministic, key-sorted JSON** internally.
+- JSON is a supported canonical interchange representation of the same document.
+- No new contract syntax is invented: the file is OpenAPI 3.1 plus `x-apixa`.
+
+### 2. OpenAPI version
+
+The initial M1 profile is restricted OpenAPI **3.1.x**. Unsupported 3.2 constructs (`QUERY`, `additionalOperations`,
+`in: querystring`, ...) are rejected. This is a restricted profile, **not** a claim of full OpenAPI compatibility. 3.2 is
+revisited when the tooling ecosystem supports it reliably; the generator's current type tool accepts 3.2 documents but
+silently omits 3.2-only constructs, which is exactly what the profile forbids.
+
+### 3. TypeScript generator
+
+`openapi-typescript` stays **experimental**. It is used in one place of the generator and read only through `components`
+and `operations` type paths, so it can be replaced without redesigning the contract model, the profile or the plan.
+TypeScript 7 compatibility (or replacement) is the exit criterion. It is a build-time dependency of the generator only,
+never a production dependency.
+
+### 4. Ajv security defaults
+
+- `allErrors: false` by default. `--all-errors` is an explicit, **development-only** opt-in, refused for production builds.
+- **Secure generation is the default**: unbounded `format`/`pattern` strings, `uniqueItems` and `patternProperties` are
+  errors, cross-checked against Ajv's own `json-schema-secure` meta-schema. An explicit, loud opt-out exists for
+  experiments; production generation must not bypass it.
+- The adapter's issue cap, `ownProperties`, mutation refusal and fail-closed recursion handling stay.
+- The `pattern` ReDoS check is a **heuristic, not a formal guarantee.** A contract from a party that is not trusted needs a
+  real ReDoS checker at build time.
+- Build-time standalone generation continues; runtime Ajv is not added.
+
+### 5. Parameter serialization
+
+`explode: false` and every style other than Core's defaults (`form` + explode for query, `simple` for path) are rejected.
+Unsupported behavior is never approximated. This is revisited when Core configuration can represent the semantics per
+parameter.
+
+### 6. Error handling
+
+- A declared body-less error response accepts the empty body (`null`) and stays an `HttpError`.
+- Declared error bodies are validated against the generated resource error union.
+- An undeclared error body fails validation as a `SchemaValidationError` (phase `error`) with the original HTTP status and
+  error information preserved.
+
+### 7. Multipart and files
+
+Multipart generation is **outside the initial profile** (rejected, `APX042`). `File`, `Blob` and `FormData` are not
+validated with ordinary JSON Schema, and Core's manual `fileFields` configuration stays hand-written. A future `x-apixa`
+file-field extension is a possible capability, not designed or built.
+
+### 8. Apixa-specific extensions
+
+Apixa metadata lives under `x-apixa`. Four things stay separate: the **universal API description** (OpenAPI), **Apixa
+configuration** (`x-apixa`), **generated metadata** (the sidecar) and **runtime execution policy** (application
+TypeScript). `idKey` is Apixa resource configuration and is emitted into the config. Pagination and envelope may be
+described as contract facts: they are carried in the sidecar and reported as warnings, and **must not be presented as
+enforced Core behavior** until an implementation exists. Unsupported metadata is never silently discarded.
+
+### 9. Versioning
+
+| Field             | Meaning                                                                                                                                 |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `openapi`         | OpenAPI specification version                                                                                                           |
+| `info.version`    | API / contract version                                                                                                                  |
+| `x-apixa.profile` | Apixa contract-profile version, semantic: MAJOR = accepted contracts may be rejected or change meaning, MINOR = additive, PATCH = fixes |
+
+No redundant version fields are introduced.
+
+### 10. Core security prerequisites (separate follow-ups, no Core change in this work)
+
+Investigated against Core as it is, and recorded as follow-ups that may need dedicated Core changes **before a production
+release of contract-generated clients**:
+
+- **`__proto__` resource and operation names:** a resource named `__proto__` built from JSON swaps the client's prototype.
+  The generator rejects such names, but Core accepts them from hand-written or generated config.
+- **`..` path-parameter values:** a value of exactly `..` (or `.`) becomes a dot segment in the URL; values with `/` are
+  percent-encoded.
+- **Literal substitution:** `{id}` or encoded dot values are encoded, not interpreted; the behavior is correct but should
+  be pinned by Core tests.
 
 ## Consequences
 
 - The contract becomes a source of truth that non-TypeScript consumers can read with standard tools.
-- A build step is required for typed clients and for validators. A contract file read at runtime cannot be typed.
-- OpenAPI 3.1 is the interchange floor. Apixa-only facts (pagination envelope, multipart rules, `idKey`) need `x-apixa`
-  hints, and contracts using callbacks, webhooks, cookies or external references are rejected by the profile check
-  (`validateProfile`, shown in the spike).
-- Known lossy points: per-status response schemas collapse into one union per resource, and an error body the contract does not
-  declare surfaces as a `SchemaValidationError` (a declared body-less error stays an `HttpError`). Header parameter declarations, multiple content types, multipart bodies,
-  non-JSON responses, `readOnly`/`writeOnly`, non-default parameter styles and 3.2-only constructs have no Core
-  equivalent today, and are **rejected by the profile** rather than dropped.
-  Multipart uploads stay hand-written (`fileFields` overlay); see the README sections on Core limitations and multipart.
-- Dependency risks to watch: `openapi-typescript` is in maintenance mode, its peer range excludes TypeScript 7 and it
-  failed on TypeScript 7 in the spike (the evidence and exit criteria are in the spike README); it also accepts OpenAPI 3.2
-  documents while silently omitting 3.2-only constructs, so the profile pins 3.1 and rejects them itself; Ajv's
-  generated standalone code needs a bundling step; Ajv cannot validate an OpenAPI document against the official OAS schema
+- A build step is required for typed clients and validators. A contract file read at runtime cannot be typed.
+- Header parameter declarations, multiple content types, multipart bodies, non-JSON responses, `readOnly`/`writeOnly`,
+  non-default parameter styles and 3.2-only constructs have no Core equivalent today and are **rejected by the profile**
+  rather than dropped. Multipart uploads stay hand-written.
+- Dependency risks: `openapi-typescript` is in maintenance mode and its peer range excludes TypeScript 7; Ajv's generated
+  standalone code needs a bundling step; Ajv cannot validate an OpenAPI document against the official OAS schema
   unmodified (`$dynamicRef`), so document validation needs another engine or a patched schema.
 
-## Open decisions for the owner
+## Open questions (genuinely unresolved)
 
-Format and extension (`*.apixa.yaml` versus bare `.apixa`), **OpenAPI 3.1 versus 3.2 (still open: evidence in the README,
-the profile accepts 3.1.x only)**, whether `openapi-typescript` is kept or replaced, whether `allErrors` should ever be
-the default for request-side validators (it is off for all today), whether `--secure` should be the default, whether
-`explode: false` should map to Core's `queryArrayFormat`, how an error response without a body should behave, whether
-`readOnly`/`writeOnly` should become separate request and response views, a file-field hint for multipart,
-canonical interchange form (JSON versus strict YAML), where Apixa hints live (`x-apixa` versus a sidecar), whether pagination and `idKey` facts enter the contract,
-path-parameter syntax in the file, contract versioning, how much OpenAPI interoperability ships and when, and whether the
-`__proto__` guard for resource and operation names belongs in Core.
+- Whether `readOnly`/`writeOnly` should become separate request and response views instead of being rejected.
+- Whether request-side validators should ever use `allErrors` (it is off everywhere today).
+- How to reconcile Core's `schema.error` application to every non-2xx status with per-status response schemas.
+- The shape of a possible `x-apixa` file-field extension for multipart.
+- Whether the Core prerequisites in decision 10 become Core changes, and in which milestone.
+- When to revisit OpenAPI 3.2 and which of its constructs Apixa wants.
+- The replacement for `openapi-typescript` if the exit criterion is not met.
+- How much OpenAPI interoperability ships, and when.

@@ -7,7 +7,7 @@ import { BUILTIN_CONVENTIONS } from "../../packages/core/src/operation/conventio
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const read = (path: string) => readFileSync(join(repo, path), "utf8");
-const contract = JSON.parse(read("tests/contract-spike/fixtures/store.contract.json")) as unknown;
+const contract = JSON.parse(read("tests/contract-spike/fixtures/store.apixa.json")) as unknown;
 
 function* strings(node: unknown, path = ""): Generator<[string, string]> {
   if (typeof node === "string") yield [path, node];

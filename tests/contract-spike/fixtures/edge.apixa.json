@@ -570,7 +570,7 @@
     }
   ],
   "x-apixa": {
-    "profile": "1",
+    "profile": "1.0.0",
     "resources": {
       "archive": {
         "path": "/items-archive"

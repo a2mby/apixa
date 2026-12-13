@@ -11,11 +11,12 @@
 // without Ajv/esbuild/openapi-typescript. This file only does I/O and drives those three tools.
 //
 // Run from the repository root (it imports ../support/*.ts and core's conventions.ts by path; Node >= 22.18 strips types):
-//   node generate.mjs --contract tests/contract-spike/fixtures/store.contract.json --out tests/contract-spike/generated
+//   node generate.mjs --contract tests/contract-spike/fixtures/store.apixa.json --out tests/contract-spike/generated
 // Options: --name <lowercase identifier> (default: the contract file name before ".contract")
-//          --all-errors  report every validation error (Ajv allErrors). OFF by default: Ajv's own security guidance
+//          --all-errors  DEVELOPMENT ONLY: report every validation error (Ajv allErrors). OFF by default: Ajv's own security guidance
 //                        says not to enable it for untrusted data; see README "Ajv security".
-//          --secure      treat unbounded expensive keywords (APX084) as errors
+//          --allow-unbounded  explicit, LOUD opt-out of the secure default (unbounded format/pattern/uniqueItems become
+//                        warnings). Never use it for production generation.
 // Dependencies are build-time only; see package.json next to this file. Then run prettier on the output.
 import AjvDraft7 from "ajv";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -33,13 +34,22 @@ const arg = (name, fallback) => {
 };
 const flag = (name) => process.argv.includes(name);
 
-const contractPath = resolve(
-  arg("--contract", "tests/contract-spike/fixtures/store.contract.json"),
-);
+const contractPath = resolve(arg("--contract", "tests/contract-spike/fixtures/store.apixa.json"));
 const outDir = resolve(arg("--out", "tests/contract-spike/generated"));
-const name = arg("--name", basename(contractPath).replace(/\.contract\.json$|\.json$/, ""));
+const name = arg("--name", basename(contractPath).replace(/\.apixa\.json$|\.json$/, ""));
 const allErrors = flag("--all-errors");
-const secure = flag("--secure");
+const secure = !flag("--allow-unbounded"); // secure is the DEFAULT: unbounded expensive keywords are errors
+if (flag("--secure")) console.error("note: --secure is now the default and the flag is ignored");
+if (allErrors && process.env.NODE_ENV === "production")
+  throw new Error("--all-errors is development-only and is refused when NODE_ENV=production");
+if (allErrors)
+  console.error(
+    "WARNING: --all-errors is DEVELOPMENT ONLY (Ajv: never use allErrors with untrusted data)",
+  );
+if (!secure)
+  console.error(
+    "WARNING: --allow-unbounded bypasses the secure profile (APX084). Do not use it for production generation",
+  );
 
 const load = (rel) => import(pathToFileURL(resolve(rel)).href);
 const { BUILTIN_CONVENTIONS } = await load("packages/core/src/operation/conventions.ts");

@@ -17,7 +17,7 @@ import {
   EXECUTION_VOCABULARY,
 } from "./support/contract-checks.js";
 
-const text = readFileSync(new URL("./fixtures/store.contract.json", import.meta.url), "utf8");
+const text = readFileSync(new URL("./fixtures/store.apixa.json", import.meta.url), "utf8");
 const contract = JSON.parse(text) as Contract;
 const clone = () => structuredClone(contract) as any;
 

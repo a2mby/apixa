@@ -303,7 +303,7 @@ components:
               path: { type: array, items: { type: [string, integer] } }
               message: { type: string }
 x-apixa:
-  profile: "1"
+  profile: "1.0.0"
   resources:
     users: { path: /users, idKey: id }
     products: { path: /products, idKey: id }
