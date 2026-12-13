@@ -1,0 +1,1024 @@
+/**
+ * The Apixa contract PROFILE as executable rules (Phase 1 spike; pure, dependency-free, erasable TypeScript so Node
+ * can type-strip it and the build-time generator can import it).
+ *
+ * The profile is a deliberately restricted subset of OpenAPI 3.1. The contract rule for this file:
+ *
+ *   every OpenAPI construct is either (a) mapped to Core, (b) carried verbatim in the generated sidecar, or
+ *   (c) REJECTED here with a stable diagnostic code. Nothing is silently dropped.
+ *
+ * `validateProfile(doc)` returns diagnostics; any `error` means "do not generate". `PROFILE_RULES` is the single
+ * table of codes (tests assert that every error code has a regression case).
+ */
+import {
+  checkOperationIds,
+  checkStructure,
+  effectiveParameters,
+  findNonJson,
+  findUnsafeKeys,
+  listOperations,
+  resolveObjectRef,
+  resolvePointer,
+} from "./contract-checks.ts";
+
+type Obj = Record<string, any>;
+const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+
+export type Severity = "error" | "warning";
+export interface Diagnostic {
+  code: string;
+  severity: Severity;
+  /** JSON-pointer-like location inside the contract, e.g. `paths./users.get.parameters[0]`. */
+  path: string;
+  message: string;
+}
+
+/** code -> what it means. The documentation table in the README is generated from the same facts. */
+export const PROFILE_RULES = {
+  APX001: [
+    "error",
+    "document version: `openapi` must be 3.1.x (3.2 is revisited later; ADR 009 decision 2)",
+  ],
+  APX002: ["error", "the contract must be plain JSON data"],
+  APX003: [
+    "error",
+    "unsafe key (`__proto__`, `constructor`, `prototype`) anywhere in the document",
+  ],
+  APX004: ["error", "unknown key / execution-policy key (the profile is closed-world)"],
+  APX005: ["error", "dangling, non-local or malformed $ref"],
+  APX006: ["error", "$ref points at the wrong kind of target or outside `components`"],
+  APX007: ["error", "$ref cycle that never reaches a schema body"],
+  APX010: ["error", "path or path template not supported by Core's `:name` syntax"],
+  APX011: ["error", "two paths are the same template"],
+  APX012: ["error", "path parameter declaration problem"],
+  APX020: ["error", "operationId missing, duplicated or not an identifier"],
+  APX021: ["error", "x-apixa resource hint missing, unknown or inconsistent with the path"],
+  APX022: ["error", "x-apixa.builtin does not match method + path"],
+  APX023: ["error", "name is not a safe identifier or collides with a generated/reserved name"],
+  APX024: ["error", "two operations map to the same generated name, or shadow a builtin"],
+  APX025: [
+    "error",
+    "a generated name (derived validator, contract name, component) collides with another or with a generated identifier",
+  ],
+  APX030: ["error", "unsupported parameter location (cookie, querystring, ...)"],
+  APX031: ["error", "unsupported header parameter (Core has no header declarations)"],
+  APX032: ["error", "unsupported parameter style/explode (Core serializes with its own defaults)"],
+  APX033: ["error", "unsupported parameter schema or missing schema"],
+  APX034: ["error", "duplicate parameter"],
+  APX035: ["error", "Idempotency-Key is only meaningful on a write operation"],
+  APX036: [
+    "error",
+    "a path-parameter or Idempotency-Key schema states constraints Core cannot enforce",
+  ],
+  APX040: ["error", "request body on a method that cannot carry one"],
+  APX041: ["error", "request body media type is not exactly one application/json entry"],
+  APX042: ["error", "multipart/form-data cannot be generated (see README: multipart)"],
+  APX050: ["error", "response status not supported (1XX, 3XX or malformed)"],
+  APX051: ["error", "operation has no success response"],
+  APX052: [
+    "error",
+    "several success responses with different shapes (Core has one schema.response)",
+  ],
+  APX053: ["error", "response media type is not exactly one JSON entry, or has no schema"],
+  APX054: ["error", "`default` is the only response, so success cannot be told from failure"],
+  APX060: ["error", "security requirement names an undeclared scheme or invalid scheme"],
+  APX061: ["error", "OAuth scope not declared by the scheme"],
+  APX070: [
+    "warning",
+    "x-apixa envelope/pagination are described contract facts: carried in the sidecar, NOT enforced by Core",
+  ],
+  APX071: ["error", "resource hint invalid or inconsistent"],
+  APX072: ["warning", "resource declared in x-apixa.resources but used by no operation"],
+  APX073: ["error", "x-apixa.profile is not a supported semantic version (1.x.y)"],
+  APX080: ["error", "unsupported JSON Schema dialect ($schema)"],
+  APX081: [
+    "error",
+    "readOnly / writeOnly are not supported (one schema serves request and response)",
+  ],
+  APX082: ["error", "unknown `format` (Ajv strict mode would crash)"],
+  APX083: ["error", "`pattern` is invalid, too long or looks catastrophic (ReDoS heuristic)"],
+  APX084: [
+    "warning",
+    "unbounded input for an expensive keyword (format/pattern without maxLength, uniqueItems without maxItems, patternProperties without propertyNames); an ERROR unless `secure: false` is passed explicitly",
+  ],
+  APX093: ["error", "servers[0].url must be a concrete absolute http(s) URL"],
+  APX090: ["warning", "response headers are documentation only: Core exposes no response headers"],
+} as const satisfies Record<string, readonly [Severity, string]>;
+export type ProfileCode = keyof typeof PROFILE_RULES;
+
+export interface ProfileOptions {
+  /** Core's builtin conventions (method + relative path), used to verify `x-apixa.builtin`. */
+  builtins?: Record<string, { method: string; path: string }>;
+  /**
+   * Treat unbounded expensive keywords (APX084) as errors. DEFAULT: true. `false` is an explicit, loud opt-out
+   * (`--allow-unbounded` in the generator); production generation must not use it.
+   */
+  secure?: boolean;
+}
+
+/** Every `format` ajv-formats ("full") registers. Anything else makes Ajv strict mode throw. */
+export const KNOWN_FORMATS = [
+  "date",
+  "time",
+  "date-time",
+  "duration",
+  "uri",
+  "uri-reference",
+  "uri-template",
+  "url",
+  "email",
+  "hostname",
+  "ipv4",
+  "ipv6",
+  "regex",
+  "uuid",
+  "json-pointer",
+  "json-pointer-uri-fragment",
+  "relative-json-pointer",
+  "byte",
+  "int32",
+  "int64",
+  "float",
+  "double",
+  "password",
+  "binary",
+] as const;
+/** Formats that describe numbers/binary, not text: they need no maxLength. */
+const NON_TEXT_FORMATS = new Set(["int32", "int64", "float", "double", "byte", "binary"]);
+
+export const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** JS/TS words that cannot be used as an exported const/type name or are poison as an object key. */
+export const RESERVED_WORDS = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  "preset",
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "function",
+  "if",
+  "import",
+  "in",
+  "instanceof",
+  "new",
+  "null",
+  "return",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "true",
+  "try",
+  "typeof",
+  "var",
+  "void",
+  "while",
+  "with",
+  "yield",
+  "let",
+  "static",
+  "implements",
+  "interface",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "await",
+  "async",
+  "of",
+  "any",
+  "boolean",
+  "never",
+  "number",
+  "object",
+  "string",
+  "symbol",
+  "unknown",
+  "bigint",
+  "undefined",
+  "type",
+  "declare",
+  "namespace",
+  "module",
+  "abstract",
+  "readonly",
+  "keyof",
+  "infer",
+  "is",
+  "asserts",
+  "satisfies",
+  "as",
+  "from",
+  "get",
+  "set",
+]);
+/** Identifiers the generated module declares itself (the plan adds the contract-name-derived ones). */
+export const GENERATED_IDENTIFIERS = new Set([
+  "S",
+  "V",
+  "components",
+  "operations",
+  "paths",
+  "webhooks",
+  "defineApi",
+  "ApiRootConfig",
+  "fromJsonSchemaValidator",
+  "operationMeta",
+  "securitySchemes",
+  "contractWarnings",
+  "contractServers",
+  "contractResources",
+  "Promise",
+  "Record",
+  "NonNullable",
+  "Array",
+  "Object",
+]);
+
+/** Keywords that describe a parameter without constraining it. Anything else would be silently unenforced. */
+const DESCRIPTIVE = new Set([
+  "title",
+  "description",
+  "example",
+  "examples",
+  "$comment",
+  "deprecated",
+]);
+/** Core sends a fresh UUID v4 (36 characters) as the idempotency key: only constraints a UUID satisfies are honest. */
+const UUID_LENGTH = 36;
+
+const SUCCESS = /^2(\d\d|XX)$/;
+const ERROR = /^[45](\d\d|XX)$/;
+const JSON_MEDIA = /^application\/(json|[a-z0-9.+-]+\+json)$/;
+
+/** Normalised media type or `undefined` when it carries parameters other than `charset=utf-8`. */
+export function normalizeMediaType(key: string): string | undefined {
+  const [type, ...params] = key
+    .toLowerCase()
+    .split(";")
+    .map((s) => s.trim());
+  if (params.some((p) => p !== "charset=utf-8")) return undefined;
+  return type;
+}
+
+/** Static ReDoS heuristic. Best effort, NOT a proof: nested quantifiers and overlong patterns are refused. */
+export function patternProblem(pattern: string): string | undefined {
+  if (pattern.length > 256) return `longer than 256 characters (${pattern.length})`;
+  try {
+    new RegExp(pattern, "u");
+  } catch (error) {
+    return `not a valid ECMAScript regular expression with the u flag (${(error as Error).message})`;
+  }
+  if (
+    /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*]|\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\{\d*,\d*\}/.test(
+      pattern,
+    )
+  )
+    return "nested quantifier (a quantified group containing a quantifier), the classic catastrophic-backtracking shape";
+  return undefined;
+}
+
+const SCHEMA_SUBSCHEMA_KEYS = [
+  "items",
+  "additionalProperties",
+  "propertyNames",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+  "contains",
+  "not",
+  "if",
+  "then",
+  "else",
+  "contentSchema",
+];
+const SCHEMA_ARRAY_KEYS = ["allOf", "anyOf", "oneOf", "prefixItems"];
+const SCHEMA_MAP_KEYS = ["properties", "patternProperties", "$defs", "dependentSchemas"];
+
+/** Visit a schema and every subschema (not data keywords). */
+export function walkSchema(
+  schema: unknown,
+  at: string,
+  visit: (schema: Obj, at: string) => void,
+): void {
+  if (!isObj(schema)) return;
+  visit(schema, at);
+  for (const k of SCHEMA_SUBSCHEMA_KEYS) walkSchema(schema[k], `${at}.${k}`, visit);
+  for (const k of SCHEMA_ARRAY_KEYS)
+    if (Array.isArray(schema[k]))
+      schema[k].forEach((x: unknown, i: number) => walkSchema(x, `${at}.${k}[${i}]`, visit));
+  for (const k of SCHEMA_MAP_KEYS)
+    if (isObj(schema[k]))
+      for (const [name, sub] of Object.entries(schema[k]))
+        walkSchema(sub, `${at}.${k}.${name}`, visit);
+}
+
+export const operationName = (hint: Obj | undefined, operationId: string): string =>
+  hint?.builtin ?? hint?.name ?? operationId;
+
+/** `{id}` -> `:id` (Core's path syntax). */
+export const toCorePath = (p: string): string => p.replace(/\{([A-Za-z0-9_]+)\}/g, ":$1");
+
+export function validateProfile(doc: unknown, options: ProfileOptions = {}): Diagnostic[] {
+  const out: Diagnostic[] = [];
+  const report = (code: ProfileCode, path: string, message: string) => {
+    let severity: Severity = PROFILE_RULES[code][0];
+    if (code === "APX084" && options.secure !== false) severity = "error";
+    out.push({ code, severity, path, message });
+  };
+
+  /* ---- 0. document shape that every later rule relies on ---- */
+  if (!isObj(doc)) {
+    report("APX002", "$", "the contract must be a JSON object");
+    return out;
+  }
+  for (const m of findNonJson(doc)) report("APX002", m.split(": ")[0] ?? "$", m);
+  for (const m of findUnsafeKeys(doc)) report("APX003", m.split(": ")[0] ?? "$", m);
+  if (out.some((d) => d.severity === "error")) return out; // cannot walk safely
+  for (const m of checkStructure(doc)) {
+    const [path = "$", ...rest] = m.split(": ");
+    report("APX004", path, rest.join(": "));
+  }
+  if (!/^3\.1\.\d+$/.test(String(doc.openapi))) {
+    report(
+      "APX001",
+      "$.openapi",
+      `openapi must be 3.1.x (got ${JSON.stringify(doc.openapi)}); OpenAPI 3.2 is not accepted until 3.2 is revisited (ADR 009 decision 2)`,
+    );
+  }
+  if (!isObj(doc.paths)) {
+    report("APX004", "$.paths", "paths must be an object");
+    return out;
+  }
+  const hints = doc["x-apixa"] as Obj | undefined;
+  if (
+    hints?.profile !== undefined &&
+    (typeof hints.profile !== "string" || !/^1\.\d+\.\d+$/.test(hints.profile))
+  )
+    report(
+      "APX073",
+      "$.x-apixa.profile",
+      `unsupported profile version ${JSON.stringify(hints.profile)}: the profile is semantically versioned MAJOR.MINOR.PATCH and this reader supports 1.x.y`,
+    );
+
+  /* ---- 1. references: every $ref is local, resolvable, of the right kind, and not an alias cycle ---- */
+  const refKinds: Record<string, string> = {
+    parameter: "#/components/parameters/",
+    response: "#/components/responses/",
+    requestBody: "#/components/requestBodies/",
+    header: "#/components/headers/",
+  };
+  const checkObjectRef = (node: unknown, kind: keyof typeof refKinds, at: string): unknown => {
+    if (!isObj(node) || node.$ref === undefined) return node;
+    if (typeof node.$ref !== "string" || !node.$ref.startsWith(refKinds[kind]!)) {
+      report(
+        "APX006",
+        at,
+        `a ${kind} $ref must point into ${refKinds[kind]}* (got ${JSON.stringify(node.$ref)})`,
+      );
+      return undefined;
+    }
+    const target = resolveObjectRef(doc, node);
+    if (target === undefined) {
+      const hit = typeof node.$ref === "string" ? resolvePointer(doc, node.$ref) : { found: false };
+      report(
+        hit.found ? "APX007" : "APX005",
+        at,
+        `${hit.found ? "cyclic" : "dangling"} $ref ${JSON.stringify(node.$ref)}`,
+      );
+    }
+    return target;
+  };
+  const checkSchemaRefs = (schema: unknown, at: string) =>
+    walkSchema(schema, at, (s, where) => {
+      if (s.$ref === undefined) return;
+      const ref = s.$ref;
+      if (typeof ref !== "string" || !ref.startsWith("#/components/schemas/")) {
+        report(
+          "APX006",
+          `${where}.$ref`,
+          `a schema $ref must point into #/components/schemas/* (got ${JSON.stringify(ref)})`,
+        );
+        return;
+      }
+      if (!resolvePointer(doc, ref).found)
+        report("APX005", `${where}.$ref`, `dangling $ref ${JSON.stringify(ref)}`);
+    });
+
+  /* ---- 2. schemas: dialect, access modes, formats, patterns, expensive keywords ---- */
+  const checkSchema = (schema: unknown, at: string) => {
+    checkSchemaRefs(schema, at);
+    walkSchema(schema, at, (s, where) => {
+      if (s.$schema !== undefined && s.$schema !== "https://json-schema.org/draft/2020-12/schema")
+        report(
+          "APX080",
+          `${where}.$schema`,
+          `only JSON Schema 2020-12 is supported (got ${JSON.stringify(s.$schema)})`,
+        );
+      for (const k of ["readOnly", "writeOnly"] as const)
+        if (s[k] !== undefined)
+          report(
+            "APX081",
+            `${where}.${k}`,
+            `${k} changes what is valid in a request vs a response, but Core has ONE schema per role and the generated validator ignores it; model separate request/response schemas instead`,
+          );
+      if (typeof s.format === "string" && !(KNOWN_FORMATS as readonly string[]).includes(s.format))
+        report(
+          "APX082",
+          `${where}.format`,
+          `unknown format ${JSON.stringify(s.format)} (supported: ${KNOWN_FORMATS.join(", ")})`,
+        );
+      const patterns: [string, string][] = [];
+      if (typeof s.pattern === "string") patterns.push([`${where}.pattern`, s.pattern]);
+      if (isObj(s.patternProperties))
+        for (const k of Object.keys(s.patternProperties))
+          patterns.push([`${where}.patternProperties.${k}`, k]);
+      for (const [pat, source] of patterns) {
+        const problem = patternProblem(source);
+        if (problem) report("APX083", pat, `pattern ${JSON.stringify(source)} is ${problem}`);
+      }
+      const textual = typeof s.format === "string" && !NON_TEXT_FORMATS.has(s.format);
+      if (
+        (textual || typeof s.pattern === "string") &&
+        s.maxLength === undefined &&
+        s.enum === undefined &&
+        s.const === undefined
+      )
+        report(
+          "APX084",
+          where,
+          "format/pattern without maxLength: validation time grows with the string length (Ajv security guidance)",
+        );
+      if (s.uniqueItems === true && s.maxItems === undefined)
+        report(
+          "APX084",
+          where,
+          "uniqueItems without maxItems: validation is quadratic in the array length (Ajv security guidance)",
+        );
+      if (isObj(s.patternProperties) && s.propertyNames === undefined)
+        report(
+          "APX084",
+          where,
+          "patternProperties without propertyNames bounds (Ajv security guidance)",
+        );
+    });
+  };
+
+  const components = (doc.components ?? {}) as Obj;
+  const schemas = (components.schemas ?? {}) as Obj;
+  for (const [name, schema] of Object.entries(schemas)) {
+    const at = `$.components.schemas.${name}`;
+    if (!IDENTIFIER.test(name) || RESERVED_WORDS.has(name) || GENERATED_IDENTIFIERS.has(name))
+      report(
+        "APX023",
+        at,
+        `schema name ${JSON.stringify(name)} must be an identifier that is not reserved or generated (${[...GENERATED_IDENTIFIERS].slice(0, 6).join(", ")}, ...)`,
+      );
+    checkSchema(schema, at);
+    // alias cycle: A -> B -> A made only of $refs never reaches a schema body
+    const seen = new Set<string>([`#/components/schemas/${name}`]);
+    let cur: unknown = schema;
+    while (isObj(cur) && typeof cur.$ref === "string" && Object.keys(cur).length === 1) {
+      if (seen.has(cur.$ref)) {
+        report("APX007", at, `schema is a $ref alias cycle (${[...seen, cur.$ref].join(" -> ")})`);
+        break;
+      }
+      seen.add(cur.$ref);
+      cur = resolvePointer(doc, cur.$ref).value;
+    }
+  }
+  /* ---- 3. security schemes (descriptions only; scopes are carried to the sidecar) ---- */
+  const securitySchemes = (components.securitySchemes ?? {}) as Obj;
+  for (const [name, scheme] of Object.entries(securitySchemes)) {
+    const at = `$.components.securitySchemes.${name}`;
+    if (!isObj(scheme)) continue;
+    const t = scheme.type;
+    if (!["http", "apiKey", "oauth2", "openIdConnect", "mutualTLS"].includes(t))
+      report("APX060", at, `unsupported security scheme type ${JSON.stringify(t)}`);
+    if (t === "http" && typeof scheme.scheme !== "string")
+      report("APX060", at, "http scheme needs `scheme` (bearer, basic, ...)");
+    if (
+      t === "apiKey" &&
+      (typeof scheme.name !== "string" || !["header", "query", "cookie"].includes(scheme.in))
+    )
+      report("APX060", at, "apiKey scheme needs `name` and `in` (header|query|cookie)");
+    if (t === "oauth2" && !isObj(scheme.flows)) report("APX060", at, "oauth2 scheme needs `flows`");
+    if (t === "openIdConnect" && typeof scheme.openIdConnectUrl !== "string")
+      report("APX060", at, "openIdConnect scheme needs `openIdConnectUrl`");
+  }
+  const scopesOf = (name: string): Set<string> => {
+    const s = securitySchemes[name];
+    const scopes = new Set<string>();
+    if (isObj(s) && s.type === "oauth2" && isObj(s.flows))
+      for (const flow of Object.values(s.flows))
+        if (isObj(flow) && isObj(flow.scopes))
+          for (const k of Object.keys(flow.scopes)) scopes.add(k);
+    return scopes;
+  };
+  const checkSecurity = (reqs: unknown, at: string) => {
+    if (reqs === undefined) return;
+    if (!Array.isArray(reqs)) {
+      report("APX060", at, "security must be an array of requirement objects");
+      return;
+    }
+    reqs.forEach((req, i) => {
+      if (!isObj(req)) {
+        report("APX060", `${at}[${i}]`, "a security requirement must be an object");
+        return;
+      }
+      for (const [name, scopes] of Object.entries(req)) {
+        const where = `${at}[${i}].${name}`;
+        if (!isObj(securitySchemes[name])) {
+          report(
+            "APX060",
+            where,
+            `security requirement names scheme ${JSON.stringify(name)} which is not declared in components.securitySchemes`,
+          );
+          continue;
+        }
+        if (!Array.isArray(scopes) || scopes.some((x) => typeof x !== "string")) {
+          report("APX060", where, "scopes must be an array of strings");
+          continue;
+        }
+        if (securitySchemes[name].type === "oauth2") {
+          const declared = scopesOf(name);
+          for (const scope of scopes as string[])
+            if (!declared.has(scope))
+              report(
+                "APX061",
+                where,
+                `scope ${JSON.stringify(scope)} is not declared by any flow of ${JSON.stringify(name)}`,
+              );
+        }
+      }
+    });
+  };
+  checkSecurity(doc.security, "$.security");
+
+  /* ---- 4. x-apixa.resources ---- */
+  // Malformed maps are errors, never treated as "no resources": the planner only ever sees a validated map.
+  if (doc["x-apixa"] !== undefined && !isObj(doc["x-apixa"]))
+    report("APX071", "$.x-apixa", "x-apixa must be an object");
+  if (hints?.resources !== undefined && !isObj(hints.resources))
+    report(
+      "APX071",
+      "$.x-apixa.resources",
+      `x-apixa.resources must be an object map of resource name -> definition (got ${Array.isArray(hints.resources) ? "an array" : hints.resources === null ? "null" : typeof hints.resources})`,
+    );
+  const resources = (isObj(hints?.resources) ? hints!.resources : {}) as Obj;
+  const resourcePaths = new Map<string, string>();
+  for (const [name, r] of Object.entries(resources)) {
+    const at = `$.x-apixa.resources.${name}`;
+    if (!IDENTIFIER.test(name) || RESERVED_WORDS.has(name) || GENERATED_IDENTIFIERS.has(name))
+      report(
+        "APX023",
+        at,
+        `resource name ${JSON.stringify(name)} must be an identifier that is not reserved or generated`,
+      );
+    if (!isObj(r)) {
+      report(
+        "APX071",
+        at,
+        `resource definition must be an object with a path (got ${Array.isArray(r) ? "an array" : r === null ? "null" : typeof r})`,
+      );
+      continue;
+    }
+    if (
+      typeof r.path !== "string" ||
+      !/^\/[^{}?#]*$/.test(r.path) ||
+      (r.path.length > 1 && r.path.endsWith("/"))
+    )
+      report(
+        "APX071",
+        `${at}.path`,
+        `resource path must be "/..." without template parameters, query, fragment or trailing slash (got ${JSON.stringify(r.path)})`,
+      );
+    else if (resourcePaths.has(r.path))
+      report(
+        "APX071",
+        `${at}.path`,
+        `resource path ${r.path} is also used by ${resourcePaths.get(r.path)}`,
+      );
+    else resourcePaths.set(r.path, name);
+    if (r.idKey !== undefined && (typeof r.idKey !== "string" || r.idKey === ""))
+      report("APX071", `${at}.idKey`, "idKey must be a non-empty string");
+    for (const k of ["envelope", "pagination"] as const) {
+      if (r[k] === undefined) continue;
+      // A present-but-malformed fact (null, an array, a string) must not be carried as if it were understood.
+      if (!isObj(r[k])) {
+        report("APX071", `${at}.${k}`, `${k} must be an object`);
+        continue;
+      }
+      {
+        report(
+          "APX070",
+          `${at}.${k}`,
+          `x-apixa ${k} is carried in the generated sidecar (contractResources) as a contract fact; Core does not enforce or implement it`,
+        );
+      }
+    }
+  }
+
+  /* ---- 5. operations ---- */
+  for (const m of checkOperationIds(doc)) {
+    const [path = "$", ...rest] = m.split(": ");
+    report("APX020", path, rest.join(": ") || m);
+  }
+  const normalizedPaths = new Map<string, string>();
+  const usedResources = new Set<string>();
+  const namesByResource = new Map<string, Map<string, string>>();
+
+  for (const [path, item] of Object.entries(doc.paths as Obj)) {
+    const at = `$.paths.${path}`;
+    if (!/^\/[^?#]*$/.test(path) || /\/\//.test(path))
+      report(
+        "APX010",
+        at,
+        `path must start with "/" and contain no query, fragment or empty segment`,
+      );
+    const templates = [...path.matchAll(/\{([^}]*)\}/g)].map((m) => m[1] ?? "");
+    for (const t of templates)
+      if (!/^[A-Za-z0-9_]+$/.test(t))
+        report(
+          "APX010",
+          at,
+          `path parameter {${t}} must match [A-Za-z0-9_]+ because Core writes it as :${t}`,
+        );
+    if (/[{}]/.test(path.replace(/\{[^}]*\}/g, "")))
+      report("APX010", at, "unbalanced braces in path template");
+    const normal = path.replace(/\{[^}]*\}/g, "{}");
+    if (normalizedPaths.has(normal) && normalizedPaths.get(normal) !== path)
+      report("APX011", at, `${path} and ${normalizedPaths.get(normal)} are the same path template`);
+    normalizedPaths.set(normal, path);
+    if (!isObj(item)) continue;
+    ((item.parameters ?? []) as unknown[]).forEach((p, i) => {
+      checkObjectRef(p, "parameter", `${at}.parameters[${i}]`);
+    });
+  }
+
+  for (const { method, path, op, item } of listOperations(doc)) {
+    const at = `$.paths.${path}.${method}`;
+    const M = method.toUpperCase();
+    const id = String(op.operationId ?? "");
+    if (
+      op.operationId !== undefined &&
+      (!IDENTIFIER.test(id) || RESERVED_WORDS.has(id) || GENERATED_IDENTIFIERS.has(id))
+    )
+      report(
+        "APX020",
+        `${at}.operationId`,
+        `operationId ${JSON.stringify(id)} is emitted as an identifier: it must match [A-Za-z_][A-Za-z0-9_]* and not be reserved or generated`,
+      );
+
+    /* resource & builtin hints */
+    const hint = op["x-apixa"] as Obj | undefined;
+    const resource = hint?.resource;
+    let rel: string | undefined;
+    if (typeof resource !== "string") {
+      report(
+        "APX021",
+        `${at}.x-apixa.resource`,
+        "x-apixa.resource is required: the generator never guesses resources",
+      );
+    } else if (!isObj(resources[resource]) || typeof resources[resource].path !== "string") {
+      report(
+        "APX021",
+        `${at}.x-apixa.resource`,
+        `resource ${JSON.stringify(resource)} is not declared in x-apixa.resources`,
+      );
+    } else {
+      usedResources.add(resource);
+      const base = resources[resource].path as string;
+      if (path === base || path.startsWith(`${base}/`)) rel = toCorePath(path.slice(base.length));
+      else
+        report(
+          "APX021",
+          at,
+          `${path} is outside resource ${resource} (${base}): an operation path must equal the resource path or continue it after a "/"`,
+        );
+    }
+    if (
+      hint?.name !== undefined &&
+      (typeof hint.name !== "string" ||
+        !IDENTIFIER.test(hint.name) ||
+        RESERVED_WORDS.has(hint.name))
+    )
+      report(
+        "APX023",
+        `${at}.x-apixa.name`,
+        `operation name ${JSON.stringify(hint.name)} must be a safe identifier`,
+      );
+    if (hint?.builtin !== undefined) {
+      const convention = options.builtins?.[hint.builtin];
+      if (!convention)
+        report(
+          "APX022",
+          `${at}.x-apixa.builtin`,
+          `unknown builtin ${JSON.stringify(hint.builtin)}`,
+        );
+      else if (rel !== undefined && (convention.method !== M || convention.path !== rel))
+        report(
+          "APX022",
+          `${at}.x-apixa.builtin`,
+          `builtin "${hint.builtin}" is ${convention.method} <resource>${convention.path} but this operation is ${M} <resource>${rel}`,
+        );
+    }
+    if (typeof resource === "string" && typeof op.operationId === "string") {
+      const names = namesByResource.get(resource) ?? new Map<string, string>();
+      namesByResource.set(resource, names);
+      const name = operationName(hint, op.operationId);
+      if (names.has(name))
+        report(
+          "APX024",
+          at,
+          `generated operation name "${name}" is also used by ${names.get(name)} in resource ${resource}`,
+        );
+      else names.set(name, `${M} ${path}`);
+      if (hint?.builtin === undefined && options.builtins && Object.hasOwn(options.builtins, name))
+        report(
+          "APX024",
+          at,
+          `custom operation name "${name}" shadows the builtin of the same name; rename it (x-apixa.name) or declare x-apixa.builtin`,
+        );
+    }
+
+    /* parameters */
+    const { params, duplicates } = effectiveParameters(doc, item, op);
+    for (const d of duplicates) report("APX034", at, `duplicate ${d}`);
+    ((op.parameters ?? []) as unknown[]).forEach((p, i) =>
+      checkObjectRef(p, "parameter", `${at}.parameters[${i}]`),
+    );
+    const templateNames = new Set([...path.matchAll(/\{([^}]*)\}/g)].map((m) => m[1] ?? ""));
+    const typesOf = (schema: unknown): string[] => {
+      const seen = new Set<unknown>();
+      let cur = schema;
+      while (isObj(cur) && typeof cur.$ref === "string" && !seen.has(cur)) {
+        seen.add(cur);
+        cur = resolvePointer(doc, cur.$ref).value;
+      }
+      return isObj(cur) ? [cur.type].flat().filter((t): t is string => typeof t === "string") : [];
+    };
+    const resolveSchemaObject = (schema: unknown): Obj | undefined => {
+      const seen = new Set<unknown>();
+      let cur = schema;
+      while (isObj(cur) && typeof cur.$ref === "string" && !seen.has(cur)) {
+        seen.add(cur);
+        cur = resolvePointer(doc, cur.$ref).value;
+      }
+      return isObj(cur) ? cur : undefined;
+    };
+    const unenforced = (schema: Obj | undefined, allowed: Set<string>): string[] =>
+      Object.keys(schema ?? {}).filter((k) => !allowed.has(k) && !DESCRIPTIVE.has(k));
+    for (const p of params) {
+      const pAt = `${at}.parameters.${p.name}`;
+      if (!["path", "query", "header"].includes(p.in)) {
+        report(
+          "APX030",
+          pAt,
+          `parameter location ${JSON.stringify(p.in)} is not supported (path, query and the Idempotency-Key header only)`,
+        );
+        continue;
+      }
+      if (!isObj(p.schema))
+        report(
+          "APX033",
+          pAt,
+          "a parameter needs a `schema` (content-encoded parameters are not supported)",
+        );
+      else checkSchema(p.schema, `${pAt}.schema`);
+      if (p.in === "path") {
+        if (!templateNames.has(p.name))
+          report("APX012", pAt, `path parameter "${p.name}" is not in the path template ${path}`);
+        if (typesOf(p.schema).some((t) => !["string", "integer", "number"].includes(t)))
+          report("APX033", pAt, "a path parameter must be a string, integer or number");
+        if (p.style !== undefined && p.style !== "simple")
+          report(
+            "APX032",
+            pAt,
+            `path style ${JSON.stringify(p.style)} is not supported (only the default "simple")`,
+          );
+        const constraints = unenforced(resolveSchemaObject(p.schema), new Set(["type"]));
+        if (constraints.length)
+          report(
+            "APX036",
+            pAt,
+            `path parameter schema constraints (${constraints.join(", ")}) cannot be enforced: Core substitutes :${p.name} without validating it. Keep only \`type\`, or validate in application code`,
+          );
+      } else if (p.in === "query") {
+        if (p.style !== undefined && p.style !== "form")
+          report(
+            "APX032",
+            pAt,
+            `query style ${JSON.stringify(p.style)} is not supported (only the default "form")`,
+          );
+        if (p.explode === false)
+          report(
+            "APX032",
+            pAt,
+            "explode:false (comma-separated) is not supported: Core repeats array keys by default",
+          );
+        const types = typesOf(p.schema);
+        if (types.includes("object"))
+          report("APX033", pAt, "an object-valued query parameter (deepObject) is not supported");
+        if (types.includes("array")) {
+          const items = isObj(p.schema) ? typesOf(p.schema.items) : [];
+          if (items.includes("object") || items.includes("array"))
+            report("APX033", pAt, "an array query parameter must hold scalars");
+        }
+      } else {
+        const lower = String(p.name).toLowerCase();
+        if (["accept", "content-type", "authorization"].includes(lower)) continue; // OpenAPI: SHALL be ignored
+        if (lower !== "idempotency-key") {
+          report(
+            "APX031",
+            pAt,
+            `header parameter ${JSON.stringify(p.name)} is not supported: Core has no per-operation header declaration, so it would be silently dropped. Set headers in application code (headersProvider) instead`,
+          );
+        } else if (["GET", "HEAD", "OPTIONS"].includes(M)) {
+          report("APX035", pAt, `Idempotency-Key on ${M}: Core only sends it for write operations`);
+        } else if (typesOf(p.schema).some((t) => t !== "string")) {
+          report("APX033", pAt, "Idempotency-Key must be a string");
+        } else {
+          const own = resolveSchemaObject(p.schema);
+          const constraints = unenforced(
+            own,
+            new Set(["type", "minLength", "maxLength", "format"]),
+          );
+          if (
+            constraints.length ||
+            (own?.format !== undefined && own.format !== "uuid") ||
+            (typeof own?.minLength === "number" && own.minLength > UUID_LENGTH) ||
+            (typeof own?.maxLength === "number" && own.maxLength < UUID_LENGTH)
+          )
+            report(
+              "APX036",
+              pAt,
+              `Idempotency-Key is generated by Core as a UUID (${UUID_LENGTH} characters): only type string, minLength <= ${UUID_LENGTH}, maxLength >= ${UUID_LENGTH} and format uuid can hold${constraints.length ? `; unsupported: ${constraints.join(", ")}` : ""}`,
+            );
+        }
+      }
+    }
+    for (const t of templateNames) {
+      const p = params.find((q) => q.in === "path" && q.name === t);
+      if (!p) continue; // missing declaration is already reported by the shared path-parameter check
+      if (p.required !== true)
+        report("APX012", `${at}.parameters.${t}`, `path parameter "${t}" must be required:true`);
+    }
+    for (const t of templateNames)
+      if (t !== "" && !params.some((q) => q.in === "path" && q.name === t))
+        report("APX012", at, `path template {${t}} has no path parameter declaration`);
+
+    /* request body */
+    if (op.requestBody !== undefined) {
+      const body = checkObjectRef(op.requestBody, "requestBody", `${at}.requestBody`) as
+        Obj | undefined;
+      if (["GET", "HEAD"].includes(M))
+        report("APX040", `${at}.requestBody`, `${M} cannot carry a request body in fetch`);
+      if (isObj(body?.content)) {
+        const entries = Object.entries(body.content as Obj);
+        if (entries.length !== 1) {
+          report(
+            "APX041",
+            `${at}.requestBody.content`,
+            `exactly one request media type is supported (got ${entries.length}: ${entries.map(([k]) => k).join(", ") || "none"})`,
+          );
+        }
+        for (const [media, entry] of entries) {
+          const normal = normalizeMediaType(media);
+          if (normal === "multipart/form-data")
+            report(
+              "APX042",
+              `${at}.requestBody.content`,
+              "multipart/form-data is rejected: Core needs resource-level `fileFields` and File/Blob instances that a JSON Schema validator cannot check, so this part stays hand-written",
+            );
+          else if (normal !== "application/json")
+            report(
+              "APX041",
+              `${at}.requestBody.content`,
+              `request media type ${JSON.stringify(media)} is not supported: Core sends application/json`,
+            );
+          else if (!isObj(entry) || entry.schema === undefined)
+            report(
+              "APX041",
+              `${at}.requestBody.content`,
+              "the application/json entry needs a schema",
+            );
+          else checkSchema(entry.schema, `${at}.requestBody.content.${media}.schema`);
+        }
+      } else if (body !== undefined) {
+        report("APX041", `${at}.requestBody`, "a request body needs `content`");
+      }
+    }
+
+    /* responses */
+    const successShapes = new Map<string, string>();
+    let sawSuccess = false;
+    const statuses = Object.keys(op.responses ?? {});
+    for (const status of statuses) {
+      const rAt = `${at}.responses.${status}`;
+      const isSuccess = SUCCESS.test(status);
+      const isError = ERROR.test(status) || status === "default";
+      if (!isSuccess && !isError) {
+        report(
+          "APX050",
+          rAt,
+          `response status ${JSON.stringify(status)} is not supported: use 2xx/2XX for success, 4xx/5xx/4XX/5XX/default for errors (redirects and informational responses are Core transport behavior)`,
+        );
+        continue;
+      }
+      const resp = checkObjectRef(op.responses[status], "response", rAt) as Obj | undefined;
+      if (!isObj(resp)) continue;
+      if (isObj(resp.headers) && Object.keys(resp.headers).length)
+        report(
+          "APX090",
+          `${rAt}.headers`,
+          `declared response headers (${Object.keys(resp.headers).join(", ")}) are documentation only: Core exposes no response headers`,
+        );
+      const content = isObj(resp.content) ? Object.entries(resp.content) : [];
+      let shape = "none";
+      if (content.length > 1) {
+        report(
+          "APX053",
+          `${rAt}.content`,
+          `exactly one response media type is supported (got ${content.map(([k]) => k).join(", ")})`,
+        );
+      } else if (content.length === 1) {
+        const [media, entry] = content[0]!;
+        const normal = normalizeMediaType(media);
+        if (normal === undefined || !JSON_MEDIA.test(normal)) {
+          report(
+            "APX053",
+            `${rAt}.content`,
+            `response media type ${JSON.stringify(media)} is not supported: only application/json and +json types are parsed and validated`,
+          );
+        } else if (!isObj(entry) || entry.schema === undefined) {
+          report(
+            "APX053",
+            `${rAt}.content.${media}`,
+            "the JSON entry needs a schema (a body with no stated shape cannot be validated)",
+          );
+        } else {
+          checkSchema(entry.schema, `${rAt}.content.${media}.schema`);
+          shape = JSON.stringify(entry.schema);
+        }
+      }
+      if (isSuccess) {
+        sawSuccess = true;
+        successShapes.set(status, shape);
+      }
+    }
+    if (statuses.length > 0 && !sawSuccess) {
+      report(
+        statuses.length === 1 && statuses[0] === "default" ? "APX054" : "APX051",
+        `${at}.responses`,
+        statuses.length === 1 && statuses[0] === "default"
+          ? "`default` is the only response: it covers success and failure alike, so the client cannot tell which schema applies. Declare an explicit 2xx"
+          : "the operation declares no 2xx/2XX response",
+      );
+    }
+    if (new Set(successShapes.values()).size > 1)
+      report(
+        "APX052",
+        `${at}.responses`,
+        `success responses ${[...successShapes.keys()].join(", ")} have different shapes, but Core has ONE schema.response per operation. Give them one schema or split the operation`,
+      );
+    checkSecurity(op.security, `${at}.security`);
+  }
+
+  for (const name of Object.keys(resources))
+    if (!usedResources.has(name))
+      report("APX072", `$.x-apixa.resources.${name}`, `resource ${name} has no operation`);
+
+  /* components that are not schemas still hold schemas (unreferenced ones must obey the same rules) */
+  for (const kind of ["parameters", "headers"] as const)
+    for (const [name, p] of Object.entries((components[kind] ?? {}) as Obj))
+      if (isObj(p) && isObj(p.schema)) checkSchema(p.schema, `$.components.${kind}.${name}.schema`);
+  for (const kind of ["responses", "requestBodies"] as const)
+    for (const [name, r] of Object.entries((components[kind] ?? {}) as Obj))
+      if (isObj(r) && isObj(r.content))
+        for (const [media, entry] of Object.entries(r.content))
+          if (isObj(entry) && entry.schema !== undefined)
+            checkSchema(entry.schema, `$.components.${kind}.${name}.content.${media}.schema`);
+  return out;
+}
+
+/** Convenience: only the errors. */
+export const errorsOf = (diagnostics: readonly Diagnostic[]): Diagnostic[] =>
+  diagnostics.filter((d) => d.severity === "error");
+
+export const formatDiagnostic = (d: Diagnostic): string =>
+  `${d.severity.toUpperCase()} ${d.code} ${d.path}: ${d.message}`;

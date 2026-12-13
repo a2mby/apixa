@@ -32,6 +32,8 @@ pnpm verify      # build, architecture, API, typecheck, tests, packed consumers,
 - `tests/architecture/*` — repository boundary checks used by `pnpm check:architecture`.
 - `tests/ai/*.test.mjs` — the `.ai` sync engine, filesystem safety and migration fixtures.
 - `tests/fixtures/browser-next/` — internal Next.js App Router fixture used by `pnpm verify:browser`.
+- `tests/contract-spike/` — experimental v4 contract spike (not public API): contract model, standalone JSON Schema
+  validators behind a Standard Schema adapter, generated `defineApi` module and its type-equivalence tests. See its README.
 - `tests/helpers/` — fake `Transport`, type helpers and shared test utilities.
 - `tests/tsconfig.json` — typecheck project for compile-time contracts.
 

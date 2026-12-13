@@ -1,0 +1,310 @@
+# Store API contract (Phase 1 SPIKE fixture, Option C: a restricted OpenAPI 3.1 document).
+# Language independent: every non-Apixa tool reads this as plain OpenAPI 3.1 + JSON Schema 2020-12 and
+# ignores the optional `x-apixa` hints. The canonical machine form is store.contract.json (strict `yaml` parse).
+openapi: 3.1.0
+info:
+  title: Store API
+  version: 1.0.0
+  summary: Users, products and categories for a small store.
+  description: "Reference contract for the Apixa contract-architecture spike."
+servers:
+  - url: https://api.store.test
+    description: Test server
+tags:
+  - { name: users, description: Customer accounts }
+  - { name: products, description: Catalog }
+  - { name: categories, description: Recursive category tree }
+security:
+  - bearerAuth: []
+paths:
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List users
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Search"
+      responses:
+        "200":
+          description: Users.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/User" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+      x-apixa: { resource: users, builtin: getAll }
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Create a user
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Makes retried creates safe.
+          schema: { type: string, minLength: 8 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateUser" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+      x-apixa: { resource: users, builtin: create }
+  /users/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: getUser
+      tags: [users]
+      summary: Get a user
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+      x-apixa: { resource: users, builtin: getById }
+    put:
+      operationId: updateUser
+      tags: [users]
+      summary: Replace a user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUser" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+      x-apixa: { resource: users, builtin: update }
+    delete:
+      operationId: deleteUser
+      tags: [users]
+      summary: Delete a user
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/NotFound" }
+      x-apixa: { resource: users, builtin: delete }
+  /users/{id}/archive:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    post:
+      operationId: archiveUser
+      tags: [users]
+      summary: Archive a user (not a CRUD builtin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ArchiveRequest" }
+      responses:
+        "200":
+          description: Archived.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArchiveResponse" }
+        "404": { $ref: "#/components/responses/NotFound" }
+      x-apixa: { resource: users, name: archive }
+  /products:
+    get:
+      operationId: listProducts
+      tags: [products]
+      summary: List products (public)
+      security: []
+      responses:
+        "200":
+          description: Products.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Product" } }
+      x-apixa: { resource: products, builtin: getAll }
+  /products/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: getProduct
+      tags: [products]
+      summary: Get a product (public)
+      security: []
+      responses:
+        "200":
+          description: The product.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "404": { $ref: "#/components/responses/NotFound" }
+      x-apixa: { resource: products, builtin: getById }
+  /categories:
+    get:
+      operationId: listCategories
+      tags: [categories]
+      summary: List category trees
+      responses:
+        "200":
+          description: Categories.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Category" } }
+      x-apixa: { resource: categories, builtin: getAll }
+  /categories/{id}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: getCategory
+      tags: [categories]
+      summary: Get a category tree
+      responses:
+        "200":
+          description: The category.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "404": { $ref: "#/components/responses/NotFound" }
+      x-apixa: { resource: categories, builtin: getById }
+components:
+  securitySchemes:
+    bearerAuth:
+      {
+        type: http,
+        scheme: bearer,
+        bearerFormat: JWT,
+        description: "Send Authorization: Bearer <token>. The token provider lives in application code.",
+      }
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      description: Entity id.
+      schema: { type: integer }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100 }
+    Search:
+      name: search
+      in: query
+      required: false
+      schema: { type: string, minLength: 1 }
+  responses:
+    Unauthorized:
+      description: Missing or invalid credentials.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    NotFound:
+      description: No such entity.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    ValidationFailed:
+      description: The request body is invalid.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ValidationProblem" }
+  schemas:
+    Role:
+      type: string
+      enum: [admin, member, guest]
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, email, name, deletedAt, role]
+      properties:
+        id: { type: integer }
+        email: { type: string, format: email, maxLength: 254 }
+        name: { type: string }
+        nickname: { type: string }
+        deletedAt: { type: [string, "null"], format: date-time, maxLength: 64 }
+        role: { $ref: "#/components/schemas/Role" }
+    CreateUser:
+      type: object
+      additionalProperties: false
+      required: [email, name, role]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        name: { type: string }
+        nickname: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+    UpdateUser:
+      type: object
+      additionalProperties: false
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        name: { type: string }
+        nickname: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+    Product:
+      type: object
+      additionalProperties: false
+      required: [id, name, price]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        price: { type: number }
+        dims:
+          type: array
+          prefixItems: [{ type: number }, { type: number }]
+          minItems: 2
+          maxItems: 2
+          items: false
+    Category:
+      type: object
+      required: [id, name, children]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        children:
+          type: array
+          items: { $ref: "#/components/schemas/Category" }
+    ArchiveRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string }
+        notify: { type: boolean }
+    ArchiveResponse:
+      type: object
+      required: [archivedAt, user]
+      properties:
+        archivedAt: { type: string, format: date-time, maxLength: 64 }
+        user: { $ref: "#/components/schemas/User" }
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+    ValidationProblem:
+      type: object
+      required: [code, message, issues]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [path, message]
+            properties:
+              path: { type: array, items: { type: [string, integer] } }
+              message: { type: string }
+x-apixa:
+  profile: "1.0.0"
+  resources:
+    users: { path: /users, idKey: id }
+    products: { path: /products, idKey: id }
+    categories: { path: /categories, idKey: id }
