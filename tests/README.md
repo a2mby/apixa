@@ -34,6 +34,7 @@ pnpm verify      # build, architecture, API, typecheck, tests, packed consumers,
 - `tests/fixtures/browser-next/` — internal Next.js App Router fixture used by `pnpm verify:browser`.
 - `tests/contract-spike/` — experimental v4 contract spike (not public API): contract model, standalone JSON Schema
   validators behind a Standard Schema adapter, generated `defineApi` module and its type-equivalence tests. See its README.
+  `spec-conformance.test.ts` there checks the `docs/contracts/` specification against the spike (examples, rules, diagnostics).
 - `tests/helpers/` — fake `Transport`, type helpers and shared test utilities.
 - `tests/tsconfig.json` — typecheck project for compile-time contracts.
 

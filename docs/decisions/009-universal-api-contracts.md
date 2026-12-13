@@ -15,6 +15,10 @@ agent cannot read it.
 The goal of v4 M1 is a **language-independent contract** that describes the API (not Apixa's TypeScript API), and from
 which static types **and** runtime validation can be produced, while `defineApi()` and Core stay as they are.
 
+The format these decisions describe is specified, as an unimplemented specification, in [`docs/contracts/`](../contracts/README.md)
+(M1 Phase 2). That specification builds on this record and does not reopen it; where it clarifies a decision it is listed
+under "Clarifications from the Phase 2 specification" below.
+
 ## Findings from the spike (experimentally verified)
 
 - **A contract can drive the existing `defineApi()` with no Core change.** A generated module emits a literal config and
@@ -137,6 +141,28 @@ release of contract-generated clients**:
 - **Literal substitution:** `{id}` or encoded dot values are encoded, not interpreted; the behavior is correct but should
   be pinned by Core tests.
 
+## Clarifications from the Phase 2 specification
+
+These clarify decisions above without changing them. Items marked _owner_ need the owner's approval before they bind.
+
+- **Canonical JSON (decision 1).** "Deterministic, key-sorted JSON" is defined precisely as RFC 8785 (JCS) in
+  [file-format.md](../contracts/file-format.md#5-canonical-json). The spike's key-sorted output equals it except for objects
+  that mix integer-like keys with others (response status maps): a probe found `edge.apixa.json` ordered `404, 2XX` where RFC
+  8785 gives `2XX, 404`. _Owner:_ adopt RFC 8785 exactly (nothing published depends on the spike's bytes).
+- **Profile version (decision 9).** The specification requires `x-apixa.profile` to be present; the spike accepts its absence.
+  _Owner._
+- **Envelope and pagination (decision 8).** They stay accepted, inert metadata, and the names are reserved as inert for the
+  whole 1.x line: executing them under the same names would change the meaning of existing contracts, so it needs new field
+  names or a new MAJOR profile. The Phase 1 vocabulary also cannot describe Core's pagination fully (no `page` or `pageSize`
+  field paths). _Owner:_ keep them as inert metadata, or reject them in 1.0.0.
+- **Diagnostics.** The loader and the generator have no `APX` codes yet; the specification proposes reserving `APX1xx` and
+  `APX2xx` and defines none. Diagnostic paths are not RFC 6901 pointers; a pointer field is proposed. _Owner._
+- **Strictness of the spike.** The specification is stricter than the spike in 29 listed places (a missing `info.title`,
+  wrong value types, `builtin` together with `name`, unsafe YAML, ...). Closing them is a conformance fix, not a profile
+  change. They are listed in [traceability.md](../contracts/traceability.md#gaps-in-the-phase-1-spike). _Owner._
+- **Two inconsistencies in the spike's own documentation are resolved in favor of the profile code:** `externalDocs` is valid
+  only inside a schema, and `x-apixa.resource` is required on every operation (the profile never infers it).
+
 ## Consequences
 
 - The contract becomes a source of truth that non-TypeScript consumers can read with standard tools.
@@ -150,11 +176,18 @@ release of contract-generated clients**:
 
 ## Open questions (genuinely unresolved)
 
-- Whether `readOnly`/`writeOnly` should become separate request and response views instead of being rejected.
-- Whether request-side validators should ever use `allErrors` (it is off everywhere today).
-- How to reconcile Core's `schema.error` application to every non-2xx status with per-status response schemas.
-- The shape of a possible `x-apixa` file-field extension for multipart.
-- Whether the Core prerequisites in decision 10 become Core changes, and in which milestone.
-- When to revisit OpenAPI 3.2 and which of its constructs Apixa wants.
-- The replacement for `openapi-typescript` if the exit criterion is not met.
-- How much OpenAPI interoperability ships, and when.
+The numbers are the ones the specification in `docs/contracts/` refers to.
+
+- **Q-1.** Whether vendor extensions other than `x-apixa` should be tolerated and ignored instead of rejected (`APX004`).
+- **Q-2.** Whether the identifier restrictions that leak TypeScript into the contract (reserved words, the character set) should
+  become name mangling at generation time.
+- **Q-3.** Whether an opt-in inference mode may assign resources to a plain OpenAPI document (today `x-apixa.resource` is required).
+- **Q-4.** Whether `jsonSchemaDialect` and the OpenAPI dialect id in `$schema` should be accepted when they name the default dialect.
+- **Q-5.** How to reconcile Core's `schema.error` application to every non-2xx status with per-status response schemas.
+- **Q-6.** Whether `readOnly`/`writeOnly` should become separate request and response views instead of being rejected.
+- **Q-7.** Whether request-side validators should ever use `allErrors` (it is off everywhere today).
+- **Q-8.** The shape of a possible `x-apixa` file-field extension for multipart.
+- **Q-9.** Whether the Core prerequisites in decision 10 become Core changes, and in which milestone.
+- **Q-10.** When to revisit OpenAPI 3.2 and which of its constructs Apixa wants.
+- **Q-11.** The replacement for `openapi-typescript` if the exit criterion is not met.
+- **Q-12.** How much OpenAPI interoperability ships, and when.

@@ -180,7 +180,7 @@ export interface ApixaPaginationFacts {
 }
 
 export interface ApixaOperationHint {
-  /** Which Apixa resource this operation belongs to (otherwise: first tag, then first path segment; strict mode refuses to guess). */
+  /** Which Apixa resource this operation belongs to. Required by the profile (APX021): Apixa never guesses a resource. */
   resource?: string;
   /** Optional Apixa builtin sugar ("getAll", "getById", ...). Other languages ignore it. Must be consistent with method+path. */
   builtin?: string;
