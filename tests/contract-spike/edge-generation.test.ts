@@ -122,12 +122,19 @@ describe("Bugbot #4: inline error schemas join the resource-level error union", 
     expect(error).toBeInstanceOf(SchemaValidationError);
     expect(error.phase).toBe("error");
   });
-  it("LIMITATION (documented, APX091): an error with NO body is a SchemaValidationError, not an HttpError", async () => {
+  it("a DECLARED body-less error (searchItems 500) stays an HttpError with null data: the union accepts the empty body", async () => {
     const { api } = client(() => ({ status: 500 }));
+    const error = await failure(api.items.searchItems({ query: { q: "x" } }));
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.status).toBe(500);
+    expect(error.data).toBeNull();
+  });
+  it("LIMITATION: a body that the contract does NOT declare is still a SchemaValidationError, with the status attached", async () => {
+    const { api } = client(() => ({ status: 502, body: "<html>bad gateway</html>" }));
     const error = await failure(api.items.getById(1));
     expect(error).toBeInstanceOf(SchemaValidationError);
     expect(error.phase).toBe("error");
-    expect(contractWarnings.map((w) => w.code)).toContain("APX091");
+    expect(error.status).toBe(502);
   });
 });
 
@@ -201,7 +208,13 @@ describe("OAuth scopes, public operations, servers and security schemes are carr
   it("describes the schemes, with the scope NAMES of every OAuth flow", () => {
     expect(securitySchemes.oauth).toEqual({
       type: "oauth2",
-      flows: { authorizationCode: { scopes: ["notes:read", "notes:write"] } },
+      flows: {
+        authorizationCode: {
+          authorizationUrl: "https://edge.test/oauth/authorize",
+          tokenUrl: "https://edge.test/oauth/token",
+          scopes: ["notes:read", "notes:write"],
+        },
+      },
     });
     expect(securitySchemes.apiKey).toEqual({ type: "apiKey", name: "X-Key", in: "header" });
   });
@@ -209,12 +222,36 @@ describe("OAuth scopes, public operations, servers and security schemes are carr
     expect(contractServers).toEqual([{ url: "https://edge.test", description: "Test server" }]);
   });
   it("records documentation-only contract facts as warnings instead of dropping them", () => {
-    expect(contractWarnings.map((w) => w.code).sort()).toEqual(["APX090", "APX091"]);
+    expect(contractWarnings.map((w) => w.code)).toEqual(["APX090"]);
   });
   it("sends Idempotency-Key for the declared header parameter", async () => {
     const { api, calls } = client(() => ({ status: 201, body: { id: 1, text: "t" } }));
     await api.items.addNote({ text: "t" }, { params: { id: 1 } });
     expect(calls[0]?.headers.get("idempotency-key")).toMatch(/\S{8,}/);
     expect(calls[0]?.url).toBe("https://edge.test/items/1/notes");
+  });
+});
+
+describe("inline schemas on an optional body, a 2XX response and a default error (types proven by tsc in edge-types.test.ts)", () => {
+  it("accepts the body omitted, validates it when given, and validates the inline 2XX response", async () => {
+    const { api, calls } = client(() => ({ body: { ok: true } }));
+    await expect(api.items.tagItem(undefined, { params: { id: 1 } })).resolves.toEqual({
+      ok: true,
+    });
+    expect(calls[0]?.url).toBe("https://edge.test/items/1/tag");
+    await api.items.tagItem({ tag: "new" }, { params: { id: 1 } });
+    expect((await failure(api.items.tagItem({ tag: 1 }, { params: { id: 1 } }))).phase).toBe(
+      "body",
+    );
+    const bad = client(() => ({ body: { ok: "yes" } }));
+    expect((await failure(bad.api.items.tagItem({ tag: "x" }, { params: { id: 1 } }))).phase).toBe(
+      "response",
+    );
+  });
+  it("the inline `default` error joins the resource union", async () => {
+    const { api } = client(() => ({ status: 409, body: { reason: "conflict" } }));
+    const error = await failure(api.items.tagItem({ tag: "x" }, { params: { id: 1 } }));
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.status).toBe(409);
   });
 });

@@ -112,6 +112,25 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/items/{id}/tag": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Tag an item (INLINE optional body, inline 2XX response, inline default error) */
+    post: operations["tagItem"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -379,6 +398,47 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["Item"]["role"];
+        };
+      };
+    };
+  };
+  tagItem: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": {
+          tag: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Tagged. */
+      "2XX": {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            ok: boolean;
+          };
+        };
+      };
+      /** @description Failed. */
+      default: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            reason: string;
+          };
         };
       };
     };

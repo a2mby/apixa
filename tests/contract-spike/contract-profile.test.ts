@@ -33,13 +33,13 @@ describe("the committed fixtures are valid profile documents", () => {
     const diagnostics = validateProfile(read(name), { ...options, secure: true });
     expect(errorsOf(diagnostics).map(formatDiagnostic)).toEqual([]);
   });
-  it("store has no warnings; edge reports exactly its two documented ones", () => {
+  it("store has no warnings; edge reports exactly its one documented one", () => {
     expect(validateProfile(read("store"), options)).toEqual([]);
     expect(
       validateProfile(read("edge"), options)
         .map((d) => d.code)
         .sort(),
-    ).toEqual(["APX090", "APX091"]);
+    ).toEqual(["APX090"]);
   });
 });
 
@@ -497,14 +497,67 @@ const CASES: [ProfileCode, string, () => any][] = [
     store((d) => (d.components.schemas.User.patternProperties = { "^x-": { type: "string" } })),
   ],
   [
+    "APX036",
+    "a path-parameter constraint Core cannot enforce (minimum)",
+    store((d) => (d.components.parameters.UserId.schema = { type: "integer", minimum: 1 })),
+  ],
+  [
+    "APX036",
+    "a path-parameter format",
+    store((d) => (d.components.parameters.UserId.schema = { type: "string", format: "uuid" })),
+  ],
+  [
+    "APX036",
+    "an Idempotency-Key pattern a Core-generated UUID is not promised to match",
+    store((d) => {
+      const p = op(d, "/users", "post").parameters.find((x: any) => x.name === "Idempotency-Key");
+      p.schema = { type: "string", pattern: "^key-[a-z]+$", maxLength: 64 };
+    }),
+  ],
+  [
+    "APX036",
+    "an Idempotency-Key longer than the UUID Core generates",
+    store((d) => {
+      const p = op(d, "/users", "post").parameters.find((x: any) => x.name === "Idempotency-Key");
+      p.schema = { type: "string", minLength: 40 };
+    }),
+  ],
+  ["APX004", "operation `callbacks`", withOp((o) => (o.callbacks = {}))],
+  ["APX004", "response `links`", withOp((o) => (o.responses["200"].links = {}))],
+  [
+    "APX004",
+    "a `trace` operation",
+    store((d) => (d.paths["/users"].trace = { operationId: "t", responses: {} })),
+  ],
+  [
+    "APX004",
+    "an OpenAPI 3.2 `query` operation",
+    store((d) => (d.paths["/users"].query = { operationId: "q", responses: {} })),
+  ],
+  [
+    "APX004",
+    "OpenAPI 3.2 `additionalOperations`",
+    store((d) => (d.paths["/users"].additionalOperations = {})),
+  ],
+  [
+    "APX004",
+    "per-operation `servers`",
+    withOp((o) => (o.servers = [{ url: "https://other.test" }])),
+  ],
+  [
+    "APX004",
+    "path-level `servers`",
+    store((d) => (d.paths["/users"].servers = [{ url: "https://other.test" }])),
+  ],
+  [
+    "APX030",
+    "an OpenAPI 3.2 `in: querystring` parameter",
+    withOp((o) => (o.parameters = [{ name: "all", in: "querystring", content: {} }])),
+  ],
+  [
     "APX090",
     "declared response headers",
     withOp((o) => (o.responses["200"].headers = { "X-Rate": { schema: { type: "integer" } } })),
-  ],
-  [
-    "APX091",
-    "an error response without a body",
-    withOp((o) => (o.responses["404"] = { description: "nope" })),
   ],
 ];
 

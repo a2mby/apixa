@@ -28,6 +28,8 @@ export const ItemListSchema = fromJsonSchemaValidator(V.item_list);
 export const NewNoteSchema = fromJsonSchemaValidator(V.NewNote);
 export const NoteSchema = fromJsonSchemaValidator(V.Note);
 export const ReadRoleResponseSchema = fromJsonSchemaValidator(V.readRole_response);
+export const TagItemBodySchema = fromJsonSchemaValidator(V.tagItem_body, { optional: true });
+export const TagItemResponseSchema = fromJsonSchemaValidator(V.tagItem_response);
 export const ItemListSchema_2 = fromJsonSchemaValidator(V.itemList);
 
 /** Entity map for `defineApi<…>()`. */
@@ -64,6 +66,11 @@ export const edgeConfig = {
           method: "GET",
           path: "/:id/role",
           schema: { response: ReadRoleResponseSchema },
+        },
+        tagItem: {
+          method: "POST",
+          path: "/:id/tag",
+          schema: { body: TagItemBodySchema, response: TagItemResponseSchema },
         },
       },
     },
@@ -142,6 +149,15 @@ export const operationMeta = {
     tags: ["items"],
     security: [{ apiKey: [] }],
   },
+  "items.tagItem": {
+    operationId: "tagItem",
+    method: "POST",
+    path: "/items/{id}/tag",
+    summary: "Tag an item (INLINE optional body, inline 2XX response, inline default error)",
+    deprecated: false,
+    tags: ["items"],
+    security: [{ apiKey: [] }],
+  },
   "archive.listArchived": {
     operationId: "listArchived",
     method: "GET",
@@ -158,7 +174,13 @@ export const securitySchemes = {
   apiKey: { type: "apiKey", name: "X-Key", in: "header" },
   oauth: {
     type: "oauth2",
-    flows: { authorizationCode: { scopes: ["notes:read", "notes:write"] } },
+    flows: {
+      authorizationCode: {
+        authorizationUrl: "https://edge.test/oauth/authorize",
+        tokenUrl: "https://edge.test/oauth/token",
+        scopes: ["notes:read", "notes:write"],
+      },
+    },
   },
 } as const;
 
@@ -172,12 +194,6 @@ export const contractWarnings = [
     path: "$.paths./items/search.get.responses.200.headers",
     message:
       "declared response headers (X-Total-Count) are documentation only: Core exposes no response headers",
-  },
-  {
-    code: "APX091",
-    path: "$.paths./items/search.get.responses",
-    message:
-      'an error response without a JSON body: if the resource has schema.error such a response is reported as a SchemaValidationError (phase "error") instead of an HttpError with data',
   },
 ] as const;
 

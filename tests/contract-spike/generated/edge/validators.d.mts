@@ -24,8 +24,16 @@ export const searchItems_query: AjvLikeValidate<
 export const readRole_response: AjvLikeValidate<
   operations["readRole"]["responses"][200]["content"]["application/json"]
 >;
+export const tagItem_body: AjvLikeValidate<
+  NonNullable<operations["tagItem"]["requestBody"]>["content"]["application/json"]
+>;
+export const tagItem_response: AjvLikeValidate<
+  operations["tagItem"]["responses"]["2XX"]["content"]["application/json"]
+>;
 export const items_error: AjvLikeValidate<
   | components["schemas"]["ApiError"]
   | components["schemas"]["Problem"]
   | operations["getItem"]["responses"][404]["content"]["application/json"]
+  | operations["tagItem"]["responses"]["default"]["content"]["application/json"]
+  | null
 >;

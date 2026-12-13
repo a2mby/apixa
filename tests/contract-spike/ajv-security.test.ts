@@ -1,8 +1,7 @@
 // Ajv security review (PR #168): what the generated validators do with hostile input. Measured numbers are in
 // the README ("Ajv security"); these tests pin the behaviours the review relied on.
-import { defineApi } from "@apixa/core";
+import { SchemaValidationError, defineApi } from "@apixa/core";
 import { describe, expect, it } from "vitest";
-import { createFakeTransport } from "../helpers/fake-transport.js";
 import { storeConfig } from "./generated/store.api.js";
 import type { StoreApi } from "./generated/store.api.js";
 import * as E from "./generated/edge/validators.mjs";
@@ -103,23 +102,44 @@ describe("recursion bombs fail CLOSED with a validation issue, never an untyped 
   it("reasonable depth still validates", () => {
     expect(V.Category(nested(500))).toBe(true);
   });
-  it("through Core: a hostile deeply nested response is a typed Apixa error", async () => {
-    const api = defineApi<StoreApi>()({
-      ...storeConfig,
-      // A raw JSON string: the fake transport's own JSON.stringify would overflow before Core ever sees the body.
-      transport: createFakeTransport(() => ({
-        body: `${'{"id":1,"name":"x","children":['.repeat(8_000)}${"]}".repeat(8_000)}`,
-      })),
-    }) as any;
+  it("through Core: a hostile deeply nested PARSED response is a SchemaValidationError (not a RangeError, not a pass)", async () => {
+    // A minimal transport (not the fake helper, whose JSON.stringify would overflow first) hands Core a parsed body.
+    const body = nested(8_000);
+    const transport = {
+      async request() {
+        return {
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          raw: new Response("{}"),
+          body,
+        };
+      },
+    };
+    const api = defineApi<StoreApi>()({ ...storeConfig, transport }) as any;
     const error = await api.categories.getById(1).then(
       () => undefined,
       (e: unknown) => e,
     );
-    // Core's own depth limit (64, key transforms) usually answers first with a ResponseShapeError; the adapter guard
-    // covers configurations without it. Either way: a typed Apixa error, never a bare RangeError, never a pass.
-    expect(error).toBeDefined();
-    expect(error).not.toBeInstanceOf(RangeError);
-    expect(["ResponseShapeError", "SchemaValidationError"]).toContain((error as Error).name);
+    expect(error).toBeInstanceOf(SchemaValidationError);
+    expect((error as SchemaValidationError).phase).toBe("response");
+    expect((error as SchemaValidationError).issues).toEqual([
+      { message: "Value is nested too deeply to validate" },
+    ]);
+  });
+  it("and a moderately deep response (2000 levels) still validates", async () => {
+    const body = nested(2_000);
+    const transport = {
+      async request() {
+        return {
+          status: 200,
+          headers: new Headers({ "content-type": "application/json" }),
+          raw: new Response("{}"),
+          body,
+        };
+      },
+    };
+    const api = defineApi<StoreApi>()({ ...storeConfig, transport }) as any;
+    await expect(api.categories.getById(1)).resolves.toBeDefined();
   });
 });
 

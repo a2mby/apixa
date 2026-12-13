@@ -82,7 +82,7 @@ export interface ContractPlan {
   usages: [string, Presence][];
   warnings: Diagnostic[];
   securitySchemes: Record<string, Obj>;
-  servers: { url: string; description?: string }[];
+  servers: { url: string; description?: string; variables?: Obj }[];
   info: { title: string; version: string };
 }
 
@@ -303,12 +303,16 @@ export function planContract(
   // component references and inline schemas alike, deduplicated by canonical form.
   for (const resource of byResource.values()) {
     const members = new Map<string, { schema: Obj; type: string }>();
+    let bodiless = false;
     for (const o of resource.operations) {
       const op = listOperations(doc).find((x) => x.op.operationId === o.operationId)!.op;
       for (const status of Object.keys(op.responses).sort()) {
         if (!/^([45](\d\d|XX)|default)$/.test(status)) continue;
         const entry = jsonEntry((resolveObjectRef(doc, op.responses[status]) as Obj).content);
-        if (!entry) continue;
+        if (!entry) {
+          bodiless = true;
+          continue;
+        }
         const [media, schema] = entry;
         const name = componentName(schema);
         const key = name ? `#${name}` : canonical(schema);
@@ -322,6 +326,10 @@ export function planContract(
       }
     }
     const list = [...members.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, m]) => m);
+    // A declared error response WITHOUT a body: Core hands `null` to schema.error for an empty body, and a validator
+    // that rejects it would turn the declared status into a SchemaValidationError instead of an HttpError. So the
+    // empty body is part of the union (only when the resource validates any error body at all).
+    if (bodiless && list.length > 0) list.push({ schema: { type: "null" }, type: "null" });
     const single = list.length === 1 ? componentName(list[0]!.schema) : undefined;
     if (single) resource.errorExport = single;
     else if (list.length >= 1)
@@ -366,6 +374,7 @@ export function planContract(
       servers: (doc.servers ?? []).map((s: Obj) => ({
         url: s.url,
         ...(s.description ? { description: s.description } : {}),
+        ...(isObj(s.variables) ? { variables: s.variables } : {}),
       })),
       info: { title: doc.info?.title ?? "", version: doc.info?.version ?? "" },
     },
@@ -549,12 +558,20 @@ function describeSchemes(schemes: Obj): Obj {
       ...(s.bearerFormat !== undefined ? { bearerFormat: s.bearerFormat } : {}),
       ...(s.name !== undefined ? { name: s.name } : {}),
       ...(s.in !== undefined ? { in: s.in } : {}),
+      ...(s.openIdConnectUrl !== undefined ? { openIdConnectUrl: s.openIdConnectUrl } : {}),
       ...(isObj(s.flows)
         ? {
             flows: Object.fromEntries(
               Object.entries(s.flows).map(([flow, f]) => [
                 flow,
-                { scopes: Object.keys((f as Obj).scopes ?? {}) },
+                {
+                  ...Object.fromEntries(
+                    ["authorizationUrl", "tokenUrl", "refreshUrl"]
+                      .filter((k) => (f as Obj)[k] !== undefined)
+                      .map((k) => [k, (f as Obj)[k]]),
+                  ),
+                  scopes: Object.keys((f as Obj).scopes ?? {}),
+                },
               ]),
             ),
           }

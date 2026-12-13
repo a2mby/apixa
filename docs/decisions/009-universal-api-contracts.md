@@ -76,15 +76,16 @@ which static types **and** runtime validation can be produced, while `defineApi(
 - The contract becomes a source of truth that non-TypeScript consumers can read with standard tools.
 - A build step is required for typed clients and for validators. A contract file read at runtime cannot be typed.
 - OpenAPI 3.1 is the interchange floor. Apixa-only facts (pagination envelope, multipart rules, `idKey`) need `x-apixa`
-  hints, and contracts using callbacks, webhooks, cookies or external references need a profile lint that rejects them.
-- Known lossy points: per-status response schemas collapse into one union per resource, and an error response with no JSON
-  body surfaces as a `SchemaValidationError`. Header parameter declarations, multiple content types, multipart bodies,
+  hints, and contracts using callbacks, webhooks, cookies or external references are rejected by the profile check
+  (`validateProfile`, shown in the spike).
+- Known lossy points: per-status response schemas collapse into one union per resource, and an error body the contract does not
+  declare surfaces as a `SchemaValidationError` (a declared body-less error stays an `HttpError`). Header parameter declarations, multiple content types, multipart bodies,
   non-JSON responses, `readOnly`/`writeOnly`, non-default parameter styles and 3.2-only constructs have no Core
-  equivalent today and are **rejected by the profile** (they used to be dropped silently in the first spike revision).
+  equivalent today, and are **rejected by the profile** rather than dropped.
   Multipart uploads stay hand-written (`fileFields` overlay); see the README sections on Core limitations and multipart.
-- Dependency risks to watch: `openapi-typescript` is in maintenance mode (latest release 2026-02-11, peer range
-  `typescript ^5.x`) and failed on TypeScript 7 in the spike; it also accepts OpenAPI 3.2 documents while silently omitting
-  3.2-only constructs, so the profile pins 3.1 and rejects them itself; Ajv's
+- Dependency risks to watch: `openapi-typescript` is in maintenance mode, its peer range excludes TypeScript 7 and it
+  failed on TypeScript 7 in the spike (the evidence and exit criteria are in the spike README); it also accepts OpenAPI 3.2
+  documents while silently omitting 3.2-only constructs, so the profile pins 3.1 and rejects them itself; Ajv's
   generated standalone code needs a bundling step; Ajv cannot validate an OpenAPI document against the official OAS schema
   unmodified (`$dynamicRef`), so document validation needs another engine or a patched schema.
 

@@ -21,6 +21,17 @@ export type NestedPointerIsTheRoleUnion = Expect<
   Equal<Awaited<ReturnType<typeof edge.items.readRole>>, "admin" | "member">
 >;
 
+// Inline schemas: these expressions exist only as `operations["tagItem"]...` strings in the generated validators.d.mts;
+// they are proven by real openapi-typescript output through tsc (an invalid index would be a type error there).
+type TagBody = Parameters<typeof edge.items.tagItem>[0];
+export type InlineOptionalBodyAcceptsUndefined = Expect<
+  Equal<undefined extends TagBody ? true : false, true>
+>;
+export type InlineBodyTag = Expect<Equal<NonNullable<TagBody>["tag"], string>>;
+export type Inline2XXResponse = Expect<
+  Equal<Awaited<ReturnType<typeof edge.items.tagItem>>["ok"], boolean>
+>;
+
 describe("edge client types", () => {
   it("are checked at compile time (see the exported type aliases)", () => {
     expect(typeof edge.items.create).toBe("function");

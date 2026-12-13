@@ -64,13 +64,13 @@ them bite.
 
 ## The profile: what happens to each OpenAPI construct
 
-| Treatment                        | Constructs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Mapped to Core**               | method + path (`{id}` becomes `:id`); path and query parameters (merged by `in` + `name`, the operation winning over the path item); an `application/json` request body, optional unless `required: true`; JSON responses (`2xx`/`2XX` = success, `4xx`/`5xx`/ranges/`default` = one error union per resource); an `Idempotency-Key` header on a write; `servers[0].url` as `baseURL`; `x-apixa` resource `path` and `idKey`; `x-apixa.builtin` (verified against Core's convention table). |
-| **Carried in the sidecar**       | `operationId`, method, path template, `summary`, `deprecated`, `tags`; the **full security requirement of every operation, scopes included** (`[]` = public); the security schemes (type, scheme, scope names per OAuth flow); every `servers` entry; the warnings below (`contractWarnings`).                                                                                                                                                                                              |
-| **Documentation only**           | `info`, `description`s, examples, `externalDocs`, tag definitions: they stay in the contract (the source of truth) and are not reproduced in generated code.                                                                                                                                                                                                                                                                                                                                |
-| **Accepted, reported (warning)** | `APX090` response headers (Core exposes none), `APX091` an error response without a JSON body, `APX072` an unused resource, `APX084` an unbounded expensive keyword (an error with `--secure`).                                                                                                                                                                                                                                                                                             |
-| **Rejected (error)**             | Everything else. The table below is the complete list; `contract-profile.test.ts` has at least one failing contract per code, and fails if a code loses its case.                                                                                                                                                                                                                                                                                                                           |
+| Treatment                        | Constructs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Mapped to Core**               | method + path (`{id}` becomes `:id`); path parameters (type only: Core does not validate them) and query parameters (merged by `in` + `name`, the operation winning over the path item); an `application/json` request body, optional unless `required: true`; JSON responses (`2xx`/`2XX` = success, `4xx`/`5xx`/ranges/`default` = one error union per resource; a declared body-less error adds the empty body to that union); an `Idempotency-Key` header on a write (its schema may only promise what a Core-generated UUID satisfies); `servers[0].url` as `baseURL`; `x-apixa` resource `path` and `idKey`; `x-apixa.builtin` (verified against Core's convention table). |
+| **Carried in the sidecar**       | `operationId`, method, path template, `summary`, `deprecated`, `tags`; the **full security requirement of every operation, scopes included** (`[]` = public); the security schemes (type, scheme, API-key name/location, OAuth flow URLs and scope names, `openIdConnectUrl`); every `servers` entry with its `variables`; the warnings below (`contractWarnings`).                                                                                                                                                                                                                                                                                                              |
+| **Documentation only**           | `info`, `description`s, examples, `externalDocs`, tag definitions: they stay in the contract (the source of truth) and are not reproduced in generated code.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Accepted, reported (warning)** | `APX090` response headers (Core exposes none), `APX072` an unused resource, `APX084` an unbounded expensive keyword (an error with `--secure`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| **Rejected (error)**             | Everything else. The table below is the complete list; `contract-profile.test.ts` has at least one failing contract per code, and fails if a code loses its case.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 | Code     | Rejected because                                                                                                                                                                                        |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -96,6 +96,7 @@ them bite.
 | `APX033` | a parameter without `schema`, an object-valued query parameter, a non-scalar path parameter                                                                                                             |
 | `APX034` | the same parameter declared twice in one list                                                                                                                                                           |
 | `APX035` | `Idempotency-Key` on GET/HEAD/OPTIONS                                                                                                                                                                   |
+| `APX036` | a path-parameter schema with constraints beyond `type` (`minimum`, `format`, `pattern`, ... are not enforced by Core), or an `Idempotency-Key` schema a Core-generated UUID may not satisfy             |
 | `APX040` | a request body on GET/HEAD                                                                                                                                                                              |
 | `APX041` | a request body that is not exactly one `application/json` entry with a schema                                                                                                                           |
 | `APX042` | `multipart/form-data` (see "Multipart and files")                                                                                                                                                       |
@@ -124,8 +125,10 @@ or pinned by a test.
   generator emits one `anyOf` of every JSON error body of the resource (component references **and inline schemas**),
   and Core applies it to every non-2xx body. A `422` body shaped like the `404` body is accepted
   (`core-validation.test.ts`, "LIMITATION"). Several success statuses are accepted only when they share one shape.
-- **An error response with no JSON body** (`APX091`) is not an `HttpError` with `data`: when the resource has
-  `schema.error`, Core validates the empty body and raises a `SchemaValidationError` (phase `error`). Pinned in
+- **Error bodies.** A declared error response with **no** JSON body keeps working: Core hands `null` to `schema.error` for
+  an empty body, so the generated union includes `{ type: "null" }` and the call fails with an `HttpError` (`data: null`).
+  A body the contract does **not** declare (an HTML 502 page, an undeclared shape) still fails validation: Core raises a
+  `SchemaValidationError` (phase `error`) with the HTTP `status` attached, instead of an `HttpError`. Pinned in
   `edge-generation.test.ts`.
 - **A required query parameter is enforced** because Core validates a missing query as `undefined` and the generated
   validator is then not marked `optional`. A query with only optional parameters is marked `optional`.
@@ -193,7 +196,9 @@ stops at the first error. ajv-formats' regexes should all be assumed ReDoS-prone
    `--all-errors` is an explicit, documented opt-in (nicer diagnostics for request bodies in development; not for
    untrusted responses). The adapter additionally caps issues at `maxIssues: 100`.
 2. **`ownProperties: true`**: inherited properties never satisfy `required`/`properties`, so the validated value is
-   what `JSON.stringify` would send (measured 5.7 M validations/s on a small object, against 10.3 M without the option).
+   what `JSON.stringify` would send. Measured with `tools/bench-own.mjs` on a small object: 5.7 M validations/s against
+   10.3 M without the option (that micro-benchmark only; the Phase 1 throughput comparison with Zod predates fail-fast
+   and this option and was not repeated).
 3. **Secure profile** (`--secure`, and always as warnings): `format`/`pattern` need `maxLength`, `uniqueItems` needs
    `maxItems`, `patternProperties` needs `propertyNames` (`APX084`). The same rules are cross-checked against Ajv's own
    `json-schema-secure` meta-schema at generation time. The committed fixtures pass both.
@@ -205,12 +210,13 @@ stops at the first error. ajv-formats' regexes should all be assumed ReDoS-prone
    `--disallow-code-generation-from-strings`; `$data` is never enabled.
 6. **Recursion bombs fail closed.** A recursive schema validated against a payload nested thousands deep overflows the
    stack (the generated `Category` validator throws `RangeError` at about 5000 levels). The adapter turns that into a normal
-   validation issue. In practice Core answers first: it rejects responses nested deeper than 64 levels with a
-   `ResponseShapeError` when key transforms are active.
+   validation issue; verified **through Core** with a parsed 8000-level response, which becomes a `SchemaValidationError`
+   (phase `response`), while 2000 levels still validate. Core's own depth limits (64 for key transforms) are not what answers here.
 7. **Untrusted schemas are out of scope.** The generator treats the contract as build input (like source code): it is
    reviewed, compiled at build time and the output is committed. Nothing compiles a schema from the network at run time.
 
-The generated validators grew from 5.5 KB to 6.4 KB gzip (38.8 KB minified, store) with `ownProperties`.
+The store validators grew from 5.5 KB to 6.4 KB gzip (38.8 KB minified). That combines `ownProperties`, the new
+`maxLength` bounds in the fixture and the generator changes; it was not attributed to one option.
 
 ## openapi-typescript: experimental
 
@@ -244,18 +250,20 @@ The profile accepts only `3.1.x` (`APX001`). Investigated for the decision, **no
 
 ## Mutation check of the regression tests
 
-For each reviewed finding the corrected behavior was reverted in the source and the suites re-run
-(the `contract-plan`, `contract-profile` and `edge-generation` suites). Every revert is caught. This is a one-off check, not CI.
+For each reviewed finding the corrected behavior was reverted in the source and the `contract-plan`, `contract-profile` and
+`edge-generation` suites re-run (`tools/mutation-check.py`; a one-off check, not CI). Every revert is caught.
 
-| Reverted behavior                          | Failing tests |
-| ------------------------------------------ | ------------- |
-| required query treated as optional         | 2             |
-| optional request body ignored              | 3             |
-| path and operation parameters concatenated | 6             |
-| inline error schemas dropped               | 3             |
-| constant-name collisions ignored           | 3             |
-| resource prefix not on a segment boundary  | 2             |
-| range (`2XX`) success ignored              | 2             |
-| HEAD / OPTIONS skipped                     | 27            |
-| nested `$ref` pointer dropped              | 1             |
-| OAuth scopes reduced to scheme names       | 1             |
+| Reverted behavior                               | Failing tests |
+| ----------------------------------------------- | ------------- |
+| required query treated as optional              | 2             |
+| optional request body ignored                   | 3             |
+| path and operation parameters concatenated      | 6             |
+| inline error schemas dropped                    | 3             |
+| constant-name collisions ignored                | 3             |
+| resource prefix not on a segment boundary       | 2             |
+| range (`2XX`) success ignored                   | 2             |
+| HEAD / OPTIONS skipped                          | 30            |
+| nested `$ref` pointer dropped                   | 1             |
+| declared body-less error not added to the union | 3             |
+| path-parameter constraints not checked          | 2             |
+| OAuth scopes reduced to scheme names            | 1             |

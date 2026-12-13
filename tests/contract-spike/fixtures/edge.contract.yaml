@@ -7,6 +7,9 @@
 #   - a nested $ref pointer (#/components/schemas/Item/properties/role)
 #   - two component names that map to the same constant name (item_list / itemList)
 #   - a resource whose path is a string prefix of another (/items vs /items-archive)
+#   - inline schemas on an optional body, a `2XX` response and a `default` error (their emitted type expressions go
+#     through tsc via the generated validators.d.mts)
+#   - an error response WITHOUT a body (the resource error union then accepts the empty body)
 #   - OAuth scopes, a public operation, Idempotency-Key, documentation-only response headers
 openapi: 3.1.0
 info:
@@ -167,6 +170,44 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Item/properties/role" }
       x-apixa: { resource: items, name: readRole }
+  /items/{id}/tag:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      operationId: tagItem
+      tags: [items]
+      summary: Tag an item (INLINE optional body, inline 2XX response, inline default error)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tag]
+              properties:
+                tag: { type: string, maxLength: 20 }
+      responses:
+        2XX:
+          description: Tagged.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+        default:
+          description: Failed.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [reason]
+                properties:
+                  reason: { type: string, maxLength: 80 }
+      x-apixa: { resource: items, name: tagItem }
   /items-archive:
     get:
       operationId: listArchived

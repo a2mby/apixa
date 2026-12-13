@@ -47,7 +47,6 @@ const { planContract, emitApiModule, schemaSet, validatorTypes, errorsOf, format
   await load("tests/contract-spike/support/contract-plan.ts");
 
 const doc = JSON.parse(readFileSync(contractPath, "utf8"));
-mkdirSync(outDir, { recursive: true });
 
 const toPosix = (p) => p.split(sep).join(posix.sep);
 const adapterImport = toPosix(
@@ -70,6 +69,8 @@ if (errorsOf(diagnostics).length || !plan) {
   console.error(`\n${errorsOf(diagnostics).length} profile error(s): nothing generated.`);
   process.exit(1);
 }
+
+mkdirSync(outDir, { recursive: true }); // only after the profile gate: a rejected contract leaves no trace
 
 // ---------------------------------------------------------------------------------------------
 // 1. Types: an existing tool reads the contract AS PLAIN OPENAPI (no wrapper needed).

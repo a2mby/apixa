@@ -160,7 +160,7 @@ describe("Bugbot #4: the resource error union contains inline schemas too", () =
   it("edge items: ApiError + Problem (default, problem+json) + the inline 404 body", () => {
     const plan = planOf("edge");
     const union = plan.derived.find((d) => d.name === "items_error")!;
-    expect(union.schema.anyOf).toHaveLength(3);
+    expect(union.schema.anyOf).toHaveLength(5); // ApiError, Problem, inline 404, inline default (tagItem), null
     expect(
       union.schema.anyOf.some(
         (s: any) => s.properties?.code?.maxLength === 40 && s.required?.[0] === "code" && !s.$ref,
@@ -184,7 +184,7 @@ describe("Bugbot #4: the resource error union contains inline schemas too", () =
         d.paths["/items/{id}"].get.responses["404"],
       );
     });
-    expect(plan.derived.find((d) => d.name === "items_error")!.schema.anyOf).toHaveLength(3);
+    expect(plan.derived.find((d) => d.name === "items_error")!.schema.anyOf).toHaveLength(5);
   });
 });
 
@@ -374,7 +374,7 @@ describe("Security, sidecar and other gaps found while reviewing", () => {
   });
   it("warnings are carried into the generated module", () => {
     expect(emitApiModule(planOf("edge"), opts("edge"))).toMatch(
-      /contractWarnings = \[[^\]]*APX090[^\]]*APX091/s,
+      /contractWarnings = \[[^\]]*APX090/s,
     );
   });
   it("a relative or templated server is rejected (it becomes baseURL)", () => {
@@ -416,5 +416,51 @@ describe("the generator is gated by the profile", () => {
       /for \(const option of \["coerceTypes", "useDefaults", "removeAdditional"\]\)/,
     );
     expect(source).not.toMatch(/\$data\s*:\s*true/);
+  });
+});
+
+describe("a declared error response WITHOUT a body", () => {
+  it("adds the empty body (`null`, what Core hands to schema.error) to the resource's error union", () => {
+    const union = planOf("edge").derived.find((d) => d.name === "items_error")!;
+    expect(union.schema.anyOf).toContainEqual({ type: "null" });
+    expect(union.type.endsWith("| null")).toBe(true);
+  });
+  it("a resource whose declared errors are ALL body-less validates no error body at all", () => {
+    const plan = planOf("edge", (d) => {
+      for (const path of [
+        "/items",
+        "/items/search",
+        "/items/{id}",
+        "/items/{id}/notes",
+        "/items/{id}/role",
+        "/items/{id}/tag",
+      ])
+        for (const op of Object.values<any>(d.paths[path])) {
+          if (!op?.responses) continue;
+          for (const status of Object.keys(op.responses))
+            if (!/^2/.test(status)) op.responses[status] = { description: "no body" };
+        }
+    });
+    expect(plan.resources.find((r) => r.name === "items")?.errorExport).toBeUndefined();
+  });
+});
+
+describe("the sidecar keeps what it can, and says what it cannot", () => {
+  it("carries OAuth flow URLs, openIdConnectUrl and server variables", () => {
+    const plan = planOf("edge", (d) => {
+      d.servers.push({
+        url: "https://{region}.edge.test",
+        variables: { region: { default: "eu" } },
+      });
+      d.components.securitySchemes.oidc = {
+        type: "openIdConnect",
+        openIdConnectUrl: "https://edge.test/.well-known/openid-configuration",
+      };
+    });
+    expect(plan.servers[1]?.variables).toEqual({ region: { default: "eu" } });
+    const text = emitApiModule(plan, opts("edge"));
+    expect(text).toContain("openIdConnectUrl");
+    expect(text).toContain("authorizationUrl");
+    expect(text).toContain("tokenUrl");
   });
 });

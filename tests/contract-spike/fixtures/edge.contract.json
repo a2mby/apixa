@@ -476,6 +476,81 @@
           }
         }
       ]
+    },
+    "/items/{id}/tag": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "tagItem",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "tag": {
+                    "maxLength": 20,
+                    "type": "string"
+                  }
+                },
+                "required": ["tag"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "2XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["ok"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Tagged."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "reason": {
+                      "maxLength": 80,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["reason"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Failed."
+          }
+        },
+        "summary": "Tag an item (INLINE optional body, inline 2XX response, inline default error)",
+        "tags": ["items"],
+        "x-apixa": {
+          "name": "tagItem",
+          "resource": "items"
+        }
+      }
     }
   },
   "security": [

@@ -1852,7 +1852,7 @@ function validate32(
   return errors === 0;
 }
 validate32.evaluated = { dynamicProps: false, dynamicItems: false };
-var items_error = validate33;
+var tagItem_body = validate33;
 function validate33(
   data,
   { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
@@ -1860,6 +1860,181 @@ function validate33(
   let vErrors = null;
   let errors = 0;
   const evaluated0 = validate33.evaluated;
+  if (evaluated0.dynamicProps) {
+    evaluated0.props = void 0;
+  }
+  if (evaluated0.dynamicItems) {
+    evaluated0.items = void 0;
+  }
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.tag === void 0 || !func0.call(data, "tag")) && (missing0 = "tag")) {
+        validate33.errors = [
+          {
+            instancePath,
+            schemaPath: "#/required",
+            keyword: "required",
+            params: { missingProperty: missing0 },
+            message: "must have required property '" + missing0 + "'",
+          },
+        ];
+        return false;
+      } else {
+        const _errs1 = errors;
+        for (const key0 of Object.keys(data)) {
+          if (!(key0 === "tag")) {
+            validate33.errors = [
+              {
+                instancePath,
+                schemaPath: "#/additionalProperties",
+                keyword: "additionalProperties",
+                params: { additionalProperty: key0 },
+                message: "must NOT have additional properties",
+              },
+            ];
+            return false;
+            break;
+          }
+        }
+        if (_errs1 === errors) {
+          if (data.tag !== void 0 && func0.call(data, "tag")) {
+            let data0 = data.tag;
+            const _errs2 = errors;
+            if (errors === _errs2) {
+              if (typeof data0 === "string") {
+                if (func63(data0) > 20) {
+                  validate33.errors = [
+                    {
+                      instancePath: instancePath + "/tag",
+                      schemaPath: "#/properties/tag/maxLength",
+                      keyword: "maxLength",
+                      params: { limit: 20 },
+                      message: "must NOT have more than 20 characters",
+                    },
+                  ];
+                  return false;
+                }
+              } else {
+                validate33.errors = [
+                  {
+                    instancePath: instancePath + "/tag",
+                    schemaPath: "#/properties/tag/type",
+                    keyword: "type",
+                    params: { type: "string" },
+                    message: "must be string",
+                  },
+                ];
+                return false;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      validate33.errors = [
+        {
+          instancePath,
+          schemaPath: "#/type",
+          keyword: "type",
+          params: { type: "object" },
+          message: "must be object",
+        },
+      ];
+      return false;
+    }
+  }
+  validate33.errors = vErrors;
+  return errors === 0;
+}
+validate33.evaluated = { props: true, dynamicProps: false, dynamicItems: false };
+var tagItem_response = validate34;
+function validate34(
+  data,
+  { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
+) {
+  let vErrors = null;
+  let errors = 0;
+  const evaluated0 = validate34.evaluated;
+  if (evaluated0.dynamicProps) {
+    evaluated0.props = void 0;
+  }
+  if (evaluated0.dynamicItems) {
+    evaluated0.items = void 0;
+  }
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.ok === void 0 || !func0.call(data, "ok")) && (missing0 = "ok")) {
+        validate34.errors = [
+          {
+            instancePath,
+            schemaPath: "#/required",
+            keyword: "required",
+            params: { missingProperty: missing0 },
+            message: "must have required property '" + missing0 + "'",
+          },
+        ];
+        return false;
+      } else {
+        const _errs1 = errors;
+        for (const key0 of Object.keys(data)) {
+          if (!(key0 === "ok")) {
+            validate34.errors = [
+              {
+                instancePath,
+                schemaPath: "#/additionalProperties",
+                keyword: "additionalProperties",
+                params: { additionalProperty: key0 },
+                message: "must NOT have additional properties",
+              },
+            ];
+            return false;
+            break;
+          }
+        }
+        if (_errs1 === errors) {
+          if (data.ok !== void 0 && func0.call(data, "ok")) {
+            if (typeof data.ok !== "boolean") {
+              validate34.errors = [
+                {
+                  instancePath: instancePath + "/ok",
+                  schemaPath: "#/properties/ok/type",
+                  keyword: "type",
+                  params: { type: "boolean" },
+                  message: "must be boolean",
+                },
+              ];
+              return false;
+            }
+          }
+        }
+      }
+    } else {
+      validate34.errors = [
+        {
+          instancePath,
+          schemaPath: "#/type",
+          keyword: "type",
+          params: { type: "object" },
+          message: "must be object",
+        },
+      ];
+      return false;
+    }
+  }
+  validate34.errors = vErrors;
+  return errors === 0;
+}
+validate34.evaluated = { props: true, dynamicProps: false, dynamicItems: false };
+var items_error = validate35;
+function validate35(
+  data,
+  { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
+) {
+  let vErrors = null;
+  let errors = 0;
+  const evaluated0 = validate35.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -2230,8 +2405,127 @@ function validate33(
       props0 = true;
     }
   }
+  const _errs21 = errors;
+  if (errors === _errs21) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing3;
+      if ((data.reason === void 0 || !func0.call(data, "reason")) && (missing3 = "reason")) {
+        const err17 = {
+          instancePath,
+          schemaPath: "#/anyOf/3/required",
+          keyword: "required",
+          params: { missingProperty: missing3 },
+          message: "must have required property '" + missing3 + "'",
+        };
+        if (vErrors === null) {
+          vErrors = [err17];
+        } else {
+          vErrors.push(err17);
+        }
+        errors++;
+      } else {
+        const _errs23 = errors;
+        for (const key2 of Object.keys(data)) {
+          if (!(key2 === "reason")) {
+            const err18 = {
+              instancePath,
+              schemaPath: "#/anyOf/3/additionalProperties",
+              keyword: "additionalProperties",
+              params: { additionalProperty: key2 },
+              message: "must NOT have additional properties",
+            };
+            if (vErrors === null) {
+              vErrors = [err18];
+            } else {
+              vErrors.push(err18);
+            }
+            errors++;
+            break;
+          }
+        }
+        if (_errs23 === errors) {
+          if (data.reason !== void 0 && func0.call(data, "reason")) {
+            let data5 = data.reason;
+            const _errs24 = errors;
+            if (errors === _errs24) {
+              if (typeof data5 === "string") {
+                if (func63(data5) > 80) {
+                  const err19 = {
+                    instancePath: instancePath + "/reason",
+                    schemaPath: "#/anyOf/3/properties/reason/maxLength",
+                    keyword: "maxLength",
+                    params: { limit: 80 },
+                    message: "must NOT have more than 80 characters",
+                  };
+                  if (vErrors === null) {
+                    vErrors = [err19];
+                  } else {
+                    vErrors.push(err19);
+                  }
+                  errors++;
+                }
+              } else {
+                const err20 = {
+                  instancePath: instancePath + "/reason",
+                  schemaPath: "#/anyOf/3/properties/reason/type",
+                  keyword: "type",
+                  params: { type: "string" },
+                  message: "must be string",
+                };
+                if (vErrors === null) {
+                  vErrors = [err20];
+                } else {
+                  vErrors.push(err20);
+                }
+                errors++;
+              }
+            }
+          }
+        }
+      }
+    } else {
+      const err21 = {
+        instancePath,
+        schemaPath: "#/anyOf/3/type",
+        keyword: "type",
+        params: { type: "object" },
+        message: "must be object",
+      };
+      if (vErrors === null) {
+        vErrors = [err21];
+      } else {
+        vErrors.push(err21);
+      }
+      errors++;
+    }
+  }
+  var _valid0 = _errs21 === errors;
+  valid0 = valid0 || _valid0;
+  if (_valid0) {
+    if (props0 !== true) {
+      props0 = true;
+    }
+  }
+  const _errs26 = errors;
+  if (data !== null) {
+    const err22 = {
+      instancePath,
+      schemaPath: "#/anyOf/4/type",
+      keyword: "type",
+      params: { type: "null" },
+      message: "must be null",
+    };
+    if (vErrors === null) {
+      vErrors = [err22];
+    } else {
+      vErrors.push(err22);
+    }
+    errors++;
+  }
+  var _valid0 = _errs26 === errors;
+  valid0 = valid0 || _valid0;
   if (!valid0) {
-    const err17 = {
+    const err23 = {
       instancePath,
       schemaPath: "#/anyOf",
       keyword: "anyOf",
@@ -2239,12 +2533,12 @@ function validate33(
       message: "must match a schema in anyOf",
     };
     if (vErrors === null) {
-      vErrors = [err17];
+      vErrors = [err23];
     } else {
-      vErrors.push(err17);
+      vErrors.push(err23);
     }
     errors++;
-    validate33.errors = vErrors;
+    validate35.errors = vErrors;
     return false;
   } else {
     errors = _errs0;
@@ -2256,11 +2550,11 @@ function validate33(
       }
     }
   }
-  validate33.errors = vErrors;
+  validate35.errors = vErrors;
   evaluated0.props = props0;
   return errors === 0;
 }
-validate33.evaluated = { dynamicProps: true, dynamicItems: false };
+validate35.evaluated = { dynamicProps: true, dynamicItems: false };
 export {
   ApiError,
   Item,
@@ -2276,4 +2570,6 @@ export {
   listItems_query,
   readRole_response,
   searchItems_query,
+  tagItem_body,
+  tagItem_response,
 };
