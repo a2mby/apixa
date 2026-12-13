@@ -22,6 +22,8 @@ muts=[
  ("profile accepted without semver", "contract-profile.ts", '!/^1\\.\\d+\\.\\d+$/.test(hints.profile)', 'false'),
  ("profile version accepts non-strings", "contract-profile.ts", 'typeof hints.profile !== "string" || ', ''),
  ("sidecar facts only for used resources", "contract-plan.ts", 'Object.entries(resourceHints).map(([name, h]) => [', 'Object.entries(resourceHints).filter(([n]) => byResource.has(n)).map(([name, h]) => ['),
+ ("malformed resources map treated as empty", "contract-profile.ts", 'if (hints?.resources !== undefined && !isObj(hints.resources))', 'if (false)'),
+ ("non-object resource entry skipped silently", "contract-profile.ts", '    if (!isObj(r)) {\n      report(\n        "APX071",\n        at,', '    if (!isObj(r)) {\n      if (r === undefined) report(\n        "APX071",\n        at,'),
  ("contractServers not reserved", "contract-profile.ts", '  "contractServers",\n', ''),
  ("OAuth scopes dropped", "contract-plan.ts", "      security: op.security ?? doc.security ?? [],", "      security: (op.security ?? doc.security ?? []).map((r: any) => Object.fromEntries(Object.keys(r).map((k) => [k, []]))),"),
 ]

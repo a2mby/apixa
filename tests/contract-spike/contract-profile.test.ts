@@ -642,6 +642,48 @@ describe("every unsupported or unsafe construct is reported, never silently igno
     },
   );
 
+  const MALFORMED = [null, [], ["users"], "users", "", 0, 7, true, false];
+  const kind = (v: unknown) => (v === null ? "null" : Array.isArray(v) ? "array" : typeof v);
+  it.each(MALFORMED.map((v) => [kind(v) + " " + JSON.stringify(v), v] as const))(
+    "x-apixa.resources = %s is rejected (APX071), never read as 'no resources'",
+    (_label, bad) => {
+      const doc = fresh("store");
+      doc["x-apixa"].resources = bad;
+      const found = validateProfile(doc, options).filter((d) => d.path === "$.x-apixa.resources");
+      expect(found.map((d) => d.code)).toEqual(["APX071"]);
+    },
+  );
+  it.each(MALFORMED.map((v) => [kind(v) + " " + JSON.stringify(v), v] as const))(
+    "a resource definition that is %s is rejected (APX071)",
+    (_label, bad) => {
+      const doc = fresh("store");
+      doc["x-apixa"].resources.ghosts = bad;
+      const found = validateProfile(doc, options).filter(
+        (d) => d.path === "$.x-apixa.resources.ghosts",
+      );
+      expect(found.map((d) => d.code)).toContain("APX071");
+    },
+  );
+  it.each(
+    MALFORMED.filter((v) => v !== null).map((v) => [kind(v) + " " + JSON.stringify(v), v] as const),
+  )("x-apixa itself = %s is rejected", (_label, bad) => {
+    const doc = fresh("store");
+    doc["x-apixa"] = bad;
+    expect(validateProfile(doc, options).some((d) => d.severity === "error")).toBe(true);
+  });
+  it("x-apixa: null is rejected too", () => {
+    const doc = fresh("store");
+    doc["x-apixa"] = null;
+    expect(codesOf(doc)).toContain("APX071");
+  });
+  it("a valid but EMPTY resources map is still fine (no resource, no error from the map itself)", () => {
+    const doc = fresh("store");
+    doc["x-apixa"].resources = {};
+    expect(validateProfile(doc, options).filter((d) => d.path === "$.x-apixa.resources")).toEqual(
+      [],
+    );
+  });
+
   it("envelope and pagination are described facts: a warning, never an error", () => {
     const doc = fresh("store");
     doc["x-apixa"].resources.users.envelope = { unwrap: "data" };

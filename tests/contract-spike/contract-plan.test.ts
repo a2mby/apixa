@@ -706,3 +706,42 @@ describe("Bugbot (third review): described resource facts are never lost", () =>
     expect(text).toMatch(/"archive":\{"path":"\/items-archive"\}/);
   });
 });
+
+describe("Bugbot (fourth review): malformed resource maps never reach the planner", () => {
+  const BAD = [null, [], ["a"], "text", 0, 3, true, false];
+  it.each(BAD.map((v) => [JSON.stringify(v), v] as const))(
+    "x-apixa.resources = %s: planContract returns APX071 and no plan, and never throws",
+    (_label, bad) => {
+      const doc = structuredClone(read("store"));
+      doc["x-apixa"].resources = bad;
+      const result = planContract(doc, opts("store"));
+      expect(result.plan).toBeUndefined();
+      expect(errorsOf(result.diagnostics).map((d) => d.code)).toContain("APX071");
+    },
+  );
+  it.each(BAD.map((v) => [JSON.stringify(v), v] as const))(
+    "a resource entry = %s with NO operations: no exception, no sidecar entry under an index name",
+    (_label, bad) => {
+      const doc = structuredClone(read("store"));
+      doc["x-apixa"].resources.ghosts = bad;
+      let result: ReturnType<typeof planContract> | undefined;
+      expect(() => (result = planContract(doc, opts("store")))).not.toThrow();
+      expect(result!.plan).toBeUndefined();
+      expect(errorsOf(result!.diagnostics).map((d) => d.code)).toContain("APX071");
+    },
+  );
+  it("an array of resources is not indexed as resources named 0, 1, ...", () => {
+    const doc = structuredClone(read("store"));
+    doc["x-apixa"].resources = [{ path: "/a" }, { path: "/b" }];
+    const result = planContract(doc, opts("store"));
+    expect(result.plan).toBeUndefined();
+    expect(JSON.stringify(result.diagnostics)).not.toMatch(/"\$\.x-apixa\.resources\.0"/);
+  });
+  it("valid contracts are unchanged: both fixtures still plan and emit identically", () => {
+    for (const name of ["store", "edge"] as const) {
+      const plan = planOf(name);
+      expect(Object.keys(plan.facts).length).toBeGreaterThan(0);
+      expect(emitApiModule(plan, opts(name))).toContain("contractResources");
+    }
+  });
+});

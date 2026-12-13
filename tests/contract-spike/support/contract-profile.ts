@@ -570,6 +570,15 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
   checkSecurity(doc.security, "$.security");
 
   /* ---- 4. x-apixa.resources ---- */
+  // Malformed maps are errors, never treated as "no resources": the planner only ever sees a validated map.
+  if (doc["x-apixa"] !== undefined && !isObj(doc["x-apixa"]))
+    report("APX071", "$.x-apixa", "x-apixa must be an object");
+  if (hints?.resources !== undefined && !isObj(hints.resources))
+    report(
+      "APX071",
+      "$.x-apixa.resources",
+      `x-apixa.resources must be an object map of resource name -> definition (got ${Array.isArray(hints.resources) ? "an array" : hints.resources === null ? "null" : typeof hints.resources})`,
+    );
   const resources = (isObj(hints?.resources) ? hints!.resources : {}) as Obj;
   const resourcePaths = new Map<string, string>();
   for (const [name, r] of Object.entries(resources)) {
@@ -580,7 +589,14 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
         at,
         `resource name ${JSON.stringify(name)} must be an identifier that is not reserved or generated`,
       );
-    if (!isObj(r)) continue;
+    if (!isObj(r)) {
+      report(
+        "APX071",
+        at,
+        `resource definition must be an object with a path (got ${Array.isArray(r) ? "an array" : r === null ? "null" : typeof r})`,
+      );
+      continue;
+    }
     if (
       typeof r.path !== "string" ||
       !/^\/[^{}?#]*$/.test(r.path) ||
