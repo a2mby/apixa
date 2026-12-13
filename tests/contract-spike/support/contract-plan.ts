@@ -144,11 +144,15 @@ export function planContract(
   const diagnostics = validateProfile(doc, options);
   const bad = (code: "APX025" | "APX093", path: string, message: string) =>
     diagnostics.push({ code, severity: "error", path, message });
-  if (!/^[a-z][A-Za-z0-9_]*$/.test(options.name) || RESERVED_WORDS.has(options.name))
+  if (
+    !/^[a-z][A-Za-z0-9_]*$/.test(options.name) ||
+    RESERVED_WORDS.has(options.name) ||
+    GENERATED_IDENTIFIERS.has(options.name)
+  )
     bad(
       "APX025",
       "$",
-      `contract name ${JSON.stringify(options.name)} must be an identifier starting with a lower-case letter`,
+      `contract name ${JSON.stringify(options.name)} must be an identifier starting with a lower-case letter that is not reserved or one the generated module declares (operationMeta, contractServers, defineApi, ...)`,
     );
 
   const server = doc?.servers?.[0]?.url;
@@ -381,14 +385,46 @@ export function planContract(
   };
 }
 
-/** A builtin whose response is the resource entity (or a list of it) is already covered by the resource-level schema.response. */
+/**
+ * Core's resource-level `schema.response` is applied to a builtin per EntitySchemaMode (resource-client.ts,
+ * ENTITY_SCHEMA_MODE; a test compares this copy with Core's source). `nullable` builtins (getBy, findFirst) and builtins
+ * with no mode (count, exists, delete, ...) are never covered, so they always get their own response validator.
+ */
+export const ENTITY_SCHEMA_MODE: Record<string, "entity" | "list"> = {
+  getById: "entity",
+  create: "entity",
+  update: "entity",
+  patch: "entity",
+  getAll: "list",
+  getMany: "list",
+  createMany: "list",
+};
+const DESCRIPTIVE_KEYS = new Set([
+  "title",
+  "description",
+  "example",
+  "examples",
+  "$comment",
+  "deprecated",
+]);
+
+/**
+ * True only when the resource-level entity schema validates EXACTLY what the contract says for this builtin:
+ * an entity-mode builtin returning the entity, or a list-mode builtin returning a bare `array of entity`. Array-level
+ * constraints (`maxItems`, ...) are not applied by Core's per-item validation, so such a response keeps its own validator.
+ */
 function isEntityShaped(o: PlannedOperation, r: PlannedResource): boolean {
   if (!o.builtin || !o.response || !r.entity) return false;
+  const mode = ENTITY_SCHEMA_MODE[o.builtin];
   const schema = o.response.schema;
-  return (
-    o.response.export === r.entity ||
-    (schema.type === "array" && componentName(schema.items) === r.entity)
-  );
+  if (mode === "entity") return o.response.export === r.entity;
+  if (mode === "list")
+    return (
+      schema.type === "array" &&
+      componentName(schema.items) === r.entity &&
+      Object.keys(schema).every((k) => k === "type" || k === "items" || DESCRIPTIVE_KEYS.has(k))
+    );
+  return false;
 }
 
 /** The JSON Schemas Ajv compiles (components + the derived views the config uses), with every `$ref` absolute. */
@@ -424,8 +460,11 @@ export function validatorTypes(plan: ContractPlan): [string, string][] {
 }
 
 /** `listUsers_query` -> `ListUsersQuerySchema`. Distinct exports may still map to one name: `allocate` resolves that. */
-const constName = (n: string): string =>
-  `${pascal(n)}Schema`.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+export const constName = (n: string): string => {
+  // Only a LETTER after an underscore is folded (`a_1` keeps its underscore): `_1` must not become `1Schema`.
+  const name = `${pascal(n)}Schema`.replace(/_([A-Za-z])/g, (_, c: string) => c.toUpperCase());
+  return /^[A-Za-z_$]/.test(name) ? name : `_${name}`;
+};
 
 export function emitApiModule(
   plan: ContractPlan,

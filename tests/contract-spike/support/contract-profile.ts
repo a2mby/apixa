@@ -232,6 +232,7 @@ export const GENERATED_IDENTIFIERS = new Set([
   "operationMeta",
   "securitySchemes",
   "contractWarnings",
+  "contractServers",
   "Promise",
   "Record",
   "NonNullable",

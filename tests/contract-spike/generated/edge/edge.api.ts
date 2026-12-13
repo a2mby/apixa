@@ -20,6 +20,7 @@ export const ItemsErrorSchema = fromJsonSchemaValidator(V.items_error);
 export const ListItemsQuerySchema = fromJsonSchemaValidator(V.listItems_query, {
   acceptUndefined: true,
 });
+export const ListItemsResponseSchema = fromJsonSchemaValidator(V.listItems_response);
 export const CreateItemQuerySchema = fromJsonSchemaValidator(V.createItem_query);
 export const NewItemSchema = fromJsonSchemaValidator(V.NewItem, { optional: true });
 export const HeadItemsQuerySchema = fromJsonSchemaValidator(V.headItems_query);
@@ -47,7 +48,7 @@ export const edgeConfig = {
       schema: { response: ItemSchema, error: ItemsErrorSchema },
       operations: {
         preset: [],
-        getAll: { schema: { query: ListItemsQuerySchema } },
+        getAll: { schema: { query: ListItemsQuerySchema, response: ListItemsResponseSchema } },
         create: { schema: { query: CreateItemQuerySchema, body: NewItemSchema } },
         headItems: { method: "HEAD", path: "", schema: { query: HeadItemsQuerySchema } },
         searchItems: {

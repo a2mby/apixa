@@ -12,6 +12,9 @@ export const item_list: AjvLikeValidate<components["schemas"]["item_list"]>;
 export const listItems_query: AjvLikeValidate<
   NonNullable<operations["listItems"]["parameters"]["query"]>
 >;
+export const listItems_response: AjvLikeValidate<
+  operations["listItems"]["responses"][200]["content"]["application/json"]
+>;
 export const createItem_query: AjvLikeValidate<
   NonNullable<operations["createItem"]["parameters"]["query"]>
 >;

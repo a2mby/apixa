@@ -255,3 +255,13 @@ describe("inline schemas on an optional body, a 2XX response and a default error
     expect(error.status).toBe(409);
   });
 });
+
+describe("Bugbot (re-review): array-level constraints of a builtin list response are enforced", () => {
+  it("getAll rejects more than the declared maxItems (the per-item entity schema alone would accept it)", async () => {
+    const tooMany = Array.from({ length: 1001 }, (_, i) => ({ ...item, id: i }));
+    const { api } = client(() => ({ body: tooMany }));
+    const error = await failure(api.items.getAll());
+    expect(error).toBeInstanceOf(SchemaValidationError);
+    expect(error.phase).toBe("response");
+  });
+});

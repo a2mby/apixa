@@ -14,6 +14,9 @@ muts=[
  ("#9 nested ref pointer dropped", "contract-plan.ts", 'out[k] = m ? `${schemaId(decodeURIComponent(m[1]!))}${m[2] ? `#${m[2]}` : ""}` : v;', 'out[k] = m ? `${schemaId(decodeURIComponent(m[1]!))}` : v;'),
  ("bodiless error not added to union", "contract-plan.ts", 'if (bodiless && list.length > 0) list.push({ schema: { type: "null" }, type: "null" });', ''),
  ("path-param constraints unchecked", "contract-profile.ts", 'if (constraints.length)\n          report(\n            "APX036",\n            pAt,\n            `path parameter', 'if (false)\n          report(\n            "APX036",\n            pAt,\n            `path parameter'),
+ ("list builtin treated as covered despite maxItems", "contract-plan.ts", 'Object.keys(schema).every((k) => k === "type" || k === "items" || DESCRIPTIVE_KEYS.has(k))', 'true'),
+ ("constName folds digits", "contract-plan.ts", '/_([A-Za-z])/g', '/_(\\w)/g'),
+ ("contractServers not reserved", "contract-profile.ts", '  "contractServers",\n', ''),
  ("OAuth scopes dropped", "contract-plan.ts", "      security: op.security ?? doc.security ?? [],", "      security: (op.security ?? doc.security ?? []).map((r: any) => Object.fromEntries(Object.keys(r).map((k) => [k, []]))),"),
 ]
 res=[]

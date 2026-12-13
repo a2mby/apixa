@@ -130,6 +130,11 @@ or pinned by a test.
   A body the contract does **not** declare (an HTML 502 page, an undeclared shape) still fails validation: Core raises a
   `SchemaValidationError` (phase `error`) with the HTTP `status` attached, instead of an `HttpError`. Pinned in
   `edge-generation.test.ts`.
+- **The resource entity schema covers builtins only partly.** Core applies `schema.response` of a resource per builtin
+  (`getById`/`create`/`update`/`patch` validate the entity; `getAll`/`getMany`/`createMany` validate each item; `getBy`/`findFirst`
+  allow null; the rest are not covered) and never validates array-level constraints such as `maxItems`. The generator therefore
+  skips a builtin's own response validator only when the contract is exactly the entity or a bare array of it; anything else
+  keeps its own validator. The mode table is a copy of Core's, and a test compares it with Core's source.
 - **A required query parameter is enforced** because Core validates a missing query as `undefined` and the generated
   validator is then not marked `optional`. A query with only optional parameters is marked `optional`.
 - **An optional request body** must still be passed positionally: the method's type is `T | undefined`, so
@@ -253,17 +258,20 @@ The profile accepts only `3.1.x` (`APX001`). Investigated for the decision, **no
 For each reviewed finding the corrected behavior was reverted in the source and the `contract-plan`, `contract-profile` and
 `edge-generation` suites re-run (`tools/mutation-check.py`; a one-off check, not CI). Every revert is caught.
 
-| Reverted behavior                               | Failing tests |
-| ----------------------------------------------- | ------------- |
-| required query treated as optional              | 2             |
-| optional request body ignored                   | 3             |
-| path and operation parameters concatenated      | 6             |
-| inline error schemas dropped                    | 3             |
-| constant-name collisions ignored                | 3             |
-| resource prefix not on a segment boundary       | 2             |
-| range (`2XX`) success ignored                   | 2             |
-| HEAD / OPTIONS skipped                          | 30            |
-| nested `$ref` pointer dropped                   | 1             |
-| declared body-less error not added to the union | 3             |
-| path-parameter constraints not checked          | 2             |
-| OAuth scopes reduced to scheme names            | 1             |
+| Reverted behavior                                  | Failing tests |
+| -------------------------------------------------- | ------------- |
+| required query treated as optional                 | 2             |
+| optional request body ignored                      | 3             |
+| path and operation parameters concatenated         | 6             |
+| inline error schemas dropped                       | 3             |
+| constant-name collisions ignored                   | 3             |
+| resource prefix not on a segment boundary          | 2             |
+| range (`2XX`) success ignored                      | 2             |
+| HEAD / OPTIONS skipped                             | 30            |
+| nested `$ref` pointer dropped                      | 1             |
+| declared body-less error not added to the union    | 3             |
+| path-parameter constraints not checked             | 2             |
+| list builtin treated as covered despite `maxItems` | 1             |
+| constant names fold a digit after `_`              | 1             |
+| `contractServers` not reserved                     | 3             |
+| OAuth scopes reduced to scheme names               | 1             |

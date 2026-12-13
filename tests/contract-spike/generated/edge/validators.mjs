@@ -1546,7 +1546,7 @@ function validate28(
   return errors === 0;
 }
 validate28.evaluated = { props: { limit: true }, dynamicProps: false, dynamicItems: false };
-var createItem_query = validate29;
+var listItems_response = validate29;
 function validate29(
   data,
   { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
@@ -1561,63 +1561,272 @@ function validate29(
     evaluated0.items = void 0;
   }
   if (errors === 0) {
-    if (data && typeof data == "object" && !Array.isArray(data)) {
-      let missing0;
-      if ((data.limit === void 0 || !func0.call(data, "limit")) && (missing0 = "limit")) {
+    if (Array.isArray(data)) {
+      if (data.length > 1e3) {
         validate29.errors = [
           {
             instancePath,
-            schemaPath: "#/required",
-            keyword: "required",
-            params: { missingProperty: missing0 },
-            message: "must have required property '" + missing0 + "'",
+            schemaPath: "#/maxItems",
+            keyword: "maxItems",
+            params: { limit: 1e3 },
+            message: "must NOT have more than 1000 items",
           },
         ];
         return false;
       } else {
-        if (data.limit !== void 0 && func0.call(data, "limit")) {
-          let data0 = data.limit;
+        var valid0 = true;
+        const len0 = data.length;
+        for (let i0 = 0; i0 < len0; i0++) {
+          let data0 = data[i0];
           const _errs1 = errors;
-          if (!(typeof data0 == "number" && !(data0 % 1) && !isNaN(data0) && isFinite(data0))) {
-            validate29.errors = [
-              {
-                instancePath: instancePath + "/limit",
-                schemaPath: "#/properties/limit/type",
-                keyword: "type",
-                params: { type: "integer" },
-                message: "must be integer",
-              },
-            ];
-            return false;
-          }
-          if (errors === _errs1) {
-            if (typeof data0 == "number" && isFinite(data0)) {
-              if (data0 > 50 || isNaN(data0)) {
+          const _errs2 = errors;
+          if (errors === _errs2) {
+            if (data0 && typeof data0 == "object" && !Array.isArray(data0)) {
+              let missing0;
+              if (
+                ((data0.id === void 0 || !func0.call(data0, "id")) && (missing0 = "id")) ||
+                ((data0.name === void 0 || !func0.call(data0, "name")) && (missing0 = "name")) ||
+                ((data0.role === void 0 || !func0.call(data0, "role")) && (missing0 = "role"))
+              ) {
                 validate29.errors = [
                   {
-                    instancePath: instancePath + "/limit",
-                    schemaPath: "#/properties/limit/maximum",
-                    keyword: "maximum",
-                    params: { comparison: "<=", limit: 50 },
-                    message: "must be <= 50",
+                    instancePath: instancePath + "/" + i0,
+                    schemaPath: "apixa-contract:/schemas/Item/required",
+                    keyword: "required",
+                    params: { missingProperty: missing0 },
+                    message: "must have required property '" + missing0 + "'",
                   },
                 ];
                 return false;
               } else {
-                if (data0 < 1 || isNaN(data0)) {
-                  validate29.errors = [
-                    {
-                      instancePath: instancePath + "/limit",
-                      schemaPath: "#/properties/limit/minimum",
-                      keyword: "minimum",
-                      params: { comparison: ">=", limit: 1 },
-                      message: "must be >= 1",
-                    },
-                  ];
-                  return false;
+                const _errs4 = errors;
+                for (const key0 of Object.keys(data0)) {
+                  if (!(key0 === "id" || key0 === "name" || key0 === "role" || key0 === "tags")) {
+                    validate29.errors = [
+                      {
+                        instancePath: instancePath + "/" + i0,
+                        schemaPath: "apixa-contract:/schemas/Item/additionalProperties",
+                        keyword: "additionalProperties",
+                        params: { additionalProperty: key0 },
+                        message: "must NOT have additional properties",
+                      },
+                    ];
+                    return false;
+                    break;
+                  }
+                }
+                if (_errs4 === errors) {
+                  if (data0.id !== void 0 && func0.call(data0, "id")) {
+                    let data1 = data0.id;
+                    const _errs5 = errors;
+                    if (!(
+                      typeof data1 == "number" &&
+                      !(data1 % 1) &&
+                      !isNaN(data1) &&
+                      isFinite(data1)
+                    )) {
+                      validate29.errors = [
+                        {
+                          instancePath: instancePath + "/" + i0 + "/id",
+                          schemaPath: "apixa-contract:/schemas/Item/properties/id/type",
+                          keyword: "type",
+                          params: { type: "integer" },
+                          message: "must be integer",
+                        },
+                      ];
+                      return false;
+                    }
+                    var valid2 = _errs5 === errors;
+                  } else {
+                    var valid2 = true;
+                  }
+                  if (valid2) {
+                    if (data0.name !== void 0 && func0.call(data0, "name")) {
+                      let data2 = data0.name;
+                      const _errs7 = errors;
+                      if (errors === _errs7) {
+                        if (typeof data2 === "string") {
+                          if (func63(data2) > 100) {
+                            validate29.errors = [
+                              {
+                                instancePath: instancePath + "/" + i0 + "/name",
+                                schemaPath:
+                                  "apixa-contract:/schemas/Item/properties/name/maxLength",
+                                keyword: "maxLength",
+                                params: { limit: 100 },
+                                message: "must NOT have more than 100 characters",
+                              },
+                            ];
+                            return false;
+                          }
+                        } else {
+                          validate29.errors = [
+                            {
+                              instancePath: instancePath + "/" + i0 + "/name",
+                              schemaPath: "apixa-contract:/schemas/Item/properties/name/type",
+                              keyword: "type",
+                              params: { type: "string" },
+                              message: "must be string",
+                            },
+                          ];
+                          return false;
+                        }
+                      }
+                      var valid2 = _errs7 === errors;
+                    } else {
+                      var valid2 = true;
+                    }
+                    if (valid2) {
+                      if (data0.role !== void 0 && func0.call(data0, "role")) {
+                        let data3 = data0.role;
+                        const _errs9 = errors;
+                        if (!(data3 === "admin" || data3 === "member")) {
+                          validate29.errors = [
+                            {
+                              instancePath: instancePath + "/" + i0 + "/role",
+                              schemaPath: "apixa-contract:/schemas/Item/properties/role/enum",
+                              keyword: "enum",
+                              params: { allowedValues: schema32.properties.role.enum },
+                              message: "must be equal to one of the allowed values",
+                            },
+                          ];
+                          return false;
+                        }
+                        var valid2 = _errs9 === errors;
+                      } else {
+                        var valid2 = true;
+                      }
+                      if (valid2) {
+                        if (data0.tags !== void 0 && func0.call(data0, "tags")) {
+                          let data4 = data0.tags;
+                          const _errs10 = errors;
+                          if (errors === _errs10) {
+                            if (Array.isArray(data4)) {
+                              if (data4.length > 5) {
+                                validate29.errors = [
+                                  {
+                                    instancePath: instancePath + "/" + i0 + "/tags",
+                                    schemaPath:
+                                      "apixa-contract:/schemas/Item/properties/tags/maxItems",
+                                    keyword: "maxItems",
+                                    params: { limit: 5 },
+                                    message: "must NOT have more than 5 items",
+                                  },
+                                ];
+                                return false;
+                              } else {
+                                var valid3 = true;
+                                const len1 = data4.length;
+                                for (let i1 = 0; i1 < len1; i1++) {
+                                  let data5 = data4[i1];
+                                  const _errs12 = errors;
+                                  if (errors === _errs12) {
+                                    if (typeof data5 === "string") {
+                                      if (func63(data5) > 20) {
+                                        validate29.errors = [
+                                          {
+                                            instancePath: instancePath + "/" + i0 + "/tags/" + i1,
+                                            schemaPath:
+                                              "apixa-contract:/schemas/Item/properties/tags/items/maxLength",
+                                            keyword: "maxLength",
+                                            params: { limit: 20 },
+                                            message: "must NOT have more than 20 characters",
+                                          },
+                                        ];
+                                        return false;
+                                      }
+                                    } else {
+                                      validate29.errors = [
+                                        {
+                                          instancePath: instancePath + "/" + i0 + "/tags/" + i1,
+                                          schemaPath:
+                                            "apixa-contract:/schemas/Item/properties/tags/items/type",
+                                          keyword: "type",
+                                          params: { type: "string" },
+                                          message: "must be string",
+                                        },
+                                      ];
+                                      return false;
+                                    }
+                                  }
+                                  var valid3 = _errs12 === errors;
+                                  if (!valid3) {
+                                    break;
+                                  }
+                                }
+                                if (valid3) {
+                                  let i2 = data4.length;
+                                  let j0;
+                                  if (i2 > 1) {
+                                    const indices0 = {};
+                                    for (; i2--;) {
+                                      let item0 = data4[i2];
+                                      if (typeof item0 !== "string") {
+                                        continue;
+                                      }
+                                      if (typeof indices0[item0] == "number") {
+                                        j0 = indices0[item0];
+                                        validate29.errors = [
+                                          {
+                                            instancePath: instancePath + "/" + i0 + "/tags",
+                                            schemaPath:
+                                              "apixa-contract:/schemas/Item/properties/tags/uniqueItems",
+                                            keyword: "uniqueItems",
+                                            params: { i: i2, j: j0 },
+                                            message:
+                                              "must NOT have duplicate items (items ## " +
+                                              j0 +
+                                              " and " +
+                                              i2 +
+                                              " are identical)",
+                                          },
+                                        ];
+                                        return false;
+                                        break;
+                                      }
+                                      indices0[item0] = i2;
+                                    }
+                                  }
+                                }
+                              }
+                            } else {
+                              validate29.errors = [
+                                {
+                                  instancePath: instancePath + "/" + i0 + "/tags",
+                                  schemaPath: "apixa-contract:/schemas/Item/properties/tags/type",
+                                  keyword: "type",
+                                  params: { type: "array" },
+                                  message: "must be array",
+                                },
+                              ];
+                              return false;
+                            }
+                          }
+                          var valid2 = _errs10 === errors;
+                        } else {
+                          var valid2 = true;
+                        }
+                      }
+                    }
+                  }
                 }
               }
+            } else {
+              validate29.errors = [
+                {
+                  instancePath: instancePath + "/" + i0,
+                  schemaPath: "apixa-contract:/schemas/Item/type",
+                  keyword: "type",
+                  params: { type: "object" },
+                  message: "must be object",
+                },
+              ];
+              return false;
             }
+          }
+          var valid0 = _errs1 === errors;
+          if (!valid0) {
+            break;
           }
         }
       }
@@ -1627,8 +1836,8 @@ function validate29(
           instancePath,
           schemaPath: "#/type",
           keyword: "type",
-          params: { type: "object" },
-          message: "must be object",
+          params: { type: "array" },
+          message: "must be array",
         },
       ];
       return false;
@@ -1637,8 +1846,8 @@ function validate29(
   validate29.errors = vErrors;
   return errors === 0;
 }
-validate29.evaluated = { props: { limit: true }, dynamicProps: false, dynamicItems: false };
-var headItems_query = validate30;
+validate29.evaluated = { items: true, dynamicProps: false, dynamicItems: false };
+var createItem_query = validate30;
 function validate30(
   data,
   { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
@@ -1730,7 +1939,7 @@ function validate30(
   return errors === 0;
 }
 validate30.evaluated = { props: { limit: true }, dynamicProps: false, dynamicItems: false };
-var searchItems_query = validate31;
+var headItems_query = validate31;
 function validate31(
   data,
   { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
@@ -1747,7 +1956,7 @@ function validate31(
   if (errors === 0) {
     if (data && typeof data == "object" && !Array.isArray(data)) {
       let missing0;
-      if ((data.q === void 0 || !func0.call(data, "q")) && (missing0 = "q")) {
+      if ((data.limit === void 0 || !func0.call(data, "limit")) && (missing0 = "limit")) {
         validate31.errors = [
           {
             instancePath,
@@ -1759,47 +1968,48 @@ function validate31(
         ];
         return false;
       } else {
-        if (data.q !== void 0 && func0.call(data, "q")) {
-          let data0 = data.q;
+        if (data.limit !== void 0 && func0.call(data, "limit")) {
+          let data0 = data.limit;
           const _errs1 = errors;
+          if (!(typeof data0 == "number" && !(data0 % 1) && !isNaN(data0) && isFinite(data0))) {
+            validate31.errors = [
+              {
+                instancePath: instancePath + "/limit",
+                schemaPath: "#/properties/limit/type",
+                keyword: "type",
+                params: { type: "integer" },
+                message: "must be integer",
+              },
+            ];
+            return false;
+          }
           if (errors === _errs1) {
-            if (typeof data0 === "string") {
-              if (func63(data0) > 100) {
+            if (typeof data0 == "number" && isFinite(data0)) {
+              if (data0 > 50 || isNaN(data0)) {
                 validate31.errors = [
                   {
-                    instancePath: instancePath + "/q",
-                    schemaPath: "#/properties/q/maxLength",
-                    keyword: "maxLength",
-                    params: { limit: 100 },
-                    message: "must NOT have more than 100 characters",
+                    instancePath: instancePath + "/limit",
+                    schemaPath: "#/properties/limit/maximum",
+                    keyword: "maximum",
+                    params: { comparison: "<=", limit: 50 },
+                    message: "must be <= 50",
                   },
                 ];
                 return false;
               } else {
-                if (func63(data0) < 1) {
+                if (data0 < 1 || isNaN(data0)) {
                   validate31.errors = [
                     {
-                      instancePath: instancePath + "/q",
-                      schemaPath: "#/properties/q/minLength",
-                      keyword: "minLength",
-                      params: { limit: 1 },
-                      message: "must NOT have fewer than 1 characters",
+                      instancePath: instancePath + "/limit",
+                      schemaPath: "#/properties/limit/minimum",
+                      keyword: "minimum",
+                      params: { comparison: ">=", limit: 1 },
+                      message: "must be >= 1",
                     },
                   ];
                   return false;
                 }
               }
-            } else {
-              validate31.errors = [
-                {
-                  instancePath: instancePath + "/q",
-                  schemaPath: "#/properties/q/type",
-                  keyword: "type",
-                  params: { type: "string" },
-                  message: "must be string",
-                },
-              ];
-              return false;
             }
           }
         }
@@ -1820,9 +2030,8 @@ function validate31(
   validate31.errors = vErrors;
   return errors === 0;
 }
-validate31.evaluated = { props: { q: true }, dynamicProps: false, dynamicItems: false };
-var readRole_response = validate32;
-var schema46 = { enum: ["admin", "member"] };
+validate31.evaluated = { props: { limit: true }, dynamicProps: false, dynamicItems: false };
+var searchItems_query = validate32;
 function validate32(
   data,
   { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
@@ -1836,23 +2045,85 @@ function validate32(
   if (evaluated0.dynamicItems) {
     evaluated0.items = void 0;
   }
-  if (!(data === "admin" || data === "member")) {
-    validate32.errors = [
-      {
-        instancePath,
-        schemaPath: "apixa-contract:/schemas/Item#/properties/role/enum",
-        keyword: "enum",
-        params: { allowedValues: schema46.enum },
-        message: "must be equal to one of the allowed values",
-      },
-    ];
-    return false;
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.q === void 0 || !func0.call(data, "q")) && (missing0 = "q")) {
+        validate32.errors = [
+          {
+            instancePath,
+            schemaPath: "#/required",
+            keyword: "required",
+            params: { missingProperty: missing0 },
+            message: "must have required property '" + missing0 + "'",
+          },
+        ];
+        return false;
+      } else {
+        if (data.q !== void 0 && func0.call(data, "q")) {
+          let data0 = data.q;
+          const _errs1 = errors;
+          if (errors === _errs1) {
+            if (typeof data0 === "string") {
+              if (func63(data0) > 100) {
+                validate32.errors = [
+                  {
+                    instancePath: instancePath + "/q",
+                    schemaPath: "#/properties/q/maxLength",
+                    keyword: "maxLength",
+                    params: { limit: 100 },
+                    message: "must NOT have more than 100 characters",
+                  },
+                ];
+                return false;
+              } else {
+                if (func63(data0) < 1) {
+                  validate32.errors = [
+                    {
+                      instancePath: instancePath + "/q",
+                      schemaPath: "#/properties/q/minLength",
+                      keyword: "minLength",
+                      params: { limit: 1 },
+                      message: "must NOT have fewer than 1 characters",
+                    },
+                  ];
+                  return false;
+                }
+              }
+            } else {
+              validate32.errors = [
+                {
+                  instancePath: instancePath + "/q",
+                  schemaPath: "#/properties/q/type",
+                  keyword: "type",
+                  params: { type: "string" },
+                  message: "must be string",
+                },
+              ];
+              return false;
+            }
+          }
+        }
+      }
+    } else {
+      validate32.errors = [
+        {
+          instancePath,
+          schemaPath: "#/type",
+          keyword: "type",
+          params: { type: "object" },
+          message: "must be object",
+        },
+      ];
+      return false;
+    }
   }
   validate32.errors = vErrors;
   return errors === 0;
 }
-validate32.evaluated = { dynamicProps: false, dynamicItems: false };
-var tagItem_body = validate33;
+validate32.evaluated = { props: { q: true }, dynamicProps: false, dynamicItems: false };
+var readRole_response = validate33;
+var schema48 = { enum: ["admin", "member"] };
 function validate33(
   data,
   { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
@@ -1866,11 +2137,41 @@ function validate33(
   if (evaluated0.dynamicItems) {
     evaluated0.items = void 0;
   }
+  if (!(data === "admin" || data === "member")) {
+    validate33.errors = [
+      {
+        instancePath,
+        schemaPath: "apixa-contract:/schemas/Item#/properties/role/enum",
+        keyword: "enum",
+        params: { allowedValues: schema48.enum },
+        message: "must be equal to one of the allowed values",
+      },
+    ];
+    return false;
+  }
+  validate33.errors = vErrors;
+  return errors === 0;
+}
+validate33.evaluated = { dynamicProps: false, dynamicItems: false };
+var tagItem_body = validate34;
+function validate34(
+  data,
+  { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
+) {
+  let vErrors = null;
+  let errors = 0;
+  const evaluated0 = validate34.evaluated;
+  if (evaluated0.dynamicProps) {
+    evaluated0.props = void 0;
+  }
+  if (evaluated0.dynamicItems) {
+    evaluated0.items = void 0;
+  }
   if (errors === 0) {
     if (data && typeof data == "object" && !Array.isArray(data)) {
       let missing0;
       if ((data.tag === void 0 || !func0.call(data, "tag")) && (missing0 = "tag")) {
-        validate33.errors = [
+        validate34.errors = [
           {
             instancePath,
             schemaPath: "#/required",
@@ -1884,7 +2185,7 @@ function validate33(
         const _errs1 = errors;
         for (const key0 of Object.keys(data)) {
           if (!(key0 === "tag")) {
-            validate33.errors = [
+            validate34.errors = [
               {
                 instancePath,
                 schemaPath: "#/additionalProperties",
@@ -1904,7 +2205,7 @@ function validate33(
             if (errors === _errs2) {
               if (typeof data0 === "string") {
                 if (func63(data0) > 20) {
-                  validate33.errors = [
+                  validate34.errors = [
                     {
                       instancePath: instancePath + "/tag",
                       schemaPath: "#/properties/tag/maxLength",
@@ -1916,7 +2217,7 @@ function validate33(
                   return false;
                 }
               } else {
-                validate33.errors = [
+                validate34.errors = [
                   {
                     instancePath: instancePath + "/tag",
                     schemaPath: "#/properties/tag/type",
@@ -1927,85 +2228,6 @@ function validate33(
                 ];
                 return false;
               }
-            }
-          }
-        }
-      }
-    } else {
-      validate33.errors = [
-        {
-          instancePath,
-          schemaPath: "#/type",
-          keyword: "type",
-          params: { type: "object" },
-          message: "must be object",
-        },
-      ];
-      return false;
-    }
-  }
-  validate33.errors = vErrors;
-  return errors === 0;
-}
-validate33.evaluated = { props: true, dynamicProps: false, dynamicItems: false };
-var tagItem_response = validate34;
-function validate34(
-  data,
-  { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
-) {
-  let vErrors = null;
-  let errors = 0;
-  const evaluated0 = validate34.evaluated;
-  if (evaluated0.dynamicProps) {
-    evaluated0.props = void 0;
-  }
-  if (evaluated0.dynamicItems) {
-    evaluated0.items = void 0;
-  }
-  if (errors === 0) {
-    if (data && typeof data == "object" && !Array.isArray(data)) {
-      let missing0;
-      if ((data.ok === void 0 || !func0.call(data, "ok")) && (missing0 = "ok")) {
-        validate34.errors = [
-          {
-            instancePath,
-            schemaPath: "#/required",
-            keyword: "required",
-            params: { missingProperty: missing0 },
-            message: "must have required property '" + missing0 + "'",
-          },
-        ];
-        return false;
-      } else {
-        const _errs1 = errors;
-        for (const key0 of Object.keys(data)) {
-          if (!(key0 === "ok")) {
-            validate34.errors = [
-              {
-                instancePath,
-                schemaPath: "#/additionalProperties",
-                keyword: "additionalProperties",
-                params: { additionalProperty: key0 },
-                message: "must NOT have additional properties",
-              },
-            ];
-            return false;
-            break;
-          }
-        }
-        if (_errs1 === errors) {
-          if (data.ok !== void 0 && func0.call(data, "ok")) {
-            if (typeof data.ok !== "boolean") {
-              validate34.errors = [
-                {
-                  instancePath: instancePath + "/ok",
-                  schemaPath: "#/properties/ok/type",
-                  keyword: "type",
-                  params: { type: "boolean" },
-                  message: "must be boolean",
-                },
-              ];
-              return false;
             }
           }
         }
@@ -2027,7 +2249,7 @@ function validate34(
   return errors === 0;
 }
 validate34.evaluated = { props: true, dynamicProps: false, dynamicItems: false };
-var items_error = validate35;
+var tagItem_response = validate35;
 function validate35(
   data,
   { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
@@ -2035,6 +2257,85 @@ function validate35(
   let vErrors = null;
   let errors = 0;
   const evaluated0 = validate35.evaluated;
+  if (evaluated0.dynamicProps) {
+    evaluated0.props = void 0;
+  }
+  if (evaluated0.dynamicItems) {
+    evaluated0.items = void 0;
+  }
+  if (errors === 0) {
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      let missing0;
+      if ((data.ok === void 0 || !func0.call(data, "ok")) && (missing0 = "ok")) {
+        validate35.errors = [
+          {
+            instancePath,
+            schemaPath: "#/required",
+            keyword: "required",
+            params: { missingProperty: missing0 },
+            message: "must have required property '" + missing0 + "'",
+          },
+        ];
+        return false;
+      } else {
+        const _errs1 = errors;
+        for (const key0 of Object.keys(data)) {
+          if (!(key0 === "ok")) {
+            validate35.errors = [
+              {
+                instancePath,
+                schemaPath: "#/additionalProperties",
+                keyword: "additionalProperties",
+                params: { additionalProperty: key0 },
+                message: "must NOT have additional properties",
+              },
+            ];
+            return false;
+            break;
+          }
+        }
+        if (_errs1 === errors) {
+          if (data.ok !== void 0 && func0.call(data, "ok")) {
+            if (typeof data.ok !== "boolean") {
+              validate35.errors = [
+                {
+                  instancePath: instancePath + "/ok",
+                  schemaPath: "#/properties/ok/type",
+                  keyword: "type",
+                  params: { type: "boolean" },
+                  message: "must be boolean",
+                },
+              ];
+              return false;
+            }
+          }
+        }
+      }
+    } else {
+      validate35.errors = [
+        {
+          instancePath,
+          schemaPath: "#/type",
+          keyword: "type",
+          params: { type: "object" },
+          message: "must be object",
+        },
+      ];
+      return false;
+    }
+  }
+  validate35.errors = vErrors;
+  return errors === 0;
+}
+validate35.evaluated = { props: true, dynamicProps: false, dynamicItems: false };
+var items_error = validate36;
+function validate36(
+  data,
+  { instancePath = "", parentData, parentDataProperty, rootData = data, dynamicAnchors = {} } = {},
+) {
+  let vErrors = null;
+  let errors = 0;
+  const evaluated0 = validate36.evaluated;
   if (evaluated0.dynamicProps) {
     evaluated0.props = void 0;
   }
@@ -2538,7 +2839,7 @@ function validate35(
       vErrors.push(err23);
     }
     errors++;
-    validate35.errors = vErrors;
+    validate36.errors = vErrors;
     return false;
   } else {
     errors = _errs0;
@@ -2550,11 +2851,11 @@ function validate35(
       }
     }
   }
-  validate35.errors = vErrors;
+  validate36.errors = vErrors;
   evaluated0.props = props0;
   return errors === 0;
 }
-validate35.evaluated = { dynamicProps: true, dynamicItems: false };
+validate36.evaluated = { dynamicProps: true, dynamicItems: false };
 export {
   ApiError,
   Item,
@@ -2568,6 +2869,7 @@ export {
   item_list,
   items_error,
   listItems_query,
+  listItems_response,
   readRole_response,
   searchItems_query,
   tagItem_body,

@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import { BUILTIN_CONVENTIONS } from "../../packages/core/src/operation/conventions.ts";
 import { effectiveParameters } from "./support/contract-checks.ts";
 import {
+  ENTITY_SCHEMA_MODE,
+  constName,
   emitApiModule,
   planContract,
   rewriteRefs,
@@ -12,7 +14,7 @@ import {
   schemaSet,
 } from "./support/contract-plan.ts";
 import type { ContractPlan, PlanOptions } from "./support/contract-plan.ts";
-import { errorsOf } from "./support/contract-profile.ts";
+import { GENERATED_IDENTIFIERS, IDENTIFIER, errorsOf } from "./support/contract-profile.ts";
 
 const read = (name: string) =>
   JSON.parse(readFileSync(new URL(`./fixtures/${name}.contract.json`, import.meta.url), "utf8"));
@@ -462,5 +464,104 @@ describe("the sidecar keeps what it can, and says what it cannot", () => {
     expect(text).toContain("openIdConnectUrl");
     expect(text).toContain("authorizationUrl");
     expect(text).toContain("tokenUrl");
+  });
+});
+
+describe("Bugbot (re-review) #1: the resource entity schema only covers what Core really applies", () => {
+  it("a list builtin whose array has its own constraints (maxItems) keeps its OWN response validator", () => {
+    const plan = planOf("edge");
+    expect(operation(plan, "items", "getAll").response?.export).toBe("listItems_response");
+    expect(emitApiModule(plan, opts("edge"))).toMatch(
+      /getAll: \{\s*schema: \{[^}]*response: ListItemsResponseSchema/s,
+    );
+  });
+  it("a bare `array of entity` is covered by the resource schema (no extra validator)", () => {
+    const text = emitApiModule(planOf("store"), opts("store"));
+    expect(text).not.toMatch(/getAll: \{[^}]*response:/);
+    const constrained = planOf("store", (d) => {
+      d.paths["/users"].get.responses["200"].content["application/json"].schema.maxItems = 5;
+    });
+    expect(operation(constrained, "users", "getAll").response?.export).toBe("listUsers_response");
+  });
+  it("an entity-mode builtin is covered only when it returns exactly the entity", () => {
+    const plan = planOf("store", (d) => {
+      d.paths["/users/{id}"].get.responses["200"].content["application/json"].schema = {
+        type: "object",
+        additionalProperties: false,
+        required: ["id"],
+        properties: { id: { type: "integer" } },
+      };
+    });
+    expect(operation(plan, "users", "getById").response?.export).toBe("getUser_response");
+  });
+  it("our copy of Core's mode table matches Core's source (nullable builtins are deliberately excluded)", () => {
+    const source = readFileSync(
+      new URL("../../packages/core/src/api/resource-client.ts", import.meta.url),
+      "utf8",
+    );
+    const table = /const ENTITY_SCHEMA_MODE[^{]*\{([^}]*)\}/.exec(source)![1]!;
+    const core = Object.fromEntries(
+      [...table.matchAll(/(\w+):\s*"(\w+)"/g)].map((m) => [m[1], m[2]]),
+    );
+    expect(
+      Object.fromEntries(Object.entries(core).filter(([, mode]) => mode !== "nullable")),
+    ).toEqual(ENTITY_SCHEMA_MODE);
+  });
+});
+
+describe("Bugbot (re-review) #2: generated top-level names are all reserved", () => {
+  it.each([
+    "operationMeta",
+    "securitySchemes",
+    "contractServers",
+    "contractWarnings",
+    "defineApi",
+    "components",
+    "operations",
+  ])("contract name %s is rejected", (name) => {
+    const { diagnostics, plan } = planContract(structuredClone(read("store")), {
+      ...opts("store"),
+      name,
+    });
+    expect(plan).toBeUndefined();
+    expect(errorsOf(diagnostics).map((d) => d.code)).toContain("APX025");
+  });
+  it("a component named like a generated export is rejected", () => {
+    for (const name of ["contractServers", "operationMeta"]) {
+      const d = structuredClone(read("store"));
+      d.components.schemas[name] = { type: "string", maxLength: 3 };
+      expect(errorsOf(planContract(d, opts("store")).diagnostics).length, name).toBeGreaterThan(0);
+    }
+  });
+  it("every fixed top-level name the module emits is in GENERATED_IDENTIFIERS", () => {
+    const text = emitApiModule(planOf("edge"), opts("edge"));
+    const fixed = [...text.matchAll(/^export const (\w+) =/gm)]
+      .map((m) => m[1]!)
+      .filter((n) => !/Schema(_\d+)?$/.test(n) && n !== "edge" && n !== "edgeConfig");
+    expect(fixed.length).toBeGreaterThanOrEqual(4);
+    for (const name of fixed) expect(GENERATED_IDENTIFIERS.has(name), name).toBe(true);
+  });
+});
+
+describe("Bugbot (re-review) #3: constant names are always valid identifiers", () => {
+  it.each(["_1", "_0foo", "a_1", "__", "_x", "x_", "a__b", "_Foo", "Item_list", "listUsers_query"])(
+    "%s",
+    (name) => {
+      expect(IDENTIFIER.test(name)).toBe(true);
+      expect(constName(name)).toMatch(IDENTIFIER);
+    },
+  );
+  it("a digit after the underscore is kept, not folded to a digit-first name", () => {
+    expect(constName("_1")).toBe("_1Schema");
+    expect(constName("a_1")).toBe("A_1Schema");
+  });
+  it("such components emit a module without a digit-first declaration", () => {
+    const plan = planOf("edge", (d) => {
+      d.components.schemas._1 = { type: "string", maxLength: 3 };
+      d.paths["/items/{id}/role"].get.responses["200"].content["application/json"].schema = {
+        $ref: "#/components/schemas/_1",
+      };
+    });
+    expect(emitApiModule(plan, opts("edge"))).not.toMatch(/export const \d/);
   });
 });
