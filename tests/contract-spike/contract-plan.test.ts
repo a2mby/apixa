@@ -679,3 +679,30 @@ describe("Phase 1 finalization: more regression coverage", () => {
     ).not.toContain("pagination");
   });
 });
+
+describe("Bugbot (third review): described resource facts are never lost", () => {
+  it("every DECLARED resource is in the sidecar, including one with no operation, with its facts verbatim", () => {
+    const plan = planOf("store", (d) => {
+      d["x-apixa"].resources.ghosts = {
+        path: "/ghosts",
+        envelope: { unwrap: "data" },
+        pagination: { strategy: "cursor", fields: { nextCursor: "next" } },
+      };
+    });
+    expect(plan.facts.ghosts).toEqual({
+      path: "/ghosts",
+      envelope: { unwrap: "data" },
+      pagination: { strategy: "cursor", fields: { nextCursor: "next" } },
+    });
+    const text = emitApiModule(plan, opts("store"));
+    expect(text).toMatch(
+      /contractResources = \{[^;]*"ghosts":\{"path":"\/ghosts","envelope":\{"unwrap":"data"\}/,
+    );
+    expect(Object.keys(plan.facts).sort()).toEqual(["categories", "ghosts", "products", "users"]);
+  });
+  it("facts and idKey of a used resource are carried too", () => {
+    const text = emitApiModule(planOf("edge"), opts("edge"));
+    expect(text).toMatch(/contractResources = \{[^;]*"items":\{"path":"\/items","idKey":"id"\}/);
+    expect(text).toMatch(/"archive":\{"path":"\/items-archive"\}/);
+  });
+});

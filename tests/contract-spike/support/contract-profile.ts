@@ -365,7 +365,10 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
     return out;
   }
   const hints = doc["x-apixa"] as Obj | undefined;
-  if (hints?.profile !== undefined && !/^1\.\d+\.\d+$/.test(String(hints.profile)))
+  if (
+    hints?.profile !== undefined &&
+    (typeof hints.profile !== "string" || !/^1\.\d+\.\d+$/.test(hints.profile))
+  )
     report(
       "APX073",
       "$.x-apixa.profile",
@@ -597,13 +600,21 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
     else resourcePaths.set(r.path, name);
     if (r.idKey !== undefined && (typeof r.idKey !== "string" || r.idKey === ""))
       report("APX071", `${at}.idKey`, "idKey must be a non-empty string");
-    for (const k of ["envelope", "pagination"] as const)
-      if (r[k] !== undefined)
+    for (const k of ["envelope", "pagination"] as const) {
+      if (r[k] === undefined) continue;
+      // A present-but-malformed fact (null, an array, a string) must not be carried as if it were understood.
+      if (!isObj(r[k])) {
+        report("APX071", `${at}.${k}`, `${k} must be an object`);
+        continue;
+      }
+      {
         report(
           "APX070",
           `${at}.${k}`,
           `x-apixa ${k} is carried in the generated sidecar (contractResources) as a contract fact; Core does not enforce or implement it`,
         );
+      }
+    }
   }
 
   /* ---- 5. operations ---- */

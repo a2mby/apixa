@@ -19,7 +19,9 @@ muts=[
  ("a nullable builtin (getBy) treated as list-covered", "contract-plan.ts", '  getAll: "list",', '  getAll: "list",\n  getBy: "list",'),
  ("contract name not checked against generated identifiers", "contract-plan.ts", '    RESERVED_WORDS.has(options.name) ||\n    GENERATED_IDENTIFIERS.has(options.name)', '    RESERVED_WORDS.has(options.name)'),
  ("secure is no longer the default", "contract-profile.ts", 'options.secure !== false', 'options.secure === true'),
- ("profile accepted without semver", "contract-profile.ts", '!/^1\\.\\d+\\.\\d+$/.test(String(hints.profile))', 'false'),
+ ("profile accepted without semver", "contract-profile.ts", '!/^1\\.\\d+\\.\\d+$/.test(hints.profile)', 'false'),
+ ("profile version accepts non-strings", "contract-profile.ts", 'typeof hints.profile !== "string" || ', ''),
+ ("sidecar facts only for used resources", "contract-plan.ts", 'Object.entries(resourceHints).map(([name, h]) => [', 'Object.entries(resourceHints).filter(([n]) => byResource.has(n)).map(([name, h]) => ['),
  ("contractServers not reserved", "contract-profile.ts", '  "contractServers",\n', ''),
  ("OAuth scopes dropped", "contract-plan.ts", "      security: op.security ?? doc.security ?? [],", "      security: (op.security ?? doc.security ?? []).map((r: any) => Object.fromEntries(Object.keys(r).map((k) => [k, []]))),"),
 ]

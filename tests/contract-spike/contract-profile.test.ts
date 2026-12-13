@@ -610,12 +610,37 @@ describe("every unsupported or unsafe construct is reported, never silently igno
       doc["x-apixa"].profile = ok;
       expect(codesOf(doc), ok).not.toContain("APX073");
     }
-    for (const bad of ["1", "2.0.0", "1.0", "1.x.0", "v1.0.0", 1]) {
+    for (const bad of [
+      "1",
+      "2.0.0",
+      "1.0",
+      "1.x.0",
+      "v1.0.0",
+      1,
+      ["1.0.0"],
+      { toString: "1.0.0" },
+      null,
+    ]) {
       const doc = fresh("store");
       doc["x-apixa"].profile = bad;
-      expect(codesOf(doc), String(bad)).toContain("APX073");
+      expect(codesOf(doc), JSON.stringify(bad)).toContain("APX073");
     }
   });
+
+  it.each([null, [], "page", 0, false])(
+    "a malformed envelope/pagination fact (%j) is an error, never carried as if understood",
+    (bad) => {
+      for (const key of ["envelope", "pagination"]) {
+        const doc = fresh("store");
+        doc["x-apixa"].resources.users[key] = bad;
+        const found = validateProfile(doc, options).filter((d) => d.path.endsWith(`.${key}`));
+        expect(
+          found.map((d) => d.code),
+          `${key}=${JSON.stringify(bad)}`,
+        ).toContain("APX071");
+      }
+    },
+  );
 
   it("envelope and pagination are described facts: a warning, never an error", () => {
     const doc = fresh("store");

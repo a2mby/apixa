@@ -84,6 +84,8 @@ export interface ContractPlan {
   /** [export name, presence] pairs the config uses, in order of first use. */
   usages: [string, Presence][];
   warnings: Diagnostic[];
+  /** Every DECLARED resource (used or not): path and the described facts, carried verbatim in the sidecar. */
+  facts: Record<string, Obj>;
   securitySchemes: Record<string, Obj>;
   servers: { url: string; description?: string; variables?: Obj }[];
   info: { title: string; version: string };
@@ -383,6 +385,16 @@ export function planContract(
       typeOf,
       usages,
       warnings,
+      facts: Object.fromEntries(
+        Object.entries(resourceHints).map(([name, h]) => [
+          name,
+          Object.fromEntries(
+            ["path", "idKey", "envelope", "pagination"]
+              .filter((k) => (h as Obj)[k] !== undefined)
+              .map((k) => [k, (h as Obj)[k]]),
+          ),
+        ]),
+      ),
       securitySchemes: doc.components?.securitySchemes ?? {},
       servers: (doc.servers ?? []).map((s: Obj) => ({
         url: s.url,
@@ -586,9 +598,7 @@ export function emitApiModule(
   w(
     "/** Resource facts the contract DESCRIBES (idKey is also in the config; envelope and pagination are NOT enforced by Core). */",
   );
-  w(
-    `export const contractResources = ${JSON.stringify(Object.fromEntries(plan.resources.map((r) => [r.name, { path: r.path, ...(r.idKey ? { idKey: r.idKey } : {}), ...(r.envelope ? { envelope: r.envelope } : {}), ...(r.pagination ? { pagination: r.pagination } : {}) }])))} as const;`,
-  );
+  w(`export const contractResources = ${JSON.stringify(plan.facts)} as const;`);
   w();
   w("/** Every `servers` entry; the first one is `baseURL`. */");
   w(`export const contractServers = ${JSON.stringify(plan.servers)} as const;`);
