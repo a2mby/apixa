@@ -34,9 +34,11 @@ which static types **and** runtime validation can be produced, while `defineApi(
   data before the request key transform, `schema.response` sees it after the response transform, and `schema.error` sees the
   raw wire body. With no `transforms` the shapes coincide. This needs no Core change, but the generator must not emit
   `transforms`, and an app that adds them owns the consequence.
-- **Mocking, file handling and TanStack Query are unaffected**, because they read only Core configuration and operation
-  metadata. Limits found: a mocked `create` cannot invent server-computed required fields, and Core has one
-  `schema.response` and one `schema.error` per operation or resource, so status-specific responses collapse into a union.
+- **Mocking, file handling and TanStack Query are unaffected at runtime**, because they read only Core configuration and
+  operation metadata. Limits found: a mocked `create` cannot invent server-computed required fields; Core's compile-time check
+  rejects inline `mock` data for an entity with both an enum and a nullable field (the same for a hand-written Zod client, so
+  it is existing Core behavior, and the mock overlay must be applied untyped); and Core has one `schema.response` and one
+  `schema.error` per operation or resource, so status-specific responses collapse into a union.
 
 ## Decision (proposed)
 
@@ -46,8 +48,11 @@ which static types **and** runtime validation can be produced, while `defineApi(
    spelling, while losing every existing tool.
 2. **The model is path-oriented.** Operations are method, path and `operationId`. Resources and builtin names (`getAll`,
    `getById`) are an optional Apixa projection in `x-apixa` and are never the universal vocabulary. A builtin is emitted
-   only for an explicit hint verified against Core's convention table. Without hints every operation is a custom
-   declarative operation, which is always lossless.
+   only for an explicit hint verified against Core's convention table. An operation without a `builtin` hint becomes a custom
+   declarative operation (the committed `archive` operation; a variant with every `builtin` hint removed was also run once
+   and behaved the same). The cost: ids go through `options.params` instead of a positional argument, no entity type is
+   inferred from `getById`, and every operation on a mocked resource then fails with `MOCK_UNSUPPORTED`. The spike generator
+   still requires `x-apixa.resource` and never guesses one.
 3. **Schemas are JSON Schema 2020-12.** No new schema language.
 4. **Validation is Ajv-generated standalone validators behind a Standard Schema V1 adapter**, produced at build time.
    Runtime Ajv remains an opt-in path for schemas that are not known at build time.

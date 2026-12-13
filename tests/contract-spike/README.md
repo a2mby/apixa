@@ -29,7 +29,7 @@ TOOLS="$(mktemp -d)" && cp tests/contract-spike/tools/{generate.mjs,yaml-to-json
 (cd "$TOOLS" && npm install --no-package-lock)
 node "$TOOLS/yaml-to-json.mjs" tests/contract-spike/fixtures/store.contract.yaml tests/contract-spike/fixtures/store.contract.json
 node "$TOOLS/generate.mjs" --contract tests/contract-spike/fixtures/store.contract.json --out tests/contract-spike/generated
-npm run format
+npx prettier --write tests/contract-spike
 ```
 
 Generation is deterministic: two runs produce byte-identical output. The committed files were produced with
