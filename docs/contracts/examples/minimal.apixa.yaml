@@ -1,0 +1,73 @@
+# Example A: the smallest useful Apixa contract (profile 1.0.0).
+# One resource (users), one list operation, one get-by-id operation, one schema and one path parameter.
+# Every tool that reads OpenAPI 3.1 understands this file; only Apixa reads the `x-apixa` blocks.
+openapi: 3.1.0
+info:
+  title: Minimal Users API
+  version: 1.0.0
+  description: The smallest valid Apixa contract. It describes how to list users and read one user.
+servers:
+  - url: https://api.example.test
+    description: Example server.
+paths:
+  /users:
+    get:
+      operationId: listUsers
+      summary: List users
+      description: Returns every user.
+      responses:
+        "200":
+          description: The users.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 1000
+                items:
+                  $ref: "#/components/schemas/User"
+      x-apixa:
+        resource: users
+        builtin: getAll
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The identifier of the user.
+        schema:
+          type: integer
+    get:
+      operationId: getUser
+      summary: Get a user
+      description: Returns one user.
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+      x-apixa:
+        resource: users
+        builtin: getById
+components:
+  schemas:
+    User:
+      description: A person who can sign in.
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id:
+          description: Unique identifier.
+          type: integer
+        name:
+          description: Display name.
+          type: string
+          maxLength: 200
+x-apixa:
+  profile: "1.0.0"
+  resources:
+    users:
+      path: /users
+      idKey: id

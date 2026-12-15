@@ -1,0 +1,728 @@
+# Example C: an advanced Orders API (profile 1.0.0).
+# It covers: several resources, shared and nested schemas, optional and nullable fields, a query array, OAuth2 scopes,
+# an API key and OpenID Connect, a union of error bodies, a deprecated operation, a range error status, an optional
+# request body and Apixa resource hints.
+# It deliberately does NOT use `x-apixa` `envelope` or `pagination`: their semantics are not part of the stable profile.
+openapi: 3.1.0
+info:
+  title: Orders API
+  version: 2.3.0
+  summary: Customers, orders and a health probe.
+  description: |
+    Place and track orders. Money is always an integer amount in minor units (for example cents) with an ISO 4217
+    currency code. Timestamps are RFC 3339 date-times.
+  termsOfService: https://orders.example.test/terms
+  contact:
+    name: Orders platform team
+    email: orders-platform@example.test
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: https://api.orders.example.test
+    description: Production.
+  - url: https://{region}.orders.example.test
+    description: A regional deployment.
+    variables:
+      region:
+        default: eu
+        enum: [eu, us]
+        description: The region that holds the data.
+tags:
+  - name: customers
+    description: People and companies that place orders.
+  - name: orders
+    description: Orders and their lifecycle.
+  - name: status
+    description: Service health.
+security:
+  - oauth: []
+  - serviceKey: []
+paths:
+  /customers:
+    get:
+      operationId: listCustomers
+      tags: [customers]
+      summary: List customers
+      security:
+        - oauth: ["customers:read"]
+        - openid: []
+      responses:
+        "200":
+          description: The customers.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 500
+                items:
+                  $ref: "#/components/schemas/Customer"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+      x-apixa:
+        resource: customers
+        builtin: getAll
+    post:
+      operationId: createCustomer
+      tags: [customers]
+      summary: Create a customer
+      security:
+        - oauth: ["customers:write"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewCustomer"
+      responses:
+        "201":
+          description: The created customer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+      x-apixa:
+        resource: customers
+        builtin: create
+  /customers/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The customer identifier.
+        schema:
+          type: integer
+    get:
+      operationId: getCustomer
+      tags: [customers]
+      summary: Get a customer
+      security:
+        - oauth: ["customers:read"]
+        - openid: []
+      responses:
+        "200":
+          description: The customer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Customer"
+        "404":
+          $ref: "#/components/responses/NotFound"
+      x-apixa:
+        resource: customers
+        builtin: getById
+  /orders:
+    get:
+      operationId: listOrders
+      tags: [orders]
+      summary: List orders
+      description: Filter by status (repeat the parameter), by customer or by creation time.
+      security:
+        - oauth: ["orders:read"]
+        - serviceKey: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          description: Only orders in one of these statuses. Repeat the parameter for several values.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 4
+            items:
+              $ref: "#/components/schemas/OrderStatus"
+        - name: customerId
+          in: query
+          required: false
+          description: Only orders of this customer.
+          schema:
+            type: integer
+        - name: createdAfter
+          in: query
+          required: false
+          description: Only orders created after this instant.
+          schema:
+            type: string
+            format: date-time
+            maxLength: 64
+        - name: limit
+          in: query
+          required: false
+          description: The maximum number of orders to return.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: The matching orders.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 200
+                items:
+                  $ref: "#/components/schemas/Order"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        4XX:
+          $ref: "#/components/responses/ClientError"
+      x-apixa:
+        resource: orders
+        builtin: getAll
+    post:
+      operationId: createOrder
+      tags: [orders]
+      summary: Place an order
+      description: Send the same Idempotency-Key when retrying so the order is created once.
+      security:
+        - oauth: ["orders:write"]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A client-generated key that makes a retried request safe.
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewOrder"
+      responses:
+        "201":
+          description: The placed order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+      x-apixa:
+        resource: orders
+        builtin: create
+  /orders/{id}:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    get:
+      operationId: getOrder
+      tags: [orders]
+      summary: Get an order
+      security:
+        - oauth: ["orders:read"]
+        - serviceKey: []
+      responses:
+        "200":
+          description: The order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "404":
+          $ref: "#/components/responses/NotFound"
+      x-apixa:
+        resource: orders
+        builtin: getById
+    patch:
+      operationId: patchOrder
+      tags: [orders]
+      summary: Change an order
+      description: Only the fields that are present are changed.
+      security:
+        - oauth: ["orders:write"]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrderPatch"
+      responses:
+        "200":
+          description: The changed order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+      x-apixa:
+        resource: orders
+        builtin: patch
+  /orders/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    post:
+      operationId: cancelOrder
+      tags: [orders]
+      summary: Cancel an order
+      description: The body is optional. Send a reason when there is one.
+      security:
+        - oauth: ["orders:write"]
+      requestBody:
+        description: Why the order is cancelled.
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CancelRequest"
+      responses:
+        "200":
+          description: The cancelled order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+      x-apixa:
+        resource: orders
+        name: cancel
+  /orders/{id}/history:
+    parameters:
+      - $ref: "#/components/parameters/OrderId"
+    get:
+      operationId: getOrderHistory
+      tags: [orders]
+      summary: Get the history of an order
+      description: Deprecated. Order events are included in a future version of the order itself.
+      deprecated: true
+      security:
+        - oauth: ["orders:read"]
+      responses:
+        "200":
+          description: The events, oldest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 500
+                items:
+                  $ref: "#/components/schemas/OrderEvent"
+        "404":
+          $ref: "#/components/responses/NotFound"
+      x-apixa:
+        resource: orders
+        name: history
+  /status:
+    get:
+      operationId: getServiceStatus
+      tags: [status]
+      summary: Check the service
+      description: Public. Returns the state of the service.
+      security: []
+      responses:
+        "200":
+          description: The service state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceStatus"
+        5XX:
+          $ref: "#/components/responses/ServerError"
+      x-apixa:
+        resource: status
+        name: check
+components:
+  securitySchemes:
+    oauth:
+      type: oauth2
+      description: OAuth 2.0. Obtaining and refreshing tokens is the application's job.
+      flows:
+        authorizationCode:
+          authorizationUrl: https://auth.orders.example.test/oauth/authorize
+          tokenUrl: https://auth.orders.example.test/oauth/token
+          scopes:
+            "customers:read": Read customers.
+            "customers:write": Create and change customers.
+            "orders:read": Read orders.
+            "orders:write": Place and change orders.
+        clientCredentials:
+          tokenUrl: https://auth.orders.example.test/oauth/token
+          scopes:
+            "orders:read": Read orders.
+            "orders:write": Place and change orders.
+    serviceKey:
+      type: apiKey
+      in: header
+      name: X-Service-Key
+      description: A key issued to trusted backend services.
+    openid:
+      type: openIdConnect
+      openIdConnectUrl: https://auth.orders.example.test/.well-known/openid-configuration
+      description: Sign in with the company identity provider.
+  parameters:
+    OrderId:
+      name: id
+      in: path
+      required: true
+      description: The order identifier (a UUID).
+      schema:
+        type: string
+  responses:
+    Unauthorized:
+      description: The credentials are missing or invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Nothing has this identifier.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ClientError:
+      description: The request was rejected for another client-side reason.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ServerError:
+      description: The service failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    ValidationFailed:
+      description: The request body is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationProblem"
+    Conflict:
+      description: The request conflicts with the current state. The body says which conflict.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ConflictProblem"
+  schemas:
+    Timestamps:
+      description: Audit fields shared by stored entities. Deliberately open so it can be composed.
+      type: object
+      required: [createdAt, updatedAt]
+      properties:
+        createdAt:
+          description: When the entity was created.
+          type: string
+          format: date-time
+          maxLength: 64
+        updatedAt:
+          description: When the entity last changed.
+          type: string
+          format: date-time
+          maxLength: 64
+    Money:
+      description: An amount of money.
+      type: object
+      additionalProperties: false
+      required: [amount, currency]
+      properties:
+        amount:
+          description: The amount in minor units (cents). Never negative.
+          type: integer
+          minimum: 0
+        currency:
+          description: ISO 4217 currency code.
+          type: string
+          minLength: 3
+          maxLength: 3
+          pattern: "^[A-Z]{3}$"
+    Address:
+      description: A postal address.
+      type: object
+      additionalProperties: false
+      required: [line1, city, country]
+      properties:
+        line1:
+          type: string
+          maxLength: 200
+        line2:
+          description: Optional second address line.
+          type: string
+          maxLength: 200
+        city:
+          type: string
+          maxLength: 100
+        postalCode:
+          description: Optional, and null when the country has no postal codes.
+          type: [string, "null"]
+          maxLength: 20
+        country:
+          description: ISO 3166-1 alpha-2 country code.
+          type: string
+          minLength: 2
+          maxLength: 2
+          pattern: "^[A-Z]{2}$"
+    Customer:
+      description: A person or company that places orders.
+      type: object
+      additionalProperties: false
+      required: [id, name, email, addresses, defaultAddress]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          maxLength: 200
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        addresses:
+          description: Saved addresses.
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/Address"
+        defaultAddress:
+          description: The preferred address, or null when none is chosen.
+          anyOf:
+            - $ref: "#/components/schemas/Address"
+            - type: "null"
+    NewCustomer:
+      description: The fields needed to create a customer.
+      type: object
+      additionalProperties: false
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          maxLength: 200
+        email:
+          type: string
+          format: email
+          maxLength: 254
+    OrderStatus:
+      description: Where an order is in its lifecycle.
+      type: string
+      enum: [pending, paid, shipped, cancelled]
+    OrderLine:
+      description: One product on an order.
+      type: object
+      additionalProperties: false
+      required: [productId, quantity, unitPrice]
+      properties:
+        productId:
+          type: string
+          maxLength: 64
+        quantity:
+          type: integer
+          minimum: 1
+        unitPrice:
+          $ref: "#/components/schemas/Money"
+    Order:
+      description: A placed order. Composes the shared audit fields with the order's own fields.
+      type: object
+      allOf:
+        - $ref: "#/components/schemas/Timestamps"
+      unevaluatedProperties: false
+      required: [id, status, customerId, lines, total, shippingAddress, shippedAt]
+      properties:
+        id:
+          description: The order identifier.
+          type: string
+          format: uuid
+          maxLength: 36
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        customerId:
+          type: integer
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/OrderLine"
+        total:
+          $ref: "#/components/schemas/Money"
+        shippingAddress:
+          $ref: "#/components/schemas/Address"
+        shippedAt:
+          description: When the order shipped. Always present; null until it ships.
+          type: [string, "null"]
+          format: date-time
+          maxLength: 64
+        trackingCode:
+          description: Optional. Present only once a carrier is assigned, and null while it is being assigned.
+          type: [string, "null"]
+          maxLength: 64
+        note:
+          description: Optional free text from the customer.
+          type: string
+          maxLength: 500
+        labels:
+          description: Optional unique labels.
+          type: array
+          uniqueItems: true
+          maxItems: 10
+          items:
+            type: string
+            maxLength: 40
+    NewOrder:
+      description: The fields needed to place an order.
+      type: object
+      additionalProperties: false
+      required: [customerId, lines, shippingAddress]
+      properties:
+        customerId:
+          type: integer
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/OrderLine"
+        shippingAddress:
+          $ref: "#/components/schemas/Address"
+        note:
+          type: string
+          maxLength: 500
+    OrderPatch:
+      description: The fields of an order that may change. Every field is optional.
+      type: object
+      additionalProperties: false
+      properties:
+        shippingAddress:
+          $ref: "#/components/schemas/Address"
+        note:
+          type: string
+          maxLength: 500
+    CancelRequest:
+      description: The optional input of the cancel operation.
+      type: object
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+    OrderEvent:
+      description: Something that happened to an order.
+      type: object
+      additionalProperties: false
+      required: [type, at]
+      properties:
+        type:
+          type: string
+          enum: [placed, paid, shipped, cancelled]
+        at:
+          type: string
+          format: date-time
+          maxLength: 64
+        detail:
+          type: string
+          maxLength: 500
+    ServiceStatus:
+      description: The state of the service.
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+    Problem:
+      description: A problem report in the style of RFC 9457.
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          description: A URI that identifies the kind of problem.
+          type: string
+          maxLength: 200
+        title:
+          type: string
+          maxLength: 200
+        status:
+          type: integer
+        detail:
+          type: string
+          maxLength: 1000
+    ValidationProblem:
+      description: A problem report that lists the invalid fields.
+      type: object
+      required: [type, title, status, errors]
+      properties:
+        type:
+          type: string
+          maxLength: 200
+        title:
+          type: string
+          maxLength: 200
+        status:
+          type: integer
+        errors:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                maxLength: 200
+              message:
+                type: string
+                maxLength: 500
+    OutOfStock:
+      description: A line asks for more than is in stock.
+      type: object
+      additionalProperties: false
+      required: [type, productId]
+      properties:
+        type:
+          const: out-of-stock
+        productId:
+          type: string
+          maxLength: 64
+    DuplicateOrder:
+      description: The same order was already placed.
+      type: object
+      additionalProperties: false
+      required: [type, existingOrderId]
+      properties:
+        type:
+          const: duplicate-order
+        existingOrderId:
+          type: string
+          format: uuid
+          maxLength: 36
+    InvalidState:
+      description: The order is in a state that does not allow the change.
+      type: object
+      additionalProperties: false
+      required: [type, status]
+      properties:
+        type:
+          const: invalid-state
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+    ConflictProblem:
+      description: Exactly one of the conflicts below. The `type` property says which.
+      oneOf:
+        - $ref: "#/components/schemas/OutOfStock"
+        - $ref: "#/components/schemas/DuplicateOrder"
+        - $ref: "#/components/schemas/InvalidState"
+x-apixa:
+  profile: "1.0.0"
+  resources:
+    customers:
+      path: /customers
+      idKey: id
+    orders:
+      path: /orders
+      idKey: id
+    status:
+      path: /status

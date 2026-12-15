@@ -10,17 +10,18 @@ alwaysApply: false
 
 The task-first map is `docs/README.md`. This rule mirrors that map. Do not keep a second outline in a workflow skill.
 
-| File                 | Role                                         |
-| -------------------- | -------------------------------------------- |
-| `README.md`          | Task-first map of this tree                  |
-| `context.md`         | Identity, principles, constraints            |
-| `architecture.md`    | Core shape, request flow, source map         |
-| `public-api.md`      | Export contract for every public entry point |
-| `conventions.md`     | How we build and document                    |
-| `roadmap.md`         | Phases; later versions as headings only      |
-| `story.md`           | Dated log, newest first                      |
-| `decisions/NNN-*.md` | ADRs (Context / Decision / Consequences)     |
-| `guides/`            | Short how-tos, one folder per topic          |
+| File                 | Role                                                                             |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `README.md`          | Task-first map of this tree                                                      |
+| `context.md`         | Identity, principles, constraints                                                |
+| `architecture.md`    | Core shape, request flow, source map                                             |
+| `public-api.md`      | Export contract for every public entry point                                     |
+| `conventions.md`     | How we build and document                                                        |
+| `roadmap.md`         | Phases; later versions as headings only                                          |
+| `story.md`           | Dated log, newest first                                                          |
+| `decisions/NNN-*.md` | ADRs (Context / Decision / Consequences)                                         |
+| `contracts/`         | The `.apixa.yaml` format specification (unimplemented until its milestone ships) |
+| `guides/`            | Short how-tos, one folder per topic                                              |
 
 Do not move living context to the repo root. Do not copy `public-api.md` into a guide; link to it.
 

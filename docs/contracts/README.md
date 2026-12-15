@@ -1,0 +1,123 @@
+# Apixa contracts: the `.apixa.yaml` format
+
+> **Status: unimplemented specification (Apixa v4, M1 Phase 2).** This folder defines a format. No parser, compiler, generator or CLI implements it, `apixa@3.0.0` does not read contracts, and no v4 version folder exists. The only evidence is the unpublished [Phase 1 spike](../../tests/contract-spike/README.md) (the proof that the architecture works) and the Phase 2 probes recorded in [traceability.md](./traceability.md). Examples show **format** only; nothing here is a published API.
+
+An Apixa contract describes an HTTP API in a language-independent file. It is a **restricted OpenAPI 3.1 document**: JSON Schema 2020-12 schemas, standard OpenAPI structure, and one optional-for-others extension, `x-apixa`, that adds resource-oriented hints. It describes the API. It never describes how an application executes requests: no retry, timeout, middleware, transport, mock, token provider, function, Zod instance or TypeScript generic ever appears in a contract.
+
+```yaml
+openapi: 3.1.0
+info: { title: Minimal Users API, version: 1.0.0 }
+servers: [{ url: "https://api.example.test" }]
+paths:
+  /users/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      operationId: getUser
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+      x-apixa: { resource: users, builtin: getById } # ignored by every other tool
+components:
+  schemas:
+    User:
+      type: object
+      required: [id, name]
+      properties: { id: { type: integer }, name: { type: string, maxLength: 200 } }
+x-apixa:
+  profile: "1.0.0"
+  resources: { users: { path: /users, idKey: id } }
+```
+
+## The documents
+
+| Read this                                    | For                                                                                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| [specification-v1.md](./specification-v1.md) | The normative structure: document, operations, parameters, bodies, responses, components, security, `x-apixa`                             |
+| [file-format.md](./file-format.md)           | Strict YAML 1.2, the data model, **canonical JSON** (RFC 8785) and its hashes                                                             |
+| [schema-reference.md](./schema-reference.md) | The JSON Schema dialect and vocabulary, formats, ReDoS and cost limits, validation behavior                                               |
+| [compatibility.md](./compatibility.md)       | The three versions, profile MAJOR/MINOR/PATCH, OpenAPI 3.2, evolving an API                                                               |
+| [diagnostics.md](./diagnostics.md)           | Every `APX` code: what is rejected, why, where, how to fix it                                                                             |
+| [feature-matrix.md](./feature-matrix.md)     | Supported, metadata, documentation only, rejected, future                                                                                 |
+| [traceability.md](./traceability.md)         | Every rule traced to an implementation, a test, a probe or a future requirement; the gaps in the spike; the decisions that need the owner |
+| [interoperability.md](./interoperability.md) | Reading a contract with tools that do not know Apixa; authoring for AI agents                                                             |
+| [examples/](./examples/)                     | Three valid contracts, each with a JSON twin                                                                                              |
+
+## Decisions this specification builds on
+
+Approved in [ADR 009](../decisions/009-universal-api-contracts.md); they are not reopened here.
+
+| Concern                  | Decision                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Extension                | `.apixa.yaml`                                                                                                 |
+| Foundation               | restricted OpenAPI 3.1.x                                                                                      |
+| Schema vocabulary        | JSON Schema 2020-12                                                                                           |
+| YAML                     | strict YAML 1.2                                                                                               |
+| Canonical representation | deterministic, key-sorted JSON (defined as RFC 8785, see [file-format.md](./file-format.md#5-canonical-json)) |
+| Apixa metadata           | `x-apixa`                                                                                                     |
+| Versions                 | `openapi`, `info.version`, `x-apixa.profile` (semantic, initially `1.0.0`)                                    |
+| Client generation        | TypeScript code generation                                                                                    |
+| Runtime validation       | JSON Schema validators behind Standard Schema V1                                                              |
+| Execution                | existing Apixa Core; `defineApi()` is preserved                                                               |
+
+## How to read a rule
+
+Every normative rule has an identifier (`PAR-15`) and an evidence tag:
+
+| Tag | Meaning                                                                                                                                                         |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `E` | **Enforced**: the Phase 1 profile reports it with an `APX` code, and a test pins that                                                                           |
+| `T` | **Tested**: a test pins the behavior; there is no diagnostic                                                                                                    |
+| `P` | **Probed**: observed once on 2026-12-14 with the spike tools; not in CI (it needs `yaml`, Ajv or `openapi-typescript`, which the repository does not depend on) |
+| `D` | **Definition or decision**: nothing to execute                                                                                                                  |
+| `F` | **Future**: the spike does **not** enforce it. The specification states the rule; a later implementation must meet it                                           |
+
+The rule text is in the specification; the one-line summary, tag and evidence of every rule are in [traceability.md](./traceability.md). A test fails if the two disagree.
+
+## The examples
+
+| Example                                                    | Shows                                                                                                                                                                                                                                           | Operations |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| [A: `minimal.apixa.yaml`](./examples/minimal.apixa.yaml)   | One resource, a list and a get-by-id, one schema, a path parameter                                                                                                                                                                              | 2          |
+| [B: `store.apixa.yaml`](./examples/store.apixa.yaml)       | Three resources, CRUD builtins, a custom operation, query parameters, bodies, error schemas, bearer authentication, public operations, reusable components, a recursive schema                                                                  | 10         |
+| [C: `advanced.apixa.yaml`](./examples/advanced.apixa.yaml) | Several resources, shared and nested schemas, optional and nullable fields, a query array, OAuth2 scopes, an API key and OpenID Connect, an error union, a deprecated operation, ranges, an optional body, `allOf` with `unevaluatedProperties` | 10         |
+
+All three are valid under the profile and were checked, in Phase 2, by:
+
+- **CI** (`tests/contract-spike/spec-conformance.test.ts`): `validateProfile` in secure mode reports **no diagnostic at all** (no error, no warning), `planContract` accepts them, and their canonical digests match [file-format.md](./file-format.md#conformance-vectors).
+- **One-off, with the spike's real generator**: Ajv strict mode and the `json-schema-secure` meta-schema accept the schemas, `openapi-typescript` generates types, and the generated `defineApi()` modules **typecheck against Core**, with a negative control that proves the check fails on a wrong name.
+- **One-off, with tools that do not know Apixa**: see [interoperability.md](./interoperability.md#3-evidence).
+
+Each YAML file has a JSON twin (`*.apixa.json`), produced by the spike's `yaml-to-json.mjs` as the spike does for its own fixtures; the twin is what CI reads, because the repository has no YAML parser. Regenerate after editing a YAML file:
+
+```bash
+TOOLS="$(mktemp -d)" && cp tests/contract-spike/tools/{yaml-to-json.mjs,package.json} "$TOOLS" && (cd "$TOOLS" && npm install --no-package-lock)
+for name in minimal store advanced; do
+  node "$TOOLS/yaml-to-json.mjs" docs/contracts/examples/$name.apixa.yaml docs/contracts/examples/$name.apixa.json
+done
+npx prettier --write docs/contracts
+```
+
+The twin is pretty-printed interchange JSON, **not** the canonical bytes ([file-format.md, CAN-3](./file-format.md#5-canonical-json)). A drift guard in the test compares each YAML file's `operationId`s and `$ref`s with its twin, but only a regeneration proves they are identical.
+
+## Machine-readable validation
+
+Phase 2 investigated whether to publish a JSON Schema of the profile. **Recommendation: not yet.** A schema is practical for the _structural_ part only, and a document that passes it would be mistaken for a valid contract.
+
+Of the 44 diagnostics, judged from the Phase 1 source ([diagnostics.md](./diagnostics.md)):
+
+| Layer                                                                                                                                                            | Codes | Expressible as JSON Schema? |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | --------------------------- |
+| **S** structural: key sets, enums, patterns, conditionals                                                                                                        | 25    | yes                         |
+| **X** semantic: reference resolution, uniqueness, cross-field rules (path variables against parameters, success shapes against each other, scopes against flows) | 15    | **no**                      |
+| **C** computational: the ReDoS heuristic, the data model                                                                                                         | 2     | **no**                      |
+| **G** generation: Core's builtin table, the planner's name collisions                                                                                            | 2     | **no**                      |
+
+So about 57% of the rules could be a schema and 43% could not, and the second group contains the rules that matter most for a correct client. A published schema would be **useful** to editors (autocompletion of `x-apixa`) and to external tools, and **misleading** as a validator. Also, nothing in the repository can run one in CI without adding Ajv as a dependency, so it could not be kept honest. The recommendation for Phase 3 is a **structural** schema generated from the same rule table as the reader, named and documented as structural-only, never as the definition of a valid contract. Validating a document against the official OpenAPI 3.1 schema is a separate, existing option (the Python validator of [interoperability.md](./interoperability.md#3-evidence) does it).
+
+## What this is not
+
+Not a parser, compiler, generator, CLI, runtime validator, MCP server or agent plugin; not a Core change; not a claim of full OpenAPI compatibility; not a published API. See [ADR 009](../decisions/009-universal-api-contracts.md) for the architecture and its open questions.
