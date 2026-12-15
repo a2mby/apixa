@@ -143,7 +143,7 @@ release of contract-generated clients**:
 - **Literal substitution:** `{id}` or encoded dot values are encoded, not interpreted; the behavior is correct but should
   be pinned by Core tests.
 
-They are tracked as three separate follow-ups, PRE-1 to PRE-3, in [`docs/contracts/phase-3-plan.md`](../contracts/phase-3-plan.md#core-security-prerequisites-tracked-separately). None is part of the contract work and
+They are tracked as three separate follow-ups, PRE-1 to PRE-3 (issues #171, #172 and #173), in [`docs/contracts/phase-3-plan.md`](../contracts/phase-3-plan.md#core-security-prerequisites-tracked-separately). None is part of the contract work and
 none is resolved by it.
 
 ## Decisions approved after the Phase 2 specification
