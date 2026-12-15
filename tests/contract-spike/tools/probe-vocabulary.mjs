@@ -375,3 +375,74 @@ console.log(
   ajv.compile({ type: "string", format: "url" })("https://a.b"),
   "(a stricter rule than uri: see SCH-15)",
 );
+
+// Phase 2 corrections (2026-12-16): the approved decisions on vendor extensions (Q-1) and dialect identifiers (Q-4).
+// What do the generator's real tools do with an `x-*` keyword and with the OpenAPI dialect id? (EXT-6, SCH-23)
+{
+  const OAS = "https://spec.openapis.org/oas/3.1/dialect/base";
+  const JS = "https://json-schema.org/draft/2020-12/schema";
+  const strictOptions = {
+    allErrors: false,
+    ownProperties: true,
+    strict: true,
+    strictTypes: true,
+    strictTuples: true,
+    strictRequired: false,
+    allowUnionTypes: true,
+    multipleOfPrecision: 8,
+  };
+  const attempt = (label, schema, samples) => {
+    try {
+      const a = new AjvDraft2020(strictOptions);
+      addFormats(a, { mode: "full" });
+      for (const keyword of ["example", "discriminator", "xml", "externalDocs"])
+        a.addKeyword({ keyword });
+      const v = a.compile(schema);
+      const wrong = samples.filter(([value, expected]) => v(value) !== expected);
+      console.log(`${label} | ${wrong.length ? "BEHAVIOR " + JSON.stringify(wrong) : "ok"}`);
+    } catch (error) {
+      console.log(`${label} | THROWS ${error.message.split("\n")[0].slice(0, 100)}`);
+    }
+  };
+  const base = { type: "string", maxLength: 3 };
+  const samples = [
+    ["abc", true],
+    ["abcd", false],
+  ];
+  console.log("\nphase 2 corrections: Ajv (generator options) with `$schema` and `x-*`");
+  attempt("Ajv: no $schema", base, samples);
+  attempt("Ajv: $schema = JSON Schema 2020-12", { ...base, $schema: JS }, samples);
+  attempt("Ajv: $schema = OAS 3.1 base dialect", { ...base, $schema: OAS }, samples);
+  attempt("Ajv: x-vendor keyword", { ...base, "x-vendor": { a: 1 } }, samples);
+  attempt(
+    "Ajv: x-vendor inside a subschema",
+    { type: "object", properties: { a: { ...base, "x-vendor": 1 } } },
+    [
+      [{ a: "abc" }, true],
+      [{ a: "abcd" }, false],
+    ],
+  );
+  attempt(
+    "Ajv: $schema OAS + x-vendor removed first",
+    (({ $schema, ...rest }) => rest)({ ...base, $schema: OAS }),
+    samples,
+  );
+  attempt(
+    "Ajv: OAS-only annotations (discriminator, xml, example, externalDocs)",
+    { ...base, example: "a", xml: { name: "x" }, externalDocs: { url: "https://x" } },
+    samples,
+  );
+  const dialectDoc = mkdoc({ ...base, $schema: OAS, "x-vendor": { a: 1 } });
+  dialectDoc.jsonSchemaDialect = OAS;
+  try {
+    const text = astToString(await openapiTS(dialectDoc));
+    const m = /\n\s{8}T: ([\s\S]*?);\n\s{8}Other:/.exec(text);
+    console.log(
+      `openapi-typescript: $schema OAS, jsonSchemaDialect and x-vendor | accepted; T = ${m ? m[1].replace(/\s+/g, " ") : "?"}`,
+    );
+  } catch (error) {
+    console.log(
+      `openapi-typescript: $schema OAS, jsonSchemaDialect and x-vendor | THROWS ${error.message.split("\n")[0].slice(0, 80)}`,
+    );
+  }
+}

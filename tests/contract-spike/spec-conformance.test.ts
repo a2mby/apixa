@@ -1,14 +1,19 @@
 // Phase 2 (M1): the contract SPECIFICATION under docs/contracts/ is checked against the Phase 1 spike.
 //
-// This file does four things and nothing else:
+// The owner's decisions of 2026-12-16 (O-1 to O-7, Q-1 to Q-4) are written into the documents; this file checks the documents
+// and pins what the spike does, never the other way round. The spike is NOT changed to match them: where it differs from the
+// text (in either direction) the difference is a `GAP-n` and a test that pins today's behavior.
+//
+// This file does five things and nothing else:
 //   1. the three specification examples are valid profile documents, plan cleanly, and have the canonical digests the
 //      specification states;
 //   2. the specification documents cannot drift: every rule, diagnostic code, list and link is checked;
 //   3. the canonical form is defined by RFC 8785, and the spike's key-sorted JSON is compared with it;
 //   4. every behavior the specification claims about the Phase 1 profile is pinned, including the places where the spike
-//      is LOOSER than the specification (`GAP-n`). A GAP test pins the lenient behavior on purpose: when a later reader
-//      closes the gap the test fails, which is the signal to move the rule from `F` to `E` in traceability.md.
+//      is LOOSER or STRICTER than the specification (`GAP-n`). A GAP test pins today's behavior on purpose: when a later
+//      reader closes the gap the test fails, which is the signal to move the rule from `F` to `E` in traceability.md.
 //      GAP-15 and GAP-16 need Ajv or a YAML parser, which the repository does not depend on: only the probes cover them.
+//   5. the reference algorithms that the specification defines (name mangling, RFC 6901 pointers) and their vectors.
 //
 // It reads the examples' JSON twins because the repository has no YAML parser (the spike keeps `yaml` out of the repo).
 import { createHash } from "node:crypto";
@@ -21,6 +26,7 @@ import { canonicalStringify } from "./support/contract-checks.ts";
 import { emitApiModule, planContract } from "./support/contract-plan.ts";
 import {
   GENERATED_IDENTIFIERS,
+  IDENTIFIER,
   KNOWN_FORMATS,
   PROFILE_RULES,
   RESERVED_WORDS,
@@ -40,6 +46,7 @@ const DOCS = [
   "interoperability",
 ] as const;
 const ALL_DOCS = [...DOCS, "README", "diagnostics", "feature-matrix", "traceability"] as const;
+const PLAN = "phase-3-plan";
 const EXAMPLES = ["minimal", "store", "advanced"] as const;
 const example = (name: string): any => JSON.parse(text(`${CONTRACTS}/examples/${name}.apixa.json`));
 
@@ -70,6 +77,46 @@ function jcs(value: unknown): string {
     .join(",")}}`;
 }
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+/* ------------------------------------------------------------------------------------------------------------- */
+/* NAM-6 reference: name mangling (specification-v1.md, section 11). Throws a rule id for a rejected name.          */
+/* ------------------------------------------------------------------------------------------------------------- */
+const CORE_SAFETY = ["__proto__", "constructor", "prototype", "preset"];
+const MANGLED_WORDS = new Set(
+  [...RESERVED_WORDS, ...GENERATED_IDENTIFIERS].filter((w) => !CORE_SAFETY.includes(w)),
+);
+function mangle(name: string): string {
+  if (!/^[A-Za-z0-9_.-]+$/.test(name)) throw new Error("NAM-1");
+  if (CORE_SAFETY.includes(name)) throw new Error("NAM-2");
+  let out = name.replace(/[.-]/g, "_"); // step 2
+  if (/^[0-9]/.test(out)) out = `_${out}`; // step 3
+  if (CORE_SAFETY.includes(out)) throw new Error("NAM-2"); // step 4
+  if (MANGLED_WORDS.has(out)) out += "_"; // step 5
+  return out;
+}
+
+/* ------------------------------------------------------------------------------------------------------------- */
+/* ERR-5, ERR-6 reference: RFC 6901 pointers and the Phase 1 display path, from the SEGMENTS of a location.         */
+/* ------------------------------------------------------------------------------------------------------------- */
+type Segment = string | number;
+const escapePointer = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
+const pointerOf = (segments: Segment[]) =>
+  segments.map((seg) => `/${escapePointer(String(seg))}`).join("");
+const displayPath = (segments: Segment[]) =>
+  segments.reduce<string>(
+    (p, seg) => (typeof seg === "number" ? `${p}[${seg}]` : `${p}.${seg}`),
+    "$",
+  );
+function resolvePointer(doc: unknown, pointer: string): unknown {
+  if (pointer === "") return doc;
+  let cur: any = doc;
+  for (const raw of pointer.slice(1).split("/")) {
+    const key = raw.replace(/~1/g, "/").replace(/~0/g, "~"); // RFC 6901 section 4: ~1 first, then ~0
+    if (cur === null || typeof cur !== "object" || !Object.hasOwn(cur, key)) return undefined;
+    cur = cur[key];
+  }
+  return cur;
+}
 
 const DIGESTS: Record<(typeof EXAMPLES)[number], [bytes: number, sha256: string]> = {
   minimal: [1375, "2c9729ea27357547d6c8ec8cdef66283ef002fba816f95abc9e528d5224a6f3b"],
@@ -145,12 +192,46 @@ describe("the specification examples are valid contracts", () => {
     },
   );
 
-  it("none of them uses envelope or pagination: their semantics are not part of the stable profile", () => {
+  it("none of them uses envelope or pagination: they are inert metadata (O-3), so no example relies on them", () => {
     for (const name of EXAMPLES)
       for (const r of Object.values<any>(example(name)["x-apixa"].resources)) {
         expect(r.envelope).toBeUndefined();
         expect(r.pagination).toBeUndefined();
       }
+  });
+
+  it("none of them uses a construct that the approved decisions added and the spike rejects (README says so)", () => {
+    for (const name of EXAMPLES) {
+      const raw = text(`${CONTRACTS}/examples/${name}.apixa.json`);
+      const doc = JSON.parse(raw);
+      const keys: string[] = [];
+      const walk = (n: unknown) => {
+        if (Array.isArray(n)) n.forEach(walk);
+        else if (n && typeof n === "object")
+          for (const [k, v] of Object.entries(n)) {
+            keys.push(k);
+            walk(v);
+          }
+      };
+      walk(doc);
+      expect(
+        keys.filter((k) => k.startsWith("x-") && k !== "x-apixa"),
+        `${name}: vendor extensions`,
+      ).toEqual([]);
+      expect(keys, `${name}: $schema`).not.toContain("$schema");
+      expect(keys, `${name}: jsonSchemaDialect`).not.toContain("jsonSchemaDialect");
+      // every contract name is already a TypeScript identifier that mangling leaves alone
+      const names = [
+        ...Object.keys(doc["x-apixa"].resources),
+        ...Object.keys(doc.components?.schemas ?? {}),
+        ...Object.values<any>(doc.paths).flatMap((item) =>
+          ["get", "put", "post", "delete", "patch", "head", "options"]
+            .filter((m) => item[m])
+            .map((m) => item[m].operationId as string),
+        ),
+      ];
+      for (const n of names) expect(mangle(n), `${name}: ${n}`).toBe(n);
+    }
   });
 
   it("the three examples cover what the specification says they cover", () => {
@@ -193,7 +274,9 @@ describe("the specification examples are valid contracts", () => {
 
 /* ------------------------------------------------------------------------------------------------------------- */
 describe("the specification documents cannot drift", () => {
-  const body = Object.fromEntries(ALL_DOCS.map((d) => [d, text(`${CONTRACTS}/${d}.md`)]));
+  const body = Object.fromEntries(
+    [...ALL_DOCS, PLAN].map((d) => [d, text(`${CONTRACTS}/${d}.md`)]),
+  );
   const RULE_DEF = /\*\*([A-Z]{2,4}-\d+)\*\*\s+`([EPTDF])`\s+(.*)/g;
   const defined = new Map<string, { doc: string; tag: string }>();
   const duplicates: string[] = [];
@@ -222,7 +305,12 @@ describe("the specification documents cannot drift", () => {
     const count = (tag: string) => [...defined.values()].filter((r) => r.tag === tag).length;
     expect(body.traceability).toContain(`**${defined.size} rules:**`);
     for (const tag of "EPTDF") expect(body.traceability, tag).toContain(`${count(tag)} \`${tag}\``);
-    expect(body.traceability).toContain(`**Yes.** The ${count("F")} \`F\` rules`);
+    // the approved-decisions table (O-7) states how many rules are requirements the spike does not meet
+    expect(body.traceability).toContain(`all ${count("F")} \`F\` rules`);
+    const gaps = new Set([...body.traceability!.matchAll(/^\|\s*(GAP-\d+)\s/gm)].map((m) => m[1]));
+    expect(body.traceability).toContain(
+      `${count("F")} \`F\` future requirements (${gaps.size} gaps)`,
+    );
   });
 
   it("an `F` rule names its gap, and an `E` rule cites a real diagnostic code", () => {
@@ -248,7 +336,7 @@ describe("the specification documents cannot drift", () => {
   });
 
   it("every bold rule reference points to a defined rule", () => {
-    for (const d of ALL_DOCS)
+    for (const d of [...ALL_DOCS, PLAN])
       for (const [, id] of body[d]!.matchAll(/\*\*([A-Z]{2,4}-\d+)\*\*/g))
         expect(defined.has(id!), `${d}.md refers to ${id}`).toBe(true);
   });
@@ -265,7 +353,7 @@ describe("the specification documents cannot drift", () => {
       const effective = code === "APX084" ? "error" : severity;
       expect(entries.get(code)!.severity, code).toBe(effective);
     }
-    for (const d of ALL_DOCS)
+    for (const d of [...ALL_DOCS, PLAN])
       for (const [, code] of body[d]!.matchAll(/\bAPX(\d{3})\b/g))
         expect(PROFILE_RULES, `${d}.md mentions APX${code}`).toHaveProperty(`APX${code}`);
     // the stated totals
@@ -411,7 +499,7 @@ describe("the specification documents cannot drift", () => {
       return out;
     };
     const dir = new URL(`${CONTRACTS}/`, root).pathname;
-    for (const d of ALL_DOCS) {
+    for (const d of [...ALL_DOCS, PLAN]) {
       const file = `${dir}${d}.md`;
       const source = body[d]!.replace(/^```[\s\S]*?^```/gm, "");
       for (const [, raw] of source.matchAll(/\]\(([^)\s]+)\)/g)) {
@@ -430,6 +518,99 @@ describe("the specification documents cannot drift", () => {
       expect(body[d], d).toMatch(/^> \*\*Status: unimplemented specification/m);
       expect(body[d]!, d).not.toMatch(/production[- ]ready/i);
     }
+    expect(body[PLAN]).toMatch(/^> \*\*Status: plan, not started/m);
+    expect(body[PLAN]).not.toMatch(/production[- ]ready/i);
+  });
+
+  it("no document still waits for an owner decision, and every one says the decisions are approved", () => {
+    const pending =
+      /\bowner decision\b|_Owner:?_|not yet approved|needs (the )?owner|owner approval/i;
+    const adr = text("docs/decisions/009-universal-api-contracts.md");
+    for (const d of [...ALL_DOCS, PLAN]) {
+      expect(body[d]!, `${d} still has pending-decision wording`).not.toMatch(pending);
+      if (d !== PLAN) expect(body[d]!, `${d}.md`).toContain("2026-12-16");
+    }
+    expect(adr).not.toMatch(pending);
+    // the numbers that changed with the decisions are not stated stale anywhere
+    for (const d of [...ALL_DOCS, PLAN])
+      expect(body[d]!, d).not.toMatch(/\b29 `F`|\b237 rules|\b18 gaps/);
+    expect(adr).not.toMatch(/\b29 listed places/);
+  });
+
+  it("the approved decisions O-1 to O-7 and Q-1 to Q-4 are recorded in traceability.md and ADR 009, and Q-5 to Q-12 stay open", () => {
+    const adr = text("docs/decisions/009-universal-api-contracts.md");
+    for (const id of [
+      "O-1",
+      "O-2",
+      "O-3",
+      "O-4",
+      "O-5",
+      "O-6",
+      "O-7",
+      "Q-1",
+      "Q-2",
+      "Q-3",
+      "Q-4",
+    ]) {
+      expect(body.traceability, `traceability ${id}`).toMatch(new RegExp(`^\\| ${id}\\s+\\|`, "m"));
+      expect(adr, `ADR ${id}`).toMatch(new RegExp(`^\\| ${id}\\s+\\|`, "m"));
+    }
+    const open = [...adr.matchAll(/^- \*\*(Q-\d+)\.\*\*/gm)].map((m) => m[1]);
+    // Q-5 to Q-12 were open before; Q-13 to Q-18 were raised by applying the decisions and are NOT approved
+    expect(open).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((n) => `Q-${n}`));
+    for (const id of ["Q-13", "Q-14", "Q-15", "Q-16", "Q-17", "Q-18"]) {
+      expect(body.traceability, `traceability ${id}`).toMatch(new RegExp(`^\\| ${id}\\s+\\|`, "m"));
+      expect(body[PLAN], `plan ${id}`).toContain(id);
+      // the provisional rule is marked where it is written, so nobody reads it as an approved decision
+      const marked = ALL_DOCS.filter((d) => d !== "traceability").some((d) =>
+        new RegExp(`(provisional|open question)[^.]*${id}\\b`, "i").test(body[d]!),
+      );
+      expect(marked, `${id} is not marked provisional in any rule`).toBe(true);
+    }
+    expect(body.traceability).toContain("nobody has approved");
+    // nothing calls a resolved question open, and nothing resolves or approximates an open one
+    for (const d of ALL_DOCS)
+      expect(body[d]!, d).not.toMatch(/open questions?\s*\*{0,2}Q-[1-4]\b/i);
+    expect(adr).toContain("Q-5 to Q-12 are still open");
+    expect(body.traceability).toContain("**Still open**");
+    // the plan reflects every approved decision, the open ones it waits for, and the four required kinds of evidence
+    for (const id of ["O-1", "O-2", "O-3", "O-4", "O-5", "O-6", "O-7", "Q-1", "Q-2", "Q-3", "Q-4"])
+      expect(body[PLAN], `plan ${id}`).toContain(id);
+    for (const id of ["Q-5", "Q-6", "Q-7", "Q-8", "Q-9", "Q-10", "Q-11", "Q-12"])
+      expect(body[PLAN], `plan ${id}`).toContain(id);
+    // none of the six new questions is recorded as a decision of the owner
+    for (const id of ["Q-13", "Q-14", "Q-15", "Q-16", "Q-17", "Q-18"])
+      expect(adr, `ADR decision table ${id}`).not.toMatch(
+        new RegExp(`^\\| ${id}\\s+\\| \\*\\*`, "m"),
+      );
+    for (const word of [
+      "typechecking",
+      "Runtime integration",
+      "Regression tests",
+      "Interoperability verification",
+    ])
+      expect(body[PLAN], word).toContain(word);
+    // each gate and each prerequisite is a ROW of its table, not a passing mention
+    for (const id of ["G-1", "G-2", "G-3", "G-4", "G-5", "G-6", "PRE-1", "PRE-2", "PRE-3"])
+      expect(body[PLAN], id).toMatch(new RegExp(`^\\| ${id}\\s+\\|`, "m"));
+    expect(adr).toContain("PRE-1");
+    expect(body["specification-v1"]).toContain("PRE-1");
+  });
+
+  it("the Phase 3 plan assigns every gap of traceability.md to a work package", () => {
+    const gaps = [...body.traceability!.matchAll(/^\|\s*GAP-(\d+)\s/gm)].map((m) => Number(m[1]));
+    expect(gaps.length).toBe(22);
+    const covered = new Set<number>();
+    // only the "Closes" cells of the work-package rows count, not a sentence that mentions the whole range
+    const rows = body[PLAN]!.split("\n").filter((l) => /^\| WP-\d+\s+\|/.test(l));
+    expect(rows).toHaveLength(8);
+    for (const m of rows.join("\n").matchAll(/GAP-(\d+)(?: to GAP-(\d+))?/g)) {
+      const from = Number(m[1]);
+      const to = m[2] ? Number(m[2]) : from;
+      for (let n = from; n <= to; n++) covered.add(n);
+    }
+    expect(gaps.filter((n) => !covered.has(n))).toEqual([]);
+    for (const wp of [1, 2, 3, 4, 5, 6, 7, 8]) expect(rows.join("\n")).toContain(`| WP-${wp} `);
   });
 
   it("the examples folder holds exactly the three contracts and their twins", () => {
@@ -543,6 +724,85 @@ const make = (f: (d: any) => void) => (): any => {
   return d;
 };
 
+/** The extension locations of specification-v1.md 2.5 (EXT-1): where a vendor extension is valid in the specification. */
+const EXT_LOCATIONS: Record<string, (d: any) => void> = {
+  document: (d) => (d["x-v"] = 1),
+  info: (d) => (d.info["x-v"] = 1),
+  server: (d) => (d.servers[0]["x-v"] = 1),
+  tag: (d) => (d.tags = [{ name: "a", "x-v": 1 }]),
+  paths: (d) => (d.paths["x-v"] = 1),
+  "path-item": (d) => (d.paths["/things"]["x-v"] = 1),
+  operation: (d) => (get(d)["x-v"] = 1),
+  parameter: (d) => (get(d).parameters = [{ name: "q", in: "query", schema: S, "x-v": 1 }]),
+  "request-body": (d) => {
+    d.paths["/things"].post = {
+      operationId: "mk",
+      requestBody: {
+        "x-v": 1,
+        content: {
+          "application/json": { schema: { type: "object", additionalProperties: false } },
+        },
+      },
+      responses: { "201": { description: "ok" } },
+      "x-apixa": { resource: "things", builtin: "create" },
+    };
+  },
+  "media-type": (d) => (get(d).responses["200"].content["application/json"]["x-v"] = 1),
+  responses: (d) => (get(d).responses["x-v"] = 1),
+  response: (d) => (get(d).responses["200"]["x-v"] = 1),
+  header: (d) => (d.components = { headers: { H: { schema: S, "x-v": 1 } } }),
+  components: (d) => (d.components = { "x-v": 1 }),
+  "security-scheme": (d) =>
+    (d.components = { securitySchemes: { b: { type: "http", scheme: "bearer", "x-v": 1 } } }),
+  "oauth-flows": (d) =>
+    (d.components = {
+      securitySchemes: {
+        o: {
+          type: "oauth2",
+          flows: { clientCredentials: { tokenUrl: "https://x/t", scopes: {} }, "x-v": 1 },
+        },
+      },
+    }),
+  "oauth-flow": (d) =>
+    (d.components = {
+      securitySchemes: {
+        o: {
+          type: "oauth2",
+          flows: { clientCredentials: { tokenUrl: "https://x/t", scopes: {}, "x-v": 1 } },
+        },
+      },
+    }),
+  schema: (d) =>
+    (d.components = { schemas: { A: { type: "object", properties: { a: { ...S, "x-v": 1 } } } } }),
+  contact: (d) => (d.info.contact = { name: "n", "x-v": 1 }),
+  license: (d) => (d.info.license = { name: "MIT", "x-v": 1 }),
+  "server-variable": (d) => (d.servers[0].variables = { v: { default: "a", "x-v": 1 } }),
+  "schema-external-docs": (d) =>
+    (d.components = { schemas: { A: { ...S, externalDocs: { url: "https://x", "x-v": 1 } } } }),
+  "schema-xml": (d) => (d.components = { schemas: { A: { ...S, xml: { name: "a", "x-v": 1 } } } }),
+  "schema-discriminator": (d) =>
+    (d.components = {
+      schemas: {
+        A: {
+          oneOf: [{ $ref: "#/components/schemas/B" }],
+          discriminator: { propertyName: "k", "x-v": 1 },
+        },
+        B: { type: "object", additionalProperties: false },
+      },
+    }),
+};
+/** The spike does not look inside these objects (OAuth flows are unvalidated, GAP-8; the rest are carried verbatim), so an extension there is accepted for the wrong reason. */
+const NOT_VALIDATED = new Set([
+  "oauth-flows",
+  "oauth-flow",
+  "contact",
+  "license",
+  "server-variable",
+  "schema-external-docs",
+  "schema-xml",
+  "schema-discriminator",
+]);
+
 const PINS: Pin[] = [
   ["baseline", "the minimal document is clean", min, "none"],
   // ---- DOC-1, VER-12, VER-17..19
@@ -564,9 +824,25 @@ const PINS: Pin[] = [
     ["APX030"],
   ],
   // ---- DOC-2, DOC-3, DOC-10, DOC-11, OPS-6
-  ["DOC-2", "another x-* at the document", make((d) => (d["x-other"] = 1)), ["APX004"]],
-  ["DOC-2", "another x-* on an operation", make((d) => (get(d)["x-other"] = 1)), ["APX004"]],
-  ["DOC-2", "another x-* in a schema", () => withSchema({ ...S, "x-other": 1 }), ["APX004"]],
+  // GAP-19 (Q-1): the specification ACCEPTS and preserves vendor extensions; the spike REJECTS them. See EXT_LOCATIONS below.
+  [
+    "GAP-19",
+    "the spike REJECTS another x-* at the document",
+    make((d) => (d["x-other"] = 1)),
+    ["APX004"],
+  ],
+  [
+    "GAP-19",
+    "the spike REJECTS another x-* on an operation",
+    make((d) => (get(d)["x-other"] = 1)),
+    ["APX004"],
+  ],
+  [
+    "GAP-19",
+    "the spike REJECTS another x-* in a schema",
+    () => withSchema({ ...S, "x-other": 1 }),
+    ["APX004"],
+  ],
   ["DOC-2", "webhooks", make((d) => (d.webhooks = {})), ["APX004"]],
   [
     "DOC-2",
@@ -575,8 +851,8 @@ const PINS: Pin[] = [
     ["APX004"],
   ],
   [
-    "DOC-2",
-    "jsonSchemaDialect",
+    "GAP-21",
+    "the spike REJECTS jsonSchemaDialect (the specification accepts the two dialect identifiers, DOC-12)",
     make((d) => (d.jsonSchemaDialect = "https://spec.openapis.org/oas/3.1/dialect/base")),
     ["APX004"],
   ],
@@ -616,8 +892,8 @@ const PINS: Pin[] = [
   ],
   // ---- SCH-*
   [
-    "SCH-2",
-    "$schema = the OAS dialect id is rejected",
+    "GAP-21",
+    "the spike REJECTS $schema = the OAS dialect id (the specification accepts it, SCH-1)",
     () => withSchema({ ...S, $schema: "https://spec.openapis.org/oas/3.1/dialect/base" }),
     ["APX080"],
   ],
@@ -684,14 +960,14 @@ const PINS: Pin[] = [
     ["APX004"],
   ],
   [
-    "CMP-3",
-    "a schema name with '-' is rejected, a parameter component name with '-' is not",
+    "GAP-22",
+    "the spike REJECTS a schema name with '-' (the specification mangles it to User_Id, CMP-3)",
     make((d) => (d.components = { schemas: { "User-Id": S } })),
     ["APX023"],
   ],
   [
     "CMP-3",
-    "a parameter component named with '-' is accepted",
+    "a parameter component named with '-' is accepted (names of other component kinds are not restricted)",
     make(
       (d) => (d.components = { parameters: { "User-Id": { name: "q", in: "query", schema: S } } }),
     ),
@@ -1080,6 +1356,218 @@ const PINS: Pin[] = [
     ),
     "none",
   ],
+  // ---- Q-1 (EXT-*): where the spike agrees with the specification, and where it does not
+  [
+    "EXT-4",
+    "x-apixa on a path item is rejected",
+    make((d) => (d.paths["/things"]["x-apixa"] = {})),
+    ["APX004"],
+  ],
+  [
+    "EXT-4",
+    "x-apixa on a parameter is rejected",
+    make((d) => (get(d).parameters = [{ name: "q", in: "query", schema: S, "x-apixa": {} }])),
+    ["APX004"],
+  ],
+  [
+    "EXT-4",
+    "a key that begins x-apixa- is rejected at the document",
+    make((d) => (d["x-apixa-flag"] = 1)),
+    ["APX004"],
+  ],
+  [
+    "EXT-4",
+    "a key that begins x-apixa- is rejected on an operation",
+    make((d) => (get(d)["x-apixa-flag"] = 1)),
+    ["APX004"],
+  ],
+  [
+    "EXT-5",
+    "an x- key inside the document x-apixa is rejected",
+    make((d) => (d["x-apixa"]["x-v"] = 1)),
+    ["APX004"],
+  ],
+  [
+    "EXT-5",
+    "an x- key inside a resource is rejected",
+    make((d) => (d["x-apixa"].resources.things["x-v"] = 1)),
+    ["APX004"],
+  ],
+  [
+    "EXT-5",
+    "an x- key inside an operation x-apixa is rejected",
+    make((d) => (get(d)["x-apixa"]["x-v"] = 1)),
+    ["APX004"],
+  ],
+  [
+    "EXT-5",
+    "an x- key inside envelope is rejected",
+    make((d) => (d["x-apixa"].resources.things.envelope = { unwrap: "data", "x-v": 1 })),
+    ["APX004"],
+  ],
+  [
+    "EXT-5",
+    "an x- key inside pagination is rejected",
+    make((d) => (d["x-apixa"].resources.things.pagination = { strategy: "cursor", "x-v": 1 })),
+    ["APX004"],
+  ],
+  [
+    "EXT-2",
+    "an execution-policy key inside an extension value is rejected (provisionally, Q-13)",
+    make((d) => (d["x-v"] = { retry: 3 })),
+    ["APX004"],
+  ],
+  [
+    "EXT-2",
+    "a prototype-poisoning key inside an extension value is rejected (DAT-2 applies at any depth)",
+    make((d) => (d["x-v"] = JSON.parse('{"a":{"__proto__":1}}'))),
+    ["APX003"],
+  ],
+  ...Object.entries(EXT_LOCATIONS).map(([location, mutate]): Pin => [
+    "GAP-19",
+    `the spike REJECTS a vendor extension at the extension location ${location}${NOT_VALIDATED.has(location) ? " (it accepts it only because it does not look inside that object)" : ""}`,
+    make(mutate),
+    NOT_VALIDATED.has(location) ? "none" : ["APX004"],
+  ]),
+  // ---- Q-4 (SCH-1, SCH-2, DOC-12): the spike's dialect behavior
+  [
+    "GAP-21",
+    "the spike ACCEPTS $schema = 2020-12 in a subschema (the specification rejects it, SCH-2)",
+    () =>
+      withSchema({
+        type: "object",
+        properties: { a: { ...S, $schema: "https://json-schema.org/draft/2020-12/schema" } },
+      }),
+    "none",
+  ],
+  [
+    "GAP-21",
+    "the spike ACCEPTS $schema = 2020-12 in a parameter schema at any depth (it is a root there, so the specification agrees)",
+    make(
+      (d) =>
+        (get(d).parameters = [
+          {
+            name: "q",
+            in: "query",
+            schema: { ...S, $schema: "https://json-schema.org/draft/2020-12/schema" },
+          },
+        ]),
+    ),
+    "none",
+  ],
+  [
+    "SCH-2",
+    "$schema with a trailing # is not the identifier (exact match)",
+    () => withSchema({ ...S, $schema: "https://json-schema.org/draft/2020-12/schema#" }),
+    ["APX080"],
+  ],
+  [
+    "SCH-2",
+    "$schema draft-07 is rejected",
+    () => withSchema({ ...S, $schema: "http://json-schema.org/draft-07/schema#" }),
+    ["APX080"],
+  ],
+  [
+    "SCH-2",
+    "$schema in another case is rejected",
+    () => withSchema({ ...S, $schema: "https://JSON-schema.org/draft/2020-12/schema" }),
+    ["APX080"],
+  ],
+  // ---- Q-2 (NAM-*): Core safety words stay rejected; everything the specification mangles is rejected by the spike
+  ...CORE_SAFETY.map((word): Pin => [
+    "NAM-2",
+    `operationId ${word} is rejected`,
+    make((d) => (get(d).operationId = word)),
+    ["APX020"],
+  ]),
+  ...CORE_SAFETY.map((word): Pin => [
+    "NAM-2",
+    `x-apixa.name ${word} is rejected`,
+    make((d) => (get(d)["x-apixa"] = { resource: "things", name: word })),
+    ["APX023"],
+  ]),
+  ...CORE_SAFETY.map((word): Pin => [
+    "NAM-2",
+    `resource ${word} is rejected (APX003 for the keys that poison prototypes, APX023 for preset)`,
+    make((d) => {
+      d["x-apixa"].resources = JSON.parse(
+        `{"things":{"path":"/things"},${JSON.stringify(word)}:{"path":"/other"}}`,
+      );
+    }),
+    [word === "preset" ? "APX023" : "APX003"],
+  ]),
+  ...CORE_SAFETY.map((word): Pin => [
+    "NAM-2",
+    `component schema ${word} is rejected (APX003 for the keys that poison prototypes, APX023 for preset)`,
+    make((d) => {
+      d.components = JSON.parse(
+        `{"schemas":{${JSON.stringify(word)}:{"type":"string","maxLength":3}}}`,
+      );
+    }),
+    [word === "preset" ? "APX023" : "APX003"],
+  ]),
+  [
+    "GAP-22",
+    "the spike REJECTS operationId list-users (the specification mangles it to list_users)",
+    make((d) => (get(d).operationId = "list-users")),
+    ["APX020"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS operationId a.b",
+    make((d) => (get(d).operationId = "a.b")),
+    ["APX020"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS operationId 2fa (leading digit)",
+    make((d) => (get(d).operationId = "2fa")),
+    ["APX020"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS operationId class (a TypeScript word: the specification mangles it to class_)",
+    make((d) => (get(d).operationId = "class")),
+    ["APX020"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS x-apixa.name a.b",
+    make((d) => (get(d)["x-apixa"] = { resource: "things", name: "a.b" })),
+    ["APX023"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS a resource named my-users",
+    make((d) => (d["x-apixa"].resources["my-users"] = { path: "/my-users" })),
+    ["APX023"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS a schema named User.Address",
+    make((d) => (d.components = { schemas: { "User.Address": S } })),
+    ["APX023"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS a schema named class",
+    make((d) => (d.components = { schemas: { class: S } })),
+    ["APX023"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS a schema named S (a name the generated module declares)",
+    make((d) => (d.components = { schemas: { S } })),
+    ["APX023"],
+  ],
+  [
+    "GAP-22",
+    "the spike REJECTS two names that would mangle to one (a-b and a_b are both rejected before any collision can arise)",
+    make((d) => {
+      d.components = { schemas: { "a-b": S, a_b: S } };
+    }),
+    ["APX023"],
+  ],
 ];
 
 describe("pinned behaviors of the Phase 1 profile that the specification relies on", () => {
@@ -1297,5 +1785,250 @@ describe("pinned behaviors of the Phase 1 profile that the specification relies 
     expect(codes(d)).not.toContain("APX071");
     d["x-apixa"].resources.things.path = "/";
     expect(codes(d)).not.toContain("APX071");
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------------------- */
+/* The approved decisions of 2026-12-16 that the spike does not implement: reference algorithms and their vectors.   */
+/* ------------------------------------------------------------------------------------------------------------- */
+describe("name mangling (Q-2, NAM-1 to NAM-8): the reference algorithm and the vectors of specification-v1.md", () => {
+  const spec = text(`${CONTRACTS}/specification-v1.md`);
+  const block = /<!-- mangling:start -->\n([\s\S]*?)\n<!-- mangling:end -->/.exec(spec);
+  const rows = [
+    ...(block?.[1] ?? "").matchAll(/^\| `([^`]*)`\s*\| (?:`([^`]*)`|(rejected))\s*\|/gm),
+  ].map((m) => ({ name: m[1]!, result: m[2], rejected: m[3] === "rejected" }));
+
+  it("the vector table is present and every row is the result of the five steps", () => {
+    expect(block, "mangling block").not.toBeNull();
+    expect(rows.length).toBeGreaterThanOrEqual(20);
+    for (const row of rows) {
+      if (row.rejected) expect(() => mangle(row.name), row.name).toThrow(/NAM-[12]/);
+      else expect(mangle(row.name), row.name).toBe(row.result);
+    }
+    // an empty name is NAM-1 (it cannot be written in a table cell)
+    expect(() => mangle("")).toThrow("NAM-1");
+  });
+
+  it("the Core safety words are the first four entries of the Phase 1 reserved list, and are never mangled", () => {
+    expect([...RESERVED_WORDS].slice(0, 4)).toEqual(CORE_SAFETY);
+    for (const word of CORE_SAFETY) expect(() => mangle(word), word).toThrow("NAM-2");
+    // the check also happens AFTER steps 2 and 3 (NAM-6 step 4)
+    expect(() => mangle("_-proto__")).toThrow("NAM-2");
+    expect(() => mangle("_.proto__")).toThrow("NAM-2");
+    expect(() => mangle("pre.set")).not.toThrow(); // not the word `preset`
+    expect(mangle("pre.set")).toBe("pre_set");
+  });
+
+  it("every other reserved word and every generated name gets a `_` suffix (NAM-3, NAM-6 step 5)", () => {
+    for (const word of [...RESERVED_WORDS, ...GENERATED_IDENTIFIERS]) {
+      if (CORE_SAFETY.includes(word)) continue;
+      expect(mangle(word), word).toBe(`${word}_`);
+    }
+    expect(MANGLED_WORDS.size).toBe(RESERVED_WORDS.size + GENERATED_IDENTIFIERS.size - 4);
+  });
+
+  it("NAM-6 properties hold for every name over a small alphabet: valid output, idempotent, identity for identifiers", () => {
+    const alphabet = ["a", "Z", "0", "_", ".", "-"];
+    const names: string[] = [];
+    const grow = (prefix: string, depth: number) => {
+      if (prefix) names.push(prefix);
+      if (depth > 0) for (const c of alphabet) grow(prefix + c, depth - 1);
+    };
+    grow("", 4);
+    names.push(...RESERVED_WORDS, ...GENERATED_IDENTIFIERS, "list-users", "v1.users");
+    let accepted = 0;
+    for (const name of names) {
+      let out: string;
+      try {
+        out = mangle(name);
+      } catch {
+        continue; // NAM-2: only the Core safety words and their disguises
+      }
+      accepted++;
+      expect(out, name).toMatch(IDENTIFIER);
+      expect(RESERVED_WORDS.has(out) && !MANGLED_WORDS.has(out), name).toBe(false);
+      expect(MANGLED_WORDS.has(out), `${name} -> ${out} is still reserved or generated`).toBe(
+        false,
+      );
+      expect(CORE_SAFETY.includes(out), name).toBe(false);
+      expect(mangle(out), `${name} -> ${out} is not stable`).toBe(out);
+      // a name that Phase 1 already accepts keeps its name
+      if (IDENTIFIER.test(name) && !RESERVED_WORDS.has(name) && !GENERATED_IDENTIFIERS.has(name))
+        expect(out, name).toBe(name);
+    }
+    expect(accepted).toBeGreaterThan(1000);
+  });
+
+  it("NAM-4: two names can mangle to one, which a generator must report (a-b and a_b, class and class_)", () => {
+    expect(mangle("a-b")).toBe(mangle("a_b"));
+    expect(mangle("a.b")).toBe(mangle("a-b"));
+    expect(mangle("class")).toBe(mangle("class_"));
+    expect(mangle("1")).toBe(mangle("_1"));
+    expect(mangle("User-Id")).toBe("User_Id");
+  });
+
+  it("the Phase 1 generator mangles nothing: it cannot detect these collisions (GAP-22)", () => {
+    const d = min();
+    d.components = { schemas: { "a-b": S, a_b: S } };
+    // both are rejected for being names the spike does not accept, never reported as a collision of one name
+    const found = validateProfile(d, options);
+    expect(found.map((x) => x.code)).not.toContain("APX025");
+    expect(planContract(d, planOptions).plan).toBeUndefined();
+  });
+});
+
+describe("RFC 6901 pointers (O-5, ERR-5, ERR-6): the reference implementation and the vectors of file-format.md", () => {
+  // [segments of the location, the Phase 1 display path, the pointer]
+  const VECTORS: [Segment[], string, string][] = [
+    [[], "$", ""],
+    [["openapi"], "$.openapi", "/openapi"],
+    [
+      ["paths", "/users/{id}", "get", "parameters", 0],
+      "$.paths./users/{id}.get.parameters[0]",
+      "/paths/~1users~1{id}/get/parameters/0",
+    ],
+    [["paths", "/v1.0/things", "get"], "$.paths./v1.0/things.get", "/paths/~1v1.0~1things/get"],
+    [
+      ["paths", "/things", "get", "responses", "200"],
+      "$.paths./things.get.responses.200",
+      "/paths/~1things/get/responses/200",
+    ],
+    [
+      ["components", "schemas", "Item", "properties", "a~b"],
+      "$.components.schemas.Item.properties.a~b",
+      "/components/schemas/Item/properties/a~0b",
+    ],
+    [
+      ["components", "schemas", "User", "properties", "__proto__"],
+      "$.components.schemas.User.properties.__proto__",
+      "/components/schemas/User/properties/__proto__",
+    ],
+  ];
+  // an absent member: the display path names it, the pointer addresses the nearest existing ancestor (ERR-6)
+  const ABSENT = {
+    path: "$.x-apixa.profile",
+    pointer: "/x-apixa",
+    ancestor: ["x-apixa"] as Segment[],
+  };
+  const target = JSON.parse(
+    `{"openapi":"3.1.0","paths":{"/users/{id}":{"get":{"parameters":[{}]}},"/v1.0/things":{"get":{}},` +
+      `"/things":{"get":{"responses":{"200":{}}}}},"components":{"schemas":{"Item":{"properties":{"a~b":{}}},` +
+      `"User":{"properties":{"__proto__":{}}}}},"x-apixa":{"resources":{}}}`,
+  );
+
+  it("the reference implementation reproduces every vector, and every pointer resolves in a document that holds the location", () => {
+    for (const [segments, path, pointer] of VECTORS) {
+      expect(displayPath(segments), path).toBe(path);
+      expect(pointerOf(segments), path).toBe(pointer);
+      expect(resolvePointer(target, pointer), `${pointer} resolves`).not.toBeUndefined();
+    }
+    expect(pointerOf(ABSENT.ancestor)).toBe(ABSENT.pointer);
+    expect(resolvePointer(target, ABSENT.pointer)).toBeDefined();
+    expect(resolvePointer(target, `${ABSENT.pointer}/profile`)).toBeUndefined(); // the member is absent
+  });
+
+  it("escapes `~` before `/` and decodes `~1` before `~0` (RFC 6901 section 3 and 4)", () => {
+    expect(pointerOf(["a~1b"])).toBe("/a~01b");
+    expect(pointerOf(["a/b"])).toBe("/a~1b");
+    expect(pointerOf(["~/"])).toBe("/~0~1");
+    expect(resolvePointer({ "~1": 1, "/": 2 }, "/~01")).toBe(1);
+    expect(resolvePointer({ "~1": 1, "/": 2 }, "/~1")).toBe(2);
+    expect(resolvePointer({ "": 3 }, "/")).toBe(3); // the empty key is the pointer "/"
+    expect(resolvePointer([10, 20], "/1")).toBe(20);
+  });
+
+  it("file-format.md lists exactly these vectors", () => {
+    const doc = text(`${CONTRACTS}/file-format.md`);
+    const block = /<!-- pointers:start -->\n([\s\S]*?)\n<!-- pointers:end -->/.exec(doc);
+    expect(block, "pointers block").not.toBeNull();
+    const rows = [
+      ...block![1]!.matchAll(/^\| `([^`]+)`[^|]*\|\s*(?:`([^`]*)`|\(the empty string\))\s*\|/gm),
+    ].map((m) => [m[1]!, m[2] ?? ""] as const);
+    expect(rows).toEqual([
+      ...VECTORS.map(([, path, pointer]) => [path, pointer] as const),
+      [ABSENT.path, ABSENT.pointer],
+    ]);
+  });
+
+  it("GAP-20: Phase 1 diagnostics carry no pointer (ERR-5 to ERR-7, DIA-5)", () => {
+    const d = min();
+    d.openapi = "3.2.0";
+    const [found] = validateProfile(d, options);
+    expect(found).toBeDefined();
+    expect(Object.keys(found!).sort()).toEqual(["code", "message", "path", "severity"]);
+    expect(found).not.toHaveProperty("pointer");
+    // O-5: the display path is ambiguous, the pointer is not. A key with a dot and two nested keys read the same way.
+    expect(displayPath(["paths", "/v1.0/things"])).toBe(displayPath(["paths", "/v1", "0/things"]));
+    expect(pointerOf(["paths", "/v1.0/things"])).not.toBe(pointerOf(["paths", "/v1", "0/things"]));
+    expect(displayPath(["a.b"])).toBe(displayPath(["a", "b"]));
+    expect(pointerOf(["a.b"])).toBe("/a.b");
+    expect(pointerOf(["a", "b"])).toBe("/a/b");
+    // and the spike really prints the ambiguous form for a real contract
+    const dotted = min();
+    dotted.paths["/v1.0/things"] = dotted.paths["/things"];
+    delete dotted.paths["/things"];
+    expect(validateProfile(dotted, options).map((x) => x.path)).toContain(
+      "$.paths./v1.0/things.get",
+    );
+  });
+});
+
+describe("dialects (Q-4, SCH-1, SCH-2, SCH-22, DOC-12) and extensions (Q-1, EXT-1 to EXT-6): the specification documents", () => {
+  const OAS = "https://spec.openapis.org/oas/3.1/dialect/base";
+  const JSON_SCHEMA = "https://json-schema.org/draft/2020-12/schema";
+  const reference = (value: unknown) => value === OAS || value === JSON_SCHEMA; // SCH-2: exact, case-sensitive
+
+  it("the two identifiers are accepted as written and every variant is rejected (exact match)", () => {
+    for (const ok of [OAS, JSON_SCHEMA]) expect(reference(ok)).toBe(true);
+    for (const bad of [
+      `${JSON_SCHEMA}#`,
+      `${OAS}#`,
+      JSON_SCHEMA.replace("https", "http"),
+      JSON_SCHEMA.toUpperCase(),
+      "http://json-schema.org/draft-07/schema#",
+      "https://json-schema.org/draft/2019-09/schema",
+      "",
+      null,
+      42,
+    ])
+      expect(reference(bad), String(bad)).toBe(false);
+  });
+
+  it("schema-reference.md names both identifiers, and no document names any other dialect as accepted", () => {
+    const doc = text(`${CONTRACTS}/schema-reference.md`);
+    expect(doc).toContain(`\`${OAS}\``);
+    expect(doc).toContain(`\`${JSON_SCHEMA}\``);
+    expect(doc).toContain("SCH-22");
+    expect(text(`${CONTRACTS}/specification-v1.md`)).toContain("jsonSchemaDialect");
+    // the Phase 1 profile accepts only the 2020-12 identifier, wherever the spike's source decides it
+    expect(
+      readFileSync(new URL("./support/contract-profile.ts", import.meta.url), "utf8"),
+    ).toContain(JSON_SCHEMA);
+  });
+
+  it("the extension-location table of specification-v1.md lists exactly the locations that the tests pin", () => {
+    const doc = text(`${CONTRACTS}/specification-v1.md`);
+    const block = /<!-- ext-locations:start -->\n([\s\S]*?)\n<!-- ext-locations:end -->/.exec(doc);
+    expect(block, "ext-locations block").not.toBeNull();
+    const listed = [...block![1]!.matchAll(/^\| `([^`]+)`\s*\|/gm)].map((m) => m[1]!);
+    expect(listed).toEqual(Object.keys(EXT_LOCATIONS));
+  });
+
+  it("GAP-10: a document with no x-apixa block gets APX021 on each operation and never APX073", () => {
+    const d = min();
+    delete d["x-apixa"];
+    delete get(d)["x-apixa"];
+    const found = codes(d);
+    expect(found).toContain("APX021");
+    expect(found).not.toContain("APX073");
+  });
+
+  it("EXT-3: an extension changes the canonical form and the digest (the spike would reject it first)", () => {
+    const a = example("minimal");
+    const b = structuredClone(a);
+    b["x-vendor"] = { note: "kept" };
+    expect(jcs(b)).not.toBe(jcs(a));
+    expect(sha256(jcs(b))).not.toBe(sha256(jcs(a)));
+    expect(jcs(b)).toContain('"x-vendor":{"note":"kept"}');
   });
 });

@@ -1,10 +1,10 @@
 # File format: YAML, the data model and canonical JSON
 
-> **Status: unimplemented specification (Apixa v4, M1 Phase 2).** No parser, compiler or CLI implements this document, and `apixa@3.0.0` does not read contracts. The only evidence is the unpublished [Phase 1 spike](../../tests/contract-spike/README.md). Every rule below carries an evidence tag; [traceability.md](./traceability.md) lists the evidence and every place where the spike is stricter or looser than this text.
+> **Status: unimplemented specification (Apixa v4, M1 Phase 2).** No parser, compiler or CLI implements this document, and `apixa@3.0.0` does not read contracts. The only evidence is the unpublished [Phase 1 spike](../../tests/contract-spike/README.md). Every rule below carries an evidence tag; [traceability.md](./traceability.md) lists the evidence and every place where the spike is stricter or looser than this text. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules; an evidence tag says only what the Phase 1 spike does.
 
 This document is part of the normative specification of `.apixa.yaml` profile `1.0.0`. The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). The structure of the contract itself is in [specification-v1.md](./specification-v1.md).
 
-Rule tags: `E` enforced by the Phase 1 profile with a diagnostic and a test · `T` pinned by a test, no diagnostic · `P` observed by a Phase 2 probe, not in CI · `D` a definition or decision with no executable check · `F` future: the Phase 1 spike does **not** enforce it ([traceability.md](./traceability.md)).
+Rule tags: `E` enforced by the Phase 1 profile with a diagnostic and a test · `T` pinned by a test, no diagnostic · `P` observed by a Phase 2 probe, not in CI · `D` a definition or decision with no executable check · `F` future: the Phase 1 spike does **not** meet it, because it does not enforce it or because it rejects what the rule accepts ([traceability.md](./traceability.md)).
 
 ## 1. Files and names
 
@@ -16,13 +16,13 @@ Rule tags: `E` enforced by the Phase 1 profile with a diagnostic and a test · `
 
 A reader turns bytes into a validated contract in a fixed order. A failure at one stage MUST stop the pipeline: later stages MUST NOT run on data that an earlier stage rejected.
 
-| Stage | Input → output | Failure                                                          | Diagnostic                                                                                      |
-| ----- | -------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 1     | bytes → text   | invalid UTF-8                                                    | none yet (reserved range `APX1xx`, [diagnostics.md](./diagnostics.md#reserved-ranges-proposed)) |
-| 2     | text → YAML    | a YAML 1.2 syntax error or a restricted YAML feature (section 3) | none yet (`APX1xx`)                                                                             |
-| 3     | YAML → data    | a value outside the JSON data model (section 4)                  | `APX002` for non-JSON values, otherwise none yet (`APX1xx`)                                     |
-| 4     | data → profile | any `APX0xx` error                                               | [diagnostics.md](./diagnostics.md)                                                              |
-| 5     | data → bytes   | none (it cannot fail on validated data)                          | [section 5](#5-canonical-json)                                                                  |
+| Stage | Input → output | Failure                                                          | Diagnostic                                                                             |
+| ----- | -------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| 1     | bytes → text   | invalid UTF-8                                                    | none yet (reserved range `APX1xx`, [diagnostics.md](./diagnostics.md#reserved-ranges)) |
+| 2     | text → YAML    | a YAML 1.2 syntax error or a restricted YAML feature (section 3) | none yet (`APX1xx`)                                                                    |
+| 3     | YAML → data    | a value outside the JSON data model (section 4)                  | `APX002` for non-JSON values, otherwise none yet (`APX1xx`)                            |
+| 4     | data → profile | any `APX0xx` error                                               | [diagnostics.md](./diagnostics.md)                                                     |
+| 5     | data → bytes   | none (it cannot fail on validated data)                          | [section 5](#5-canonical-json)                                                         |
 
 Stages 1 to 3 are the _loader_; stage 4 is the _profile_ ([specification-v1.md](./specification-v1.md)). A JSON file skips stage 2 and is parsed as JSON.
 
@@ -81,7 +81,7 @@ Authoring hazards the loader cannot fix and authors must avoid: an unquoted `ver
 After stage 3 a contract is a _JSON value_: an object, array, string, finite number, boolean or `null`.
 
 - **DAT-1** `E` A contract MUST be plain JSON data. Functions, `undefined`, symbols, big integers, non-finite numbers, class instances and cycles MUST be rejected (`APX002`).
-- **DAT-2** `E` The keys `__proto__`, `constructor` and `prototype` MUST be rejected at any depth, including as the _name_ of a schema property (`APX003`). They poison objects when a consumer merges or assigns a contract.
+- **DAT-2** `E` The keys `__proto__`, `constructor` and `prototype` MUST be rejected at any depth, including as the _name_ of a schema property and inside the opaque value of a vendor extension (`APX003`). They poison objects when a consumer merges or assigns a contract.
 - **DAT-3** `T` The order of members in an object has no meaning. Two contracts that differ only in member order are the same contract and MUST have the same canonical form. The order of array elements **is** significant.
 - **DAT-4** `D` `null` is a value, distinct from an absent member. A reader MUST NOT treat the two alike unless the specification of that field says so.
 - **DAT-5** `D` A reader MUST NOT apply Unicode normalization to keys or strings. Two strings that differ only in normalization form are different strings.
@@ -110,12 +110,12 @@ Probe, 2026-12-14. Phase 1 sorts keys with `Object.keys(v).sort()` and rebuilds 
 
 A Python, Go or Rust "sort keys" would therefore **not** reproduce the spike's bytes, and a hash of the spike's canonical text would differ across languages. For `store.apixa.json` and for the three Phase 2 examples the two forms are byte-identical (verified by `tests/contract-spike/spec-conformance.test.ts`).
 
-Implications of adopting JCS (owner decision **O-1**, [traceability.md](./traceability.md#owner-decisions)):
+**Decision O-1 (approved 2026-12-16): the canonical form is RFC 8785 exactly.** The spike's "key-sorted JSON" is replaced by it, and the spike is not yet conforming (**CAN-1**, **CAN-2**, [GAP-14](./traceability.md#gaps-in-the-phase-1-spike)). Consequences ([traceability.md](./traceability.md#approved-decisions)):
 
 1. **Nothing published changes.** The spike is unpublished and `apixa@3.0.0` has no canonical form. No consumer depends on the current bytes.
 2. **Committed fixtures stay valid.** They are interchange files; a reader parses them and gets the same data. Only a hash over the old canonical text would change.
 3. **Generated modules are unaffected in practice.** The planner already sorts statuses explicitly, paths and operations are iterated in file order, and the only objects with integer-like keys are `responses` and (rarely) schema property names.
-4. **The alternative** (keep "JavaScript key-sorted" as the definition) cannot be reproduced by an implementation in another language, which contradicts the language-independence goal. It is not recommended.
+4. **The alternative** (keep "JavaScript key-sorted" as the definition) cannot be reproduced by an implementation in another language, which contradicts the language-independence goal. It was rejected.
 
 ### Conformance vectors
 
@@ -132,6 +132,27 @@ Editing an example changes its digest; the test reports the new value to paste h
 ## 6. Error reporting
 
 - **ERR-1** `P` A loader error SHOULD name the file, the line and the column of the offending YAML node and the rule that failed.
-- **ERR-2** `T` A profile diagnostic has a stable `code`, a `severity` (`error` or `warning`), a `path` and a `message` ([diagnostics.md](./diagnostics.md)). Tools MUST key behavior on `code`, never on the text of `message`.
-- **ERR-3** `T` Profile diagnostic paths use the Phase 1 form: `$`, then `.key` for object members and `[i]` for array elements, with the key text unescaped (`$.paths./users/{id}.get.parameters[0]`). This is **not** an RFC 6901 JSON Pointer and is ambiguous for keys that contain `.`, `[` or `]`. Phase 3 SHOULD add a JSON Pointer alongside it (owner decision **O-5**).
+- **ERR-2** `T` A profile diagnostic has at least a stable `code`, a `severity` (`error` or `warning`), a `path` and a `message` ([diagnostics.md](./diagnostics.md)); a conforming reader adds a `pointer` (**ERR-5**). Tools MUST key behavior on `code` and `pointer`, never on the text of `message` or `path`.
+- **ERR-3** `T` The `path` of a profile diagnostic is a **display string** in the Phase 1 form: `$`, then `.key` for object members and `[i]` for array elements, with the key text unescaped (`$.paths./users/{id}.get.parameters[0]`). It is **not** an RFC 6901 JSON Pointer, it is ambiguous for keys that contain `.`, `[` or `]`, and a tool MUST NOT parse it. The `pointer` of **ERR-5** is the locator.
 - **ERR-4** `D` A reader SHOULD report every diagnostic it finds, errors before warnings, rather than stopping at the first.
+- **ERR-5** `F` Every diagnostic MUST carry a `pointer`: an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) JSON Pointer, in its string form (not the URI-fragment form), to the value the diagnostic is about. It addresses the data model of section 4 as loaded, so it is the same whether the contract was written in YAML or JSON. The whole document is `""`. This is decision **O-5** (approved 2026-12-16). Phase 1 diagnostics carry no `pointer` ([GAP-20](./traceability.md#gaps-in-the-phase-1-spike)).
+- **ERR-6** `F` A pointer MUST escape `~` as `~0` and `/` as `~1` (escaping `~` first), and MUST write an array index as a decimal integer with no leading zeros. When the diagnostic is about a member that is **absent** (a missing `responses`, a missing `x-apixa.profile`), the pointer addresses the nearest existing ancestor, the object that should have held it. When it is about a key, such as a forbidden `__proto__`, the pointer addresses the member of that key.
+- **ERR-7** `F` A **loader** diagnostic (reserved range `APX1xx`) MUST carry the 1-based `line` and `column` of the offending text. It carries a `pointer` only when a node of the data model exists (a duplicate key points at the mapping that holds it); a failure that happens before there is a data model, such as invalid UTF-8 or a YAML syntax error, has none.
+- **ERR-8** `D` `pointer` and `path` are two views of one location. A reader MAY omit `path` when it has no display form for the location, but SHOULD keep it so that a person can read a report without decoding pointers.
+
+Vectors for **ERR-5** and **ERR-6**. The first column is the Phase 1 display `path`, the second is the pointer a conforming reader reports. `tests/contract-spike/spec-conformance.test.ts` recomputes every row from the segments of the location with a reference implementation, and resolves each pointer in a document that holds the location.
+
+<!-- pointers:start -->
+
+| Phase 1 `path`                                   | `pointer`                                       |
+| ------------------------------------------------ | ----------------------------------------------- |
+| `$`                                              | (the empty string)                              |
+| `$.openapi`                                      | `/openapi`                                      |
+| `$.paths./users/{id}.get.parameters[0]`          | `/paths/~1users~1{id}/get/parameters/0`         |
+| `$.paths./v1.0/things.get`                       | `/paths/~1v1.0~1things/get`                     |
+| `$.paths./things.get.responses.200`              | `/paths/~1things/get/responses/200`             |
+| `$.components.schemas.Item.properties.a~b`       | `/components/schemas/Item/properties/a~0b`      |
+| `$.components.schemas.User.properties.__proto__` | `/components/schemas/User/properties/__proto__` |
+| `$.x-apixa.profile` (the member is absent)       | `/x-apixa`                                      |
+
+<!-- pointers:end -->
