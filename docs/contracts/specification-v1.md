@@ -1,10 +1,10 @@
 # Apixa contract specification, profile 1.0.0
 
-> **Status: unimplemented specification (Apixa v4, M1 Phase 2).** This document defines the `.apixa.yaml` format. No parser, compiler, generator or CLI implements it, and `apixa@3.0.0` (the stable package) does not read contracts. The only evidence is the unpublished [Phase 1 spike](../../tests/contract-spike/README.md) and the probes listed in [traceability.md](./traceability.md). The architecture it builds on is [ADR 009](../decisions/009-universal-api-contracts.md).
+> **Status: unimplemented specification (Apixa v4, M1 Phase 2).** This document defines the `.apixa.yaml` format. No parser, compiler, generator or CLI implements it, and `apixa@3.0.0` (the stable package) does not read contracts. The only evidence is the unpublished [Phase 1 spike](../../tests/contract-spike/README.md) and the probes listed in [traceability.md](./traceability.md). The architecture it builds on is [ADR 009](../decisions/009-universal-api-contracts.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 ([traceability.md](./traceability.md#approved-decisions)); they are written into the rules below. An evidence tag says only what the Phase 1 spike does. It never says whether a rule is approved.
 
 An Apixa contract is a **restricted OpenAPI 3.1 document** with JSON Schema 2020-12 schemas and one optional-for-others, required-for-Apixa extension, `x-apixa`. It describes an HTTP API. It never describes how an application executes requests.
 
-The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). Rule tags: `E` enforced by the Phase 1 profile with a diagnostic and a test · `T` pinned by a test, no diagnostic · `P` observed by a Phase 2 probe, not in CI · `D` a definition or decision with no executable check · `F` future: the spike does **not** enforce it.
+The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). Rule tags: `E` enforced by the Phase 1 profile with a diagnostic and a test · `T` pinned by a test, no diagnostic · `P` observed by a Phase 2 probe, not in CI · `D` a definition or decision with no executable check · `F` future: the spike does **not** meet it, either because it does not enforce it or because it rejects what the rule accepts.
 
 | Document                                     | Contents                                                  |
 | -------------------------------------------- | --------------------------------------------------------- |
@@ -15,6 +15,7 @@ The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are
 | [diagnostics.md](./diagnostics.md)           | Every `APX` code: what, why, where, how to fix            |
 | [feature-matrix.md](./feature-matrix.md)     | Supported, metadata, documentation only, rejected, future |
 | [traceability.md](./traceability.md)         | Every rule → implementation, test or future requirement   |
+| [phase-3-plan.md](./phase-3-plan.md)         | The plan for the implementation phase (not started)       |
 
 ## 1. Introduction
 
@@ -30,7 +31,7 @@ Non-goals: a new API description language; full OpenAPI compatibility; describin
 - **A reader** conforms when, for every input, it produces the diagnostics this specification requires and no others, in particular when it rejects every construct this specification says to reject and never silently drops an accepted one. Warnings do not block.
 - **A generator** conforms when it runs only on a document its reader accepted, and when it reports (never discards) every accepted construct it does not map to its target.
 
-Phase 1 is _evidence_, not a conforming reader: it is looser than this text in the places tagged `F` ([traceability.md](./traceability.md#gaps-in-the-phase-1-spike)).
+Phase 1 is _evidence_, not a conforming reader: it differs from this text in the places tagged `F`. It is looser in some (a missing `info.title` is accepted) and stricter in others (it rejects vendor extensions, the OpenAPI dialect id and names that are not TypeScript identifiers, all of which this text accepts) ([traceability.md](./traceability.md#gaps-in-the-phase-1-spike)).
 
 ### 1.3 Standards
 
@@ -64,23 +65,26 @@ They are independent. See [compatibility.md](./compatibility.md).
 
 ### 2.1 The Document object
 
-| Field         | Requirement | Notes                                                                                                        |
-| ------------- | ----------- | ------------------------------------------------------------------------------------------------------------ |
-| `openapi`     | REQUIRED    | A string matching `^3\.1\.\d+$`                                                                              |
-| `info`        | REQUIRED    | Section 2.2                                                                                                  |
-| `servers`     | REQUIRED    | OpenAPI makes it optional; the profile needs `servers[0].url` as the base URL. Section 2.3                   |
-| `tags`        | Optional    | Documentation only. Section 2.4                                                                              |
-| `security`    | Optional    | The default security requirements. Section 8                                                                 |
-| `paths`       | REQUIRED    | An object; section 3                                                                                         |
-| `components`  | Optional    | Section 7                                                                                                    |
-| `x-apixa`     | REQUIRED    | Section 9. A document with no `x-apixa` is rejected because every operation needs a resource (**XA-14**)     |
-| anything else | Rejected    | `webhooks`, `jsonSchemaDialect`, `externalDocs`, `$self`, every other `x-*` and every unknown key (`APX004`) |
+| Field               | Requirement | Notes                                                                                                    |
+| ------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
+| `openapi`           | REQUIRED    | A string matching `^3\.1\.\d+$`                                                                          |
+| `info`              | REQUIRED    | Section 2.2                                                                                              |
+| `servers`           | REQUIRED    | OpenAPI makes it optional; the profile needs `servers[0].url` as the base URL. Section 2.3               |
+| `tags`              | Optional    | Documentation only. Section 2.4                                                                          |
+| `security`          | Optional    | The default security requirements. Section 8                                                             |
+| `paths`             | REQUIRED    | An object; section 3                                                                                     |
+| `components`        | Optional    | Section 7                                                                                                |
+| `jsonSchemaDialect` | Optional    | One of two dialect identifiers; **DOC-12**, [schema-reference.md](./schema-reference.md#1-dialect)       |
+| `x-apixa`           | REQUIRED    | Section 9, with `profile` (**XA-2**). A document with no `x-apixa` is rejected (**XA-14**)               |
+| `x-*`               | Optional    | Any other key that begins with `x-` is a vendor extension, preserved and never interpreted (section 2.5) |
+| anything else       | Rejected    | `webhooks`, `externalDocs`, `$self`, any key beginning `x-apixa-`, and every unknown key (`APX004`)      |
 
 - **DOC-1** `E` `openapi` MUST be a string of the form `3.1.<patch>` (`APX001`). Any 3.1 patch version is accepted and read identically. `3.0.x`, `3.2.x`, `3.1` (no patch) and `3.1.0-rc1` are rejected. OpenAPI 3.2 is **not** accepted silently ([compatibility.md](./compatibility.md#2-openapi-versions)).
-- **DOC-2** `E` The Document object is _closed_: only the fields above are allowed (`APX004`). This includes every vendor extension other than `x-apixa`; the profile does not ignore unknown extensions (open question **Q-1**).
+- **DOC-2** `E` The Document object is _closed_: apart from vendor extensions (**EXT-1**), only the fields above are allowed (`APX004`). The profile never ignores an unknown key that is not an extension.
 - **DOC-3** `E` `info` and `paths` MUST be present objects (`APX004`).
-- **DOC-4** `E` Execution-policy vocabulary MUST NOT appear as a structural key anywhere: `retry`, `timeout`, `middleware`, `transport`, `transforms`, `mock`, `headersProvider`, `onTransfer`, `querySerializer`, `generate`, `parseList`, `buildRequest`, `presigned`, `redirectOrigins`, `maxResponseSize`, `fileLimits`, `slice`, `settings` and the other words in `EXECUTION_VOCABULARY` (`APX004`, reported as an execution-policy key). Property _names_ inside a schema are data and are exempt: a schema may describe a field called `timeout`.
+- **DOC-4** `E` Execution-policy vocabulary MUST NOT appear as a structural key anywhere: `retry`, `timeout`, `middleware`, `transport`, `transforms`, `mock`, `headersProvider`, `onTransfer`, `querySerializer`, `generate`, `parseList`, `buildRequest`, `presigned`, `redirectOrigins`, `maxResponseSize`, `fileLimits`, `slice`, `settings` and the other words in `EXECUTION_VOCABULARY` (`APX004`, reported as an execution-policy key). Property _names_ inside a schema are data and are exempt: a schema may describe a field called `timeout`. The value of a vendor extension is **not** exempt (**EXT-2**, provisionally).
 - **DOC-5** `F` Every field a contract uses MUST have the type OpenAPI 3.1 gives it: booleans are booleans, strings are strings, arrays are arrays. A reader MUST NOT coerce. (Phase 1 checks key names and a few specific values, not value types: a query parameter with `required: "yes"` is silently read as optional, and `deprecated: "yes"` is accepted.)
+- **DOC-12** `F` `jsonSchemaDialect`, when present, MUST be a string equal to one of the two dialect identifiers of **SCH-1**, compared exactly (`APX080`, at `$.jsonSchemaDialect`). When absent the dialect is the OpenAPI 3.1 base dialect. (Phase 1 rejects the field as an unknown key, `APX004`.)
 
 ### 2.2 The Info object
 
@@ -89,6 +93,7 @@ They are independent. See [compatibility.md](./compatibility.md).
 | `title`                                                          | REQUIRED    | The name of the API                                       |
 | `version`                                                        | REQUIRED    | The version of the API (**not** of the profile). A string |
 | `summary`, `description`, `license`, `contact`, `termsOfService` | Optional    | Documentation only; Apixa does not consume them           |
+| `x-*`                                                            | Optional    | A vendor extension (**EXT-1**)                            |
 | anything else                                                    | Rejected    | `APX004`                                                  |
 
 - **DOC-6** `F` `info.title` and `info.version` MUST be strings. `2.3.0` is a string in YAML 1.2, but a two-part `1.0` is the number `1` and MUST be quoted (`"1.0"`). (Phase 1 accepts a missing or numeric `title` and `version`.)
@@ -102,7 +107,53 @@ They are independent. See [compatibility.md](./compatibility.md).
 
 ### 2.4 Tags
 
-- **DOC-11** `E` Each tag is `{ name, description? }` (`APX004` for any other key, including `externalDocs`). Tags are documentation only; an operation MAY name a tag that is not declared (`T`, probe).
+- **DOC-11** `E` Each tag is `{ name, description? }` (`APX004` for any other key, including `externalDocs`; a vendor extension is allowed, **EXT-1**). Tags are documentation only; an operation MAY name a tag that is not declared (`T`, probe).
+
+### 2.5 Specification extensions
+
+OpenAPI lets any tool add its own fields, named with the prefix `x-` (a _specification extension_), to most of its objects. API gateways, documentation generators and linters do. **Decision Q-1 (approved 2026-12-16):** a contract accepts and preserves unknown vendor extensions as opaque metadata, and the profile stays closed everywhere else. The one exception is `x-apixa`, which belongs to this profile and is never opaque.
+
+- **EXT-1** `F` A key that begins with `x-` (lower-case `x`, then a hyphen) and is not `x-apixa` or `x-apixa-…` is a vendor extension. A vendor extension MAY appear at every _extension location_ of the table below, and nowhere else: at any other position the key is an unknown key (`APX004`). (Phase 1 rejects a vendor extension at every location: `APX004`.)
+- **EXT-2** `F` The value of a vendor extension is **opaque**: any JSON value. A reader MUST NOT interpret it, execute it, validate its shape, or let it change what the contract means, the generated validators, the generated types or the Core configuration. Every restriction that protects the build still applies at any depth inside it: it MUST be plain JSON data (`APX002`, **DAT-1**), no key at any depth may be `__proto__`, `constructor` or `prototype` (`APX003`, **DAT-2**), and the lexical rules of [file-format.md](./file-format.md) (numbers, strings, duplicate keys) apply. **Provisionally** (open question **Q-13**) the execution-policy rule **DOC-4** applies there too: a key such as `retry`, `timeout` or `middleware` at any depth inside an extension value is rejected (`APX004`), because a contract never describes how requests run. (Phase 1 rejects every extension before it can look inside one.)
+- **EXT-3** `F` A vendor extension MUST be **preserved**, never silently dropped (**DIA-4**): it stays in the parsed document and in the canonical form, so changing one changes the digest ([file-format.md](./file-format.md#5-canonical-json)); and a generator that writes a sidecar MUST carry every extension in it, verbatim, addressed by the JSON Pointer of the object that holds it, without making any generated behavior depend on it. A vendor extension is not a warning: OpenAPI defines extensions as ignorable by design (**OPS-1**).
+- **EXT-4** `E` `x-apixa` is reserved for this profile. It is accepted at the document and at an operation (**XA-1**, **XA-15**) and at no other location (`APX004`); and the whole prefix `x-apixa-` is reserved, so that a later profile MINOR can add a field named `x-apixa-<something>` without changing the meaning of a contract that already used the name as an opaque extension ([compatibility.md, **VER-27**](./compatibility.md#13-reserved-names)). A key that begins `x-apixa-` is rejected (`APX004`). The reservation of the prefix is **provisional** (open question **Q-15**): decision Q-1 accepts unknown vendor extensions, and this is the one family of names it does not.
+- **EXT-5** `E` There are no extension locations **inside** `x-apixa`: an unknown key there, including one that begins with `x-`, is rejected (`APX004`), on the document block, on a resource, on `envelope`, on `pagination` and on an operation block. Apixa metadata is closed so that nothing is silently ignored.
+- **EXT-6** `F` A generator MUST NOT pass an extension to a validator compiler or a type generator that does not know it. Probe, Ajv 8.20.0 in the generator's strict mode: an `x-vendor` keyword, at the root of a schema or in a subschema, is `strict mode: unknown keyword` and fails the compilation. The generator MUST remove extensions from every schema before compiling it (or register them as annotation keywords). `openapi-typescript` 7.13.0 accepts an `x-vendor` keyword and ignores it.
+
+An extension location is an object of the profile on which OpenAPI 3.1 permits `x-` fields. OpenAPI 3.1.1 allows them on every object it defines **except** the Reference Object and the Security Requirement Object, so the table is every object that the profile reads or carries, minus those two. The first column is the name used in the tests.
+
+<!-- ext-locations:start -->
+
+| Location               | Object                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| `document`             | the Document object                                                             |
+| `info`                 | `info`                                                                          |
+| `server`               | each entry of `servers`                                                         |
+| `tag`                  | each entry of `tags`                                                            |
+| `paths`                | the `paths` object, for keys that begin `x-` (other keys are paths)             |
+| `path-item`            | a Path Item                                                                     |
+| `operation`            | an Operation                                                                    |
+| `parameter`            | a Parameter that is not a reference                                             |
+| `request-body`         | a Request Body that is not a reference                                          |
+| `media-type`           | each entry of a `content` map                                                   |
+| `responses`            | the `responses` object, for keys that begin `x-` (other keys are status codes)  |
+| `response`             | a Response that is not a reference                                              |
+| `header`               | a Header, inline in a response or under `components.headers`                    |
+| `components`           | the Components object, for keys that begin `x-` (other keys are sections)       |
+| `security-scheme`      | a Security Scheme                                                               |
+| `oauth-flows`          | the `flows` object of an `oauth2` scheme                                        |
+| `oauth-flow`           | each flow of an `oauth2` scheme                                                 |
+| `schema`               | every Schema Object, a root or a subschema, including the target of a `$ref`    |
+| `contact`              | `info.contact`; carried verbatim, not otherwise inspected                       |
+| `license`              | `info.license`; carried verbatim, not otherwise inspected                       |
+| `server-variable`      | each entry of a server's `variables`; carried verbatim, not otherwise inspected |
+| `schema-external-docs` | the `externalDocs` annotation of a schema; kept as an annotation                |
+| `schema-xml`           | the `xml` annotation of a schema; kept as an annotation                         |
+| `schema-discriminator` | the `discriminator` annotation of a schema; kept as an annotation               |
+
+<!-- ext-locations:end -->
+
+Not extension locations: a Reference Object (a `$ref` object: OpenAPI 3.1 does not allow siblings there, **PAR-6**), a Security Requirement object, every map whose keys are chosen by the author (`components.schemas`, `components.parameters`, `properties`, `content`, `scopes`, `variables`, `x-apixa.resources`, ...), an array element, and anything inside `x-apixa` or inside another extension's value.
 
 ## 3. Paths and operations
 
@@ -111,29 +162,30 @@ They are independent. See [compatibility.md](./compatibility.md).
 - **OPS-3** `E` A path key MUST start with `/` and MUST NOT contain `?`, `#` or an empty segment (`//`) (`APX010`).
 - **OPS-4** `E` A path template variable MUST match `[A-Za-z0-9_]+` and braces MUST balance (`APX010`), because Core writes `{id}` as `:id`.
 - **OPS-5** `E` Two paths that differ only in the names of their variables (`/a/{x}` and `/a/{y}`) are the same template and MUST NOT both appear (`APX011`).
-- **OPS-6** `E` A Path Item MAY contain `summary`, `description`, `parameters` and the methods `get`, `put`, `post`, `delete`, `patch`, `head`, `options`. `trace`, `servers`, `$ref` and every other key are rejected (`APX004`).
+- **OPS-6** `E` A Path Item MAY contain `summary`, `description`, `parameters` and the methods `get`, `put`, `post`, `delete`, `patch`, `head`, `options`. `trace`, `servers`, `$ref` and every other key are rejected (`APX004`), except vendor extensions (**EXT-1**).
 - **OPS-7** `D` Path-level `summary` and `description` are documentation only.
 
 ### 3.2 Operations
 
 An Operation object has these fields.
 
-| Field                                          | Requirement | Notes                                                                |
-| ---------------------------------------------- | ----------- | -------------------------------------------------------------------- |
-| `operationId`                                  | REQUIRED    | Unique, an identifier (section 11)                                   |
-| `responses`                                    | REQUIRED    | A non-empty object; section 6                                        |
-| `x-apixa`                                      | REQUIRED    | `{ resource, builtin?, name? }`; section 9.3                         |
-| `tags`, `summary`, `description`, `deprecated` | Optional    | Documentation; also carried in the generated sidecar                 |
-| `parameters`                                   | Optional    | Section 4                                                            |
-| `requestBody`                                  | Optional    | Section 5                                                            |
-| `security`                                     | Optional    | Overrides the document default. `[]` means public. Section 8         |
-| anything else                                  | Rejected    | `externalDocs`, `callbacks`, `servers`, every other `x-*` (`APX004`) |
+| Field                                          | Requirement | Notes                                                           |
+| ---------------------------------------------- | ----------- | --------------------------------------------------------------- |
+| `operationId`                                  | REQUIRED    | Unique; a valid name (section 11)                               |
+| `responses`                                    | REQUIRED    | A non-empty object; section 6                                   |
+| `x-apixa`                                      | REQUIRED    | `{ resource, builtin?, name? }`; section 9.3                    |
+| `tags`, `summary`, `description`, `deprecated` | Optional    | Documentation; also carried in the generated sidecar            |
+| `parameters`                                   | Optional    | Section 4                                                       |
+| `requestBody`                                  | Optional    | Section 5                                                       |
+| `security`                                     | Optional    | Overrides the document default. `[]` means public. Section 8    |
+| `x-*`                                          | Optional    | A vendor extension, preserved and never interpreted (**EXT-1**) |
+| anything else                                  | Rejected    | `externalDocs`, `callbacks`, `servers`, `x-apixa-*` (`APX004`)  |
 
-- **OPS-8** `E` `operationId` MUST be present, unique in the document, and a safe identifier (`APX020`).
+- **OPS-8** `E` `operationId` MUST be present and unique in the document (`APX020`). Its characters are governed by **NAM-1** and **NAM-2**.
 - **OPS-9** `T` `summary`, `deprecated` and `tags` are carried in the generated sidecar; `description` is documentation only.
 - **OPS-10** `D` An operation keeps its universal HTTP meaning: `GET` and `HEAD` read, `POST` creates or acts, `PUT` replaces, `PATCH` changes, `DELETE` removes, `OPTIONS` describes. Apixa never overrides it. A custom operation is just another operation of the resource.
 - **OPS-11** `F` `responses` MUST be present and contain at least one entry. (Phase 1 accepts `responses: {}` without a diagnostic and throws a `TypeError` in the planner when `responses` is missing.)
-- **OPS-12** `E` Every operation MUST carry `x-apixa.resource` (`APX021`). A plain OpenAPI document is therefore **not** an Apixa contract until each operation is assigned a resource; Apixa never guesses.
+- **OPS-12** `E` Every operation MUST carry `x-apixa.resource` (`APX021`). A plain OpenAPI document is therefore **not** an Apixa contract until each operation is assigned a resource; Apixa never guesses. **Decision Q-3 (approved 2026-12-16):** profile 1.0 does not infer resources, by tag, by path or by any other rule, and offers no inference mode. A tool outside the profile MAY write `x-apixa` into a plain OpenAPI document; the result is then read like any other contract.
 
 ### 3.3 From an operation to an Apixa operation (informative)
 
@@ -145,14 +197,14 @@ An Operation object has these fields.
 | `x-apixa.name: archive` (no `builtin`) | a custom operation named `archive` with its own `method` and `path`                |
 | neither `builtin` nor `name`           | a custom operation named after the `operationId`                                   |
 
-- **OPS-13** `E` The Core operation name is `builtin`, else `name`, else `operationId`. Names MUST be unique within a resource, and a custom operation MUST NOT take the name of a builtin (`APX024`).
+- **OPS-13** `E` The Core operation name is `builtin`, else the mangled `name`, else the mangled `operationId` (**NAM-6**; mangling is the identity for an ordinary identifier). Names MUST be unique within a resource, and a custom operation MUST NOT take the name of a builtin (`APX024`).
 - **OPS-14** `F` An operation MUST NOT set both `builtin` and `name`. The Core name is `builtin` and `name` would be ignored. (Phase 1 accepts both and silently drops `name`.)
 - **OPS-15** `T` HEAD and OPTIONS operations are generated as custom operations; Core has no builtin for them.
 - **OPS-16** `T` A custom operation cannot be mocked by Core's mocking layer (`MOCK_UNSUPPORTED`); mocks are application code.
 
 ## 4. Parameters
 
-A Parameter object has these fields: `name`, `in`, `description`, `required`, `deprecated`, `schema`, `style`, `explode`, `example`, `examples`, or a `$ref`. Other fields (`content`, `allowReserved`, `allowEmptyValue`, `x-*`) are rejected (`APX004`).
+A Parameter object has these fields: `name`, `in`, `description`, `required`, `deprecated`, `schema`, `style`, `explode`, `example`, `examples`, or a `$ref`. Other fields (`content`, `allowReserved`, `allowEmptyValue`) are rejected (`APX004`); a vendor extension is allowed (**EXT-1**).
 
 ### 4.1 Common rules
 
@@ -211,6 +263,7 @@ Core has no per-operation header declaration, so the profile cannot map a header
 | `400`–`599`                                                         | Error                      | yes                 |
 | `4XX`, `5XX`                                                        | Error range                | yes                 |
 | `default`                                                           | Error (every other status) | yes                 |
+| `x-…`                                                               | Vendor extension           | yes (**EXT-1**)     |
 | `1XX`, `3XX`, `300`–`399`, lower-case ranges (`2xx`), anything else | —                          | rejected (`APX050`) |
 
 Status keys are strings; in YAML they MUST be quoted when they are digits (`"200":`), see **FMT-11**. `2XX`, `4XX`, `5XX` and `default` need no quotes.
@@ -220,7 +273,7 @@ Status keys are strings; in YAML they MUST be quoted when they are digits (`"200
 - **RSP-3** `E` Several success responses are accepted only when they have the **same shape**: the same schema, or none (`APX052`). Shape is compared as the JSON of the schema as written; a `$ref` and an inline copy of the same schema are different shapes. A body-less success (`204`) and a success with a body are different shapes.
 - **RSP-4** `E` A response MAY have **no `content`** (a body-less response such as `204`) or **exactly one** JSON entry (`application/json` or a `…+json` type such as `application/problem+json`) with a `schema` (`APX053`). Several media types, a non-JSON type, and a JSON entry with no `schema` are rejected.
 - **RSP-5** `F` Every Response object MUST have a `description` string, as OpenAPI requires. (Phase 1 accepts a missing or numeric description.)
-- **RSP-6** `E` A response MAY be a `$ref` to `#/components/responses/<name>` (`APX005`, `APX006`). `links` and other fields are rejected (`APX004`).
+- **RSP-6** `E` A response MAY be a `$ref` to `#/components/responses/<name>` (`APX005`, `APX006`). `links` and other fields are rejected (`APX004`), except vendor extensions (**EXT-1**).
 - **RSP-7** `E` Response `headers` are accepted as **documentation only** and reported as a warning (`APX090`): Core exposes no response headers to the caller.
 
 ### 6.2 What Core does with them
@@ -248,9 +301,9 @@ Core has **one `schema.response` per operation** and **one `schema.error` per re
 | `headers`         | Header objects (response headers) | `#/components/headers/<name>`       |
 | `securitySchemes` | Security Scheme objects           | by name in a security requirement   |
 
-- **CMP-1** `E` `components` is closed: `examples`, `links`, `callbacks`, `pathItems` and every other key are rejected (`APX004`).
+- **CMP-1** `E` `components` is closed: `examples`, `links`, `callbacks`, `pathItems` and every other key are rejected (`APX004`), except vendor extensions (**EXT-1**).
 - **CMP-2** `E` An unreferenced component is still checked for the keys it may contain (`APX004`), for the schemas it holds (`APX005`–`APX007`, `APX080`–`APX084`) and, for a security scheme, for its fields (`APX060`).
-- **CMP-3** `E` Component schema names MUST be safe identifiers (section 11) (`APX023`). This is stricter than OpenAPI, which allows `.` and `-`; names of other component kinds are not restricted by the profile (`T`, probe), but SHOULD be identifiers too.
+- **CMP-3** `F` A component schema name MUST be a valid contract name (**NAM-1**, **NAM-2**), which is exactly the character set OpenAPI gives component names; the generator mangles it (**NAM-6**). Names of other component kinds are not restricted by the profile (`T`, probe). (Phase 1 accepts a schema name only if it is a TypeScript identifier that is not reserved or generated: `User-Id`, `User.Address` and `class` are `APX023`.)
 
 ### 7.2 References
 
@@ -295,7 +348,7 @@ Declared under `components.securitySchemes`. The scheme `type` MUST be one of th
 
 ## 9. The `x-apixa` extension
 
-`x-apixa` adds resource-oriented information to an OpenAPI document without creating another description language. Other tools ignore it. It appears in exactly three places: the document, an operation, and nowhere else.
+`x-apixa` adds resource-oriented information to an OpenAPI document without creating another description language. Other tools ignore it. It appears in exactly two places, the document and an operation, and nowhere else (**EXT-4**). It is closed: an unknown key inside it is always rejected (**EXT-5**).
 
 ### 9.1 Profile metadata
 
@@ -305,7 +358,7 @@ x-apixa:
 ```
 
 - **XA-1** `E` The document-level `x-apixa` MUST be an object whose only fields are `profile` and `resources` (`APX004`, `APX071`).
-- **XA-2** `F` `profile` MUST be present. A document that omits it MUST be rejected: otherwise a document written against a later major profile is silently read under this one. (Phase 1 accepts a missing `profile`; owner decision **O-2**.)
+- **XA-2** `F` `profile` MUST be present. A document that omits it, or that has no document-level `x-apixa` at all, MUST be rejected with `APX073` at the object that should hold it (`$.x-apixa`, or `$` when the whole block is absent): otherwise a document written against a later major profile is silently read under this one. This is decision **O-2** (approved 2026-12-16). (Phase 1 accepts a missing `profile`, and a document with no `x-apixa` is rejected only through `APX021` on each operation.)
 - **XA-3** `E` `profile` MUST be a string of the form `MAJOR.MINOR.PATCH` (three decimal integers). A reader that implements major version 1 accepts `1.x.y` and MUST reject any other value, including `2.0.0`, `1`, `1.0`, `v1.0.0`, `1.0.0-rc.1` and non-strings (`APX073`).
 - **XA-4** `D` The meaning of MAJOR, MINOR and PATCH, backward compatibility and the behavior on a future version are in [compatibility.md](./compatibility.md).
 
@@ -322,17 +375,17 @@ x-apixa:
       idKey: id
 ```
 
-| Field         | Requirement | Meaning                                                                                      |
-| ------------- | ----------- | -------------------------------------------------------------------------------------------- |
-| (key)         | REQUIRED    | The resource **name**: a safe identifier (section 11). It becomes the property of the client |
-| `path`        | REQUIRED    | The base path of the resource                                                                |
-| `idKey`       | Optional    | The property of an entity that holds its identifier                                          |
-| `envelope`    | Optional    | Metadata, section 9.4                                                                        |
-| `pagination`  | Optional    | Metadata, section 9.5                                                                        |
-| anything else | Rejected    | `APX004`                                                                                     |
+| Field         | Requirement | Meaning                                                                                                      |
+| ------------- | ----------- | ------------------------------------------------------------------------------------------------------------ |
+| (key)         | REQUIRED    | The resource **name**: a valid name (section 11). It becomes the property of the client, in its mangled form |
+| `path`        | REQUIRED    | The base path of the resource                                                                                |
+| `idKey`       | Optional    | The property of an entity that holds its identifier                                                          |
+| `envelope`    | Optional    | Metadata, section 9.4                                                                                        |
+| `pagination`  | Optional    | Metadata, section 9.5                                                                                        |
+| anything else | Rejected    | `APX004`                                                                                                     |
 
 - **XA-5** `E` `resources` MUST be an object whose values are objects. `null`, an array, a string, a number or a boolean, as the map or as a definition, is rejected, never read as "no resources" (`APX071`).
-- **XA-6** `E` A resource name MUST be a safe identifier that is not reserved or generated (`APX023`).
+- **XA-6** `F` A resource name MUST be a valid contract name (**NAM-1**, **NAM-2**, `APX023`); it becomes a property of the generated client under its mangled form (**NAM-6**). (Phase 1 accepts only a TypeScript identifier that is not reserved or generated.)
 - **XA-7** `E` `path` MUST be a string that starts with `/` and has no `{…}` template, `?`, `#` or trailing slash (`APX071`). Two resources MUST NOT have the same `path` (`APX071`).
 - **XA-8** `F` A resource `path` SHOULD NOT be `/` or contain an empty segment (`//`). Neither makes sense: no operation can then sit under it. (Phase 1 accepts them.)
 - **XA-9** `E` `idKey`, when present, MUST be a non-empty string (`APX071`).
@@ -340,7 +393,7 @@ x-apixa:
 - **XA-11** `E` An operation belongs to the resource it names, and its path MUST equal the resource `path` or continue it after a `/` (`/users` and `/users/{id}`, not `/users-archive`) (`APX021`). Prefix matching respects segment boundaries.
 - **XA-12** `T` `idKey` is **Apixa configuration**, not a client option chosen per call, and it is emitted into the generated client configuration. Because it is also a fact about the API (the identity property), it is allowed in the contract.
 - **XA-13** `E` A resource that no operation names is a **warning** (`APX072`). Such a resource produces no client code.
-- **XA-14** `E` The resources map MAY be empty only if there is no operation; in practice every operation names a resource, so a contract needs at least one (`APX021`).
+- **XA-14** `E` The resources map MAY be empty only if there is no operation; in practice every operation names a resource, so a contract needs at least one (`APX021`). A document with no `x-apixa` is rejected here and by **XA-2**.
 
 ### 9.3 Operation extensions
 
@@ -354,16 +407,16 @@ paths:
         builtin: getAll
 ```
 
-| Field         | Requirement | Meaning                                                                                                   |
-| ------------- | ----------- | --------------------------------------------------------------------------------------------------------- |
-| `resource`    | REQUIRED    | The name of a resource declared in `x-apixa.resources`                                                    |
-| `builtin`     | Optional    | One of Core's builtin names (Appendix B). Selects Core's convention for this operation                    |
-| `name`        | Optional    | The name of the Core operation when it is **not** a builtin. A safe identifier. Defaults to `operationId` |
-| anything else | Rejected    | `APX004`                                                                                                  |
+| Field         | Requirement | Meaning                                                                                                           |
+| ------------- | ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| `resource`    | REQUIRED    | The name of a resource declared in `x-apixa.resources`                                                            |
+| `builtin`     | Optional    | One of Core's builtin names (Appendix B). Selects Core's convention for this operation                            |
+| `name`        | Optional    | The name of the Core operation when it is **not** a builtin. A valid name (section 11). Defaults to `operationId` |
+| anything else | Rejected    | `APX004`                                                                                                          |
 
 - **XA-15** `E` `x-apixa` on an operation MUST be an object with only `resource`, `builtin` and `name` (`APX004`). `resource` MUST be a string naming a declared resource (`APX021`).
 - **XA-16** `E` `builtin`, when present, MUST be a builtin name from Core's convention table (Appendix B), and the operation's method and its path **relative to the resource** MUST be exactly the convention's (`APX022`). This specification MUST NOT, and does not, define builtin names of its own: the table is Core's, copied from `BUILTIN_CONVENTIONS`.
-- **XA-17** `E` `name`, when present, MUST be a safe identifier that is not reserved (`APX023`) and unique in its resource (`APX024`).
+- **XA-17** `F` `name`, when present, MUST be a valid contract name (**NAM-1**, **NAM-2**, `APX023`); the mangled name MUST be unique in its resource (`APX024`, **OPS-13**). (Phase 1 accepts only a TypeScript identifier that is not reserved.)
 - **XA-18** `D` **Custom operations are first-class.** An operation without `builtin` is a custom operation with its own method and path. It is the normal case for anything that is not one of Core's conventions (`archive`, `cancel`, `search`) and is never second class.
 - **XA-19** `F` The profile checks the method and path of a builtin hint only. It does **not** check that the operation's query parameters, request body and response have the shape Core's builtin of that name sends and expects (for example `getAll` returning an object is accepted). Authors MUST declare a builtin only for an operation that really has the builtin's wire shape. Phase 1 runs only `getAll`, `getById`, `create`, `update` and `delete` end to end; the other eight builtins are verified at the method-and-path level only.
 - **XA-20** `E` Execution policy is never expressed under `x-apixa` (`APX004`, execution-policy key): no retry, timeout, transform, mock, middleware, token provider or function.
@@ -376,10 +429,10 @@ envelope:
 ```
 
 - **XA-21** `E` `envelope`, when present, MUST be an object (`APX071`) whose only allowed key is `unwrap` (`APX004`). The profile reports its presence as a **warning** (`APX070`).
-- **XA-22** `D` **Status: metadata only. Not enforced, not executed.** The meaning is informative: `unwrap` names the property of a **success** response body that holds the payload, in the dot-path form that Core's `response.unwrap` option accepts (`data`, `meta.item`). It describes the wire. The contract's schemas **always** describe the full body as it is on the wire, envelope included, so removing `envelope` never changes what the schemas mean.
-- **XA-23** `T` The generator carries `envelope` verbatim in the sidecar (`contractResources`) and does **not** emit Core's `response.unwrap`. A client built from the contract therefore receives and validates the whole body.
-- **XA-24** `F` If envelope is ever executed, its value MUST be a non-empty string of `.`-separated segments (an optional leading `$.`), none empty, none `__proto__`, `constructor` or `prototype`, as Core's `parseUnwrapPath` requires. Phase 1 validates no value (`unwrap: 5` and `unwrap: ""` pass with only `APX070`).
-- **XA-25** `D` **Why it is not executable yet.** Core applies `schema.response` _after_ unwrapping while the contract describes the wire, so executing `unwrap` needs a derived response schema (the schema of the unwrapped property), a rule for which operations the envelope applies to (list, get, create?), and a rule for error bodies, which Core never unwraps. None is decided. Until it is, envelope metadata stays descriptive; this specification **recommends against relying on it** and keeps it out of the examples (owner decision **O-3**).
+- **XA-22** `D` **Status: inert metadata, throughout profile 1.x. Not enforced, not executed.** This is decision **O-3** (approved 2026-12-16). The meaning is informative: `unwrap` names the property of a **success** response body that holds the payload, in the dot-path form that Core's `response.unwrap` option accepts (`data`, `meta.item`). It describes the wire. The contract's schemas **always** describe the full body as it is on the wire, envelope included, so removing `envelope` never changes what the schemas mean. Nothing in a generated client, a document or a message may say or imply that Apixa unwraps a response because a contract declares `envelope`.
+- **XA-23** `T` The generator carries `envelope` verbatim in the sidecar (`contractResources`), reports it as a warning (`APX070`), and does **not** emit Core's `response.unwrap`. A client built from the contract therefore receives and validates the whole body.
+- **XA-24** `F` `unwrap`, when present, MUST be a non-empty string of `.`-separated segments (an optional leading `$.`), none empty, none `__proto__`, `constructor` or `prototype`, which is the grammar of Core's `parseUnwrapPath`; any other value is rejected (`APX071`). The grammar is fixed in profile 1.0.0 even though the field stays inert, because tightening an accepted value after release would be a MAJOR change (**VER-2**). This is **provisional** (open question **Q-14**): decision O-3 says to preserve and warn, and validating the values goes beyond it. Phase 1 validates no value (`unwrap: 5` and `unwrap: ""` pass with only `APX070`).
+- **XA-25** `D` **Why it stays inert.** Core applies `schema.response` _after_ unwrapping while the contract describes the wire, so executing `unwrap` needs a derived response schema (the schema of the unwrapped property), a rule for which operations the envelope applies to (list, get, create?), and a rule for error bodies, which Core never unwraps. None is decided. Executing `envelope` under this name would change the meaning of every contract that already declares it, so it is **not** done in any 1.x profile: it needs a new field name (a MINOR) or profile 2.0.0 (**VER-13**). The examples do not use it.
 
 ### 9.5 Pagination metadata
 
@@ -404,10 +457,10 @@ pagination:
 | `maxPageSize` | —                                      | The largest page size the backend accepts                         |
 
 - **XA-26** `E` `pagination`, when present, MUST be an object (`APX071`) with only the keys above (`APX004`, including nested `params` and `fields`). The profile reports its presence as a **warning** (`APX070`).
-- **XA-27** `D` **Status: metadata only. Not enforced, not executed.** Core 3.0.0 has its own pagination configuration (`pagination`, `paginationConfig`, presets) that an application writes by hand; the contract does **not** configure it, and no client behaves differently because a contract declares pagination.
-- **XA-28** `T` The generator carries `pagination` verbatim in the sidecar (`contractResources`) and emits no Core pagination configuration.
-- **XA-29** `F` The Phase 1 vocabulary cannot describe Core's pagination fully: Core's `page` strategy requires the response field paths of `page` and `pageSize`, and its `offset` strategy requires `offset`, none of which `fields` allows (`data`, `total` and `nextCursor` only). Any value grammar (`strategy` ∈ {page, offset, cursor}, `pageBase` ∈ {0, 1}, `maxPageSize` a positive integer, `params` and `fields` values non-empty strings) is a **future requirement**; Phase 1 accepts any value (`strategy: "banana"`, `pageBase: 2`, `maxPageSize: -5`).
-- **XA-30** `D` Page indexing, optionality of each field, and validation of a paginated response against its schema are therefore **unspecified** in profile 1.0.0. This specification recommends **deferring** pagination metadata, like envelope, from the stable surface until a profile MINOR version defines the full vocabulary and the generator maps it to Core's configuration. Examples do not use it (owner decision **O-3**).
+- **XA-27** `D` **Status: inert metadata, throughout profile 1.x. Not enforced, not executed.** This is decision **O-3** (approved 2026-12-16). Core 3.0.0 has its own pagination configuration (`pagination`, `paginationConfig`, presets) that an application writes by hand; the contract does **not** configure it, and no client behaves differently because a contract declares pagination. Nothing may say or imply otherwise.
+- **XA-28** `T` The generator carries `pagination` verbatim in the sidecar (`contractResources`), reports it as a warning (`APX070`), and emits no Core pagination configuration.
+- **XA-29** `F` The value grammar of `pagination` is fixed in profile 1.0.0, even though the field stays inert (see **XA-24** for why, and for the open question **Q-14**): `strategy` MUST be `page`, `offset` or `cursor`; `pageBase` MUST be `0` or `1`; `maxPageSize` MUST be a positive integer; every value of `params` and `fields` MUST be a non-empty string; any other value is rejected (`APX071`). Phase 1 accepts any value (`strategy: "banana"`, `pageBase: 2`, `maxPageSize: -5`). The vocabulary is also incomplete: Core's `page` strategy needs the response field paths of `page` and `pageSize`, and its `offset` strategy needs `offset`, none of which `fields` allows (`data`, `total` and `nextCursor` only).
+- **XA-30** `D` Page indexing, the optionality of each field, and the validation of a paginated response against its schema are **unspecified** in profile 1.x, because the field is inert. A later profile MINOR MAY add **new optional keys** that describe more facts (the `page` and `pageSize` field paths, for example), which is additive (**VER-3**). It MAY NOT make `pagination` executable under this name (**VER-13**). The examples do not use it.
 
 ## 10. Core limitations at a glance
 
@@ -427,33 +480,79 @@ pagination:
 
 ## 11. Names and identifiers
 
-Operation ids, resource names, `x-apixa.name` and component schema names are emitted as TypeScript identifiers and object keys by the Phase 1 generator, so the profile restricts them. This is a deliberate restriction that leaks a target language into the contract (open question **Q-2**).
+A contract has four kinds of _name_: the `operationId` of an operation, a resource name (a key of `x-apixa.resources`), `x-apixa.name`, and the name of a component schema. The Phase 1 generator wrote them as TypeScript identifiers and object keys, so Phase 1 rejects every name that is not a TypeScript identifier, which leaks a target language into the contract.
 
-- **NAM-1** `E` A name MUST match `[A-Za-z_][A-Za-z0-9_]*` (`APX020`, `APX023`).
-- **NAM-2** `E` A name MUST NOT be a reserved word: `__proto__`, `constructor`, `prototype`, `preset`, and the JavaScript and TypeScript words in Appendix A (`APX020`, `APX023`).
-- **NAM-3** `E` An `operationId` or a component schema name MUST NOT be a name the generated module declares itself (`S`, `V`, `components`, `operations`, `paths`, `webhooks`, `defineApi`, `operationMeta`, `securitySchemes`, `contractWarnings`, `contractServers`, `contractResources`, ...; Appendix A) (`APX020`, `APX023`).
-- **NAM-4** `E` A generated name MUST NOT collide with another: a derived validator name with a component, a contract name with a component or the generated config (`APX025`). The contract name is derived from the file name (`FMT-1`) and MUST start with a lower-case letter. These collisions are raised while planning a generation.
-- **NAM-5** `D` Renaming an `operationId` changes the Core operation name unless `x-apixa.name` or `builtin` fixes it, so it is a breaking change for TypeScript callers ([compatibility.md](./compatibility.md#4-evolving-the-api)). Authors SHOULD set `x-apixa.name` on a published custom operation.
+**Decision Q-2 (approved 2026-12-16):** the contract keeps its own names; the TypeScript generator derives identifiers from them with one deterministic algorithm, _name mangling_ (**NAM-6**); the original names and every wire name are preserved (**NAM-7**); two names that mangle to the same identifier are reported, never merged (**NAM-4**); and the restrictions that protect Core stay (**NAM-2**).
+
+- **NAM-1** `F` A name MUST be a non-empty string of the characters `A-Z`, `a-z`, `0-9`, `_`, `.` and `-`: the character set that OpenAPI gives component names. Any other name, including the empty string, a name with a space, a `/`, or a non-ASCII character, is rejected (`APX020` for an `operationId`, `APX023` for the others). The character set is a **provisional** choice (open question **Q-17**): OpenAPI lets an `operationId` be any string, and this rule narrows it so that mangling stays simple; widening it later is a MINOR change. (Phase 1 accepts only names that match `[A-Za-z_][A-Za-z0-9_]*` and are not reserved or generated.)
+- **NAM-2** `E` The **Core safety words** `__proto__`, `constructor`, `prototype` and `preset` MUST be rejected as a name (`APX020`, `APX023`), never mangled and never accepted under another spelling; **NAM-6** checks the mangled form too. `__proto__`, `constructor` and `prototype` poison an object when a configuration is built from JSON ([ADR 009, decision 10](../decisions/009-universal-api-contracts.md)); `preset` is a reserved key of Core's own `operations` object. This restriction is **not** relaxed by mangling.
+- **NAM-3** `F` A name that is a JavaScript or TypeScript word, or a name that the generated module itself declares (the entries of Appendix A other than the four Core safety words), is **valid**: the generator mangles it (**NAM-6**). (Phase 1 rejects them: `APX020`, `APX023`.)
+- **NAM-4** `F` After mangling, two different names of one kind MUST NOT give the same TypeScript name, and a mangled name MUST NOT equal a name that the generated module derives from the contract name (`<Name>Api`, `<name>Config`, `<name>`). A collision is an error that names **both** original names and the shared TypeScript name: `APX024` for two operations of one resource, `APX025` for everything else. It is raised while planning a generation, and a reader MAY raise it earlier. The contract name is derived from the file name (**FMT-1**) and MUST start with a lower-case letter. (Phase 1 reports collisions between derived names, not between mangled names, because it mangles nothing.)
+- **NAM-5** `D` Renaming an `operationId` changes the Core operation name unless `x-apixa.name` or `builtin` fixes it, so it is a breaking change for TypeScript callers ([compatibility.md](./compatibility.md#4-evolving-the-api)). Authors SHOULD set `x-apixa.name` on a published custom operation. Respelling a name with a different separator (`list-users` to `list_users`) does not change the TypeScript name, so it is not breaking for TypeScript callers, but it is for any consumer that uses the `operationId`.
+- **NAM-6** `F` **Name mangling.** The TypeScript generator MUST derive the identifier of a valid name with `mangle(name)`:
+  1. If `name` is a Core safety word, reject it (**NAM-2**).
+  2. Replace every `.` and every `-` with `_`.
+  3. If the first character is a digit, prepend `_`.
+  4. If the result is a Core safety word, reject it (**NAM-2**): `_-proto__` is `__proto__`.
+  5. If the result is one of the words of Appendix A other than the four Core safety words (the JavaScript and TypeScript words and the generated names), append `_`.
+
+  The function is pure, case-sensitive and ASCII-only. Its result always matches `[A-Za-z_][A-Za-z0-9_]*`, is never reserved, generated or a Core safety word, and `mangle(mangle(n))` equals `mangle(n)`. A name that is already an identifier and not in Appendix A maps to itself, so every contract that Phase 1 accepts keeps the names it has today. Other languages MAY apply their own rules; nothing here fixes them.
+
+- **NAM-7** `F` **Preservation.** The generated sidecar MUST record, for every name that mangling changed, the original contract name next to the generated one. These are never mangled: **wire names** (paths and path templates, parameter names, JSON property names, schema keywords, header names, status codes, `$ref` pointers, the `path` of a resource), the names of Core builtins, and the `operationId` as an identity for tools that do not generate TypeScript.
+- **NAM-8** `D` The algorithm is part of profile 1.0.0, and so is **Appendix A**: the mangled set is part of the algorithm. Changing what `mangle` returns for any valid name changes the generated client, so it is a MAJOR change ([compatibility.md, **VER-2**](./compatibility.md#11-what-a-major-minor-and-patch-change-is)); extending the accepted character set is a MINOR change only if every name accepted before keeps its TypeScript name. A generator MUST NOT declare a module-level name that is neither in Appendix A nor derived from the contract name (**NAM-4**), so that a generator never needs a name that mangling does not already avoid. This freezing of the list that the Phase 1 generator happens to use is **provisional** (open question **Q-18**).
+
+Vectors for **NAM-6**. A conforming generator MUST give the result of the second column; `tests/contract-spike/spec-conformance.test.ts` recomputes every row with a reference implementation of the five steps.
+
+<!-- mangling:start -->
+
+| Name          | Result        | Why                                                   |
+| ------------- | ------------- | ----------------------------------------------------- |
+| `users`       | `users`       | an identifier maps to itself                          |
+| `listUsers`   | `listUsers`   | case is kept                                          |
+| `list-users`  | `list_users`  | step 2                                                |
+| `v1.users`    | `v1_users`    | step 2                                                |
+| `a.b-c`       | `a_b_c`       | step 2                                                |
+| `2fa`         | `_2fa`        | step 3                                                |
+| `.9`          | `_9`          | steps 2, then the first character is `_`              |
+| `-`           | `_`           | step 2                                                |
+| `class`       | `class_`      | step 5                                                |
+| `default`     | `default_`    | step 5                                                |
+| `V`           | `V_`          | step 5 (a name the generated module declares)         |
+| `components`  | `components_` | step 5                                                |
+| `class_`      | `class_`      | already mangled; it collides with `class` (**NAM-4**) |
+| `a_b`         | `a_b`         | it collides with `a-b` (**NAM-4**)                    |
+| `a-b`         | `a_b`         | it collides with `a_b` (**NAM-4**)                    |
+| `__proto__`   | rejected      | step 1 (**NAM-2**)                                    |
+| `constructor` | rejected      | step 1 (**NAM-2**)                                    |
+| `prototype`   | rejected      | step 1 (**NAM-2**)                                    |
+| `preset`      | rejected      | step 1 (**NAM-2**)                                    |
+| `_-proto__`   | rejected      | step 4 (**NAM-2**)                                    |
+| `a b`         | rejected      | not a valid name (**NAM-1**)                          |
+| `é`           | rejected      | not a valid name (**NAM-1**)                          |
+
+<!-- mangling:end -->
 
 ## 12. Diagnostics model
 
-- **DIA-1** `T` A reader returns a list of diagnostics `{ code, severity, path, message }`. `severity` is `error` or `warning`. **Any error means: generate nothing.** A warning never blocks.
+- **DIA-1** `T` A reader returns a list of diagnostics, each with at least `code`, `severity`, `path` and `message`. `severity` is `error` or `warning`. **Any error means: generate nothing.** A warning never blocks. A conforming reader also gives every diagnostic a `pointer` (**DIA-5**).
 - **DIA-2** `D` Codes are stable. A code is never reused for another meaning. `APX084` is an error by default and a warning only under an explicit, loud opt-out that production MUST NOT use.
-- **DIA-3** `T` The path form is the Phase 1 form of **ERR-3** in [file-format.md](./file-format.md#6-error-reporting).
+- **DIA-3** `T` The `path` is the Phase 1 display form of **ERR-3** in [file-format.md](./file-format.md#6-error-reporting): for people, never parsed.
 - **DIA-4** `D` Nothing unsupported is silently ignored. Every construct is mapped to Core, carried in the sidecar, reported as a warning, kept as documentation, or rejected with a code. The single sanctioned exception is **PAR-20**.
+- **DIA-5** `F` Every diagnostic carries a `pointer`, an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) JSON Pointer to the value it is about (**ERR-5** to **ERR-8** in [file-format.md](./file-format.md#6-error-reporting)). This is decision **O-5** (approved 2026-12-16). Phase 1 diagnostics have no `pointer`.
+- **DIA-6** `D` Code ranges are reserved by layer, decision **O-4** (approved 2026-12-16): `APX0xx` the profile reader (this catalog), `APX1xx` the loader (bytes, text, YAML and the data model), `APX2xx` the generator. No code is defined in `APX1xx` or `APX2xx` yet; a code is defined only when an implementation reports it, in the format of [diagnostics.md](./diagnostics.md#reserved-ranges), and is then stable and never reused (**DIA-2**).
 
 ## 13. Security considerations
 
-- **SEC-12** `E` A contract is untrusted input to a build. Keys that poison prototypes are rejected (`APX003`); the data model is JSON only (`APX002`).
+- **SEC-12** `E` A contract is untrusted input to a build. Keys that poison prototypes are rejected at any depth, inside an extension value too (`APX003`); the data model is JSON only (`APX002`).
 - **SEC-13** `T` Expensive validation is bounded by default (**SCH-9**), `allErrors` is off (**VAL-3**), patterns are vetted heuristically (**SCH-8**), validation never mutates or coerces (**VAL-2**), and a hostile recursion fails closed (**VAL-5**).
 - **SEC-14** `D` A contract from a party that is not trusted additionally needs a real ReDoS checker at build time. None is part of the profile.
-- **SEC-15** `D` Core prerequisites recorded in [ADR 009, decision 10](../decisions/009-universal-api-contracts.md) (`__proto__` resource names, `..` path values) are separate follow-ups and may need Core changes before a production release of contract-generated clients.
+- **SEC-15** `D` Core prerequisites recorded in [ADR 009, decision 10](../decisions/009-universal-api-contracts.md) (`__proto__` resource names, `..` path values, literal substitution) are separate follow-ups, PRE-1 to PRE-3 in [phase-3-plan.md](./phase-3-plan.md#core-security-prerequisites-tracked-separately), and may need Core changes before a production release of contract-generated clients. This specification changes none of them.
 
 ## Appendix A. Reserved and generated identifiers
 
-Generated from `RESERVED_WORDS` and `GENERATED_IDENTIFIERS` in `tests/contract-spike/support/contract-profile.ts`; a test fails if these lists and the source differ.
+Generated from `RESERVED_WORDS` and `GENERATED_IDENTIFIERS` in `tests/contract-spike/support/contract-profile.ts`; a test fails if these lists and the source differ. The lists are the Phase 1 lists of names the spike **rejects**. This specification uses them differently (**NAM-2**, **NAM-3**): the first four entries of the reserved list are the Core safety words, always rejected; every other entry, and every generated name, is a valid contract name that the generator **mangles** (**NAM-6**).
 
-**Reserved words:**
+**Reserved words** (the first four are the Core safety words):
 
 <!-- reserved:start -->
 

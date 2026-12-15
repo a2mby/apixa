@@ -3,7 +3,9 @@
 Status: **accepted for the initial M1 profile; spike only.** The decisions below are the architecture direction approved
 by the owner. Nothing here is implemented in the published package, no v4 version folder exists, and the evidence is
 the experimental, unpublished spike under [`tests/contract-spike/`](../../tests/contract-spike/README.md), which is not a
-production contract compiler. Questions that are genuinely unresolved are listed at the end.
+production contract compiler. The owner approved further decisions on 2026-12-16, after the Phase 2 specification was
+written: they are recorded in "Decisions approved after the Phase 2 specification" below and bind the specification, not the
+spike. Questions that are genuinely unresolved are listed at the end.
 
 ## Context
 
@@ -17,7 +19,7 @@ which static types **and** runtime validation can be produced, while `defineApi(
 
 The format these decisions describe is specified, as an unimplemented specification, in [`docs/contracts/`](../contracts/README.md)
 (M1 Phase 2). That specification builds on this record and does not reopen it; where it clarifies a decision it is listed
-under "Clarifications from the Phase 2 specification" below.
+under "Decisions approved after the Phase 2 specification" below.
 
 ## Findings from the spike (experimentally verified)
 
@@ -63,7 +65,7 @@ under "Clarifications from the Phase 2 specification" below.
 `.apixa.yaml` is the recommended authoring extension (`contracts/users.apixa.yaml`, `products.apixa.yaml`, ...).
 
 - Strict YAML 1.2: no anchors, aliases, merge keys or custom tags; duplicate keys are errors.
-- The loader normalizes to **deterministic, key-sorted JSON** internally.
+- The loader normalizes to **deterministic, key-sorted JSON** internally, defined as **RFC 8785 exactly** (O-1, approved 2026-12-16).
 - JSON is a supported canonical interchange representation of the same document.
 - No new contract syntax is invented: the file is OpenAPI 3.1 plus `x-apixa`.
 
@@ -117,15 +119,15 @@ Apixa metadata lives under `x-apixa`. Four things stay separate: the **universal
 configuration** (`x-apixa`), **generated metadata** (the sidecar) and **runtime execution policy** (application
 TypeScript). `idKey` is Apixa resource configuration and is emitted into the config. Pagination and envelope may be
 described as contract facts: they are carried in the sidecar and reported as warnings, and **must not be presented as
-enforced Core behavior** until an implementation exists. Unsupported metadata is never silently discarded.
+enforced Core behavior**. They stay inert metadata for the whole 1.x profile line (O-3, approved 2026-12-16). Unsupported metadata is never silently discarded.
 
 ### 9. Versioning
 
-| Field             | Meaning                                                                                                                                 |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `openapi`         | OpenAPI specification version                                                                                                           |
-| `info.version`    | API / contract version                                                                                                                  |
-| `x-apixa.profile` | Apixa contract-profile version, semantic: MAJOR = accepted contracts may be rejected or change meaning, MINOR = additive, PATCH = fixes |
+| Field             | Meaning                                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openapi`         | OpenAPI specification version                                                                                                                                  |
+| `info.version`    | API / contract version                                                                                                                                         |
+| `x-apixa.profile` | Apixa contract-profile version, semantic and **required** (O-2): MAJOR = accepted contracts may be rejected or change meaning, MINOR = additive, PATCH = fixes |
 
 No redundant version fields are introduced.
 
@@ -141,27 +143,42 @@ release of contract-generated clients**:
 - **Literal substitution:** `{id}` or encoded dot values are encoded, not interpreted; the behavior is correct but should
   be pinned by Core tests.
 
-## Clarifications from the Phase 2 specification
+They are tracked as three separate follow-ups, PRE-1 to PRE-3, in [`docs/contracts/phase-3-plan.md`](../contracts/phase-3-plan.md#core-security-prerequisites-tracked-separately). None is part of the contract work and
+none is resolved by it.
 
-These clarify decisions above without changing them. Items marked _owner_ need the owner's approval before they bind.
+## Decisions approved after the Phase 2 specification
 
-- **Canonical JSON (decision 1).** "Deterministic, key-sorted JSON" is defined precisely as RFC 8785 (JCS) in
-  [file-format.md](../contracts/file-format.md#5-canonical-json). The spike's key-sorted output equals it except for objects
-  that mix integer-like keys with others (response status maps): a probe found `edge.apixa.json` ordered `404, 2XX` where RFC
-  8785 gives `2XX, 404`. _Owner:_ adopt RFC 8785 exactly (nothing published depends on the spike's bytes).
-- **Profile version (decision 9).** The specification requires `x-apixa.profile` to be present; the spike accepts its absence.
-  _Owner._
-- **Envelope and pagination (decision 8).** They stay accepted, inert metadata, and the names are reserved as inert for the
-  whole 1.x line: executing them under the same names would change the meaning of existing contracts, so it needs new field
-  names or a new MAJOR profile. The Phase 1 vocabulary also cannot describe Core's pagination fully (no `page` or `pageSize`
-  field paths). _Owner:_ keep them as inert metadata, or reject them in 1.0.0.
-- **Diagnostics.** The loader and the generator have no `APX` codes yet; the specification proposes reserving `APX1xx` and
-  `APX2xx` and defines none. Diagnostic paths are not RFC 6901 pointers; a pointer field is proposed. _Owner._
-- **Strictness of the spike.** The specification is stricter than the spike in 29 listed places (a missing `info.title`,
-  wrong value types, `builtin` together with `name`, unsafe YAML, ...). Closing them is a conformance fix, not a profile
-  change. They are listed in [traceability.md](../contracts/traceability.md#gaps-in-the-phase-1-spike). _Owner._
-- **Two inconsistencies in the spike's own documentation are resolved in favor of the profile code:** `externalDocs` is valid
-  only inside a schema, and `x-apixa.resource` is required on every operation (the profile never infers it).
+Approved by the owner on **2026-12-16**. They clarify the decisions above or settle a question of the first draft of this
+record, and they are written into the specification in [`docs/contracts/`](../contracts/README.md), where
+[traceability.md](../contracts/traceability.md#approved-decisions) lists each against the rules it binds and against what the
+spike does. The spike implements none of them beyond what it already did, and no production loader, parser, generator or CLI
+exists.
+
+| ID  | Decision                                                                                                                                                                                                                                                                                                                                     |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O-1 | **Canonical JSON** (decision 1) is [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) exactly. The spike's key-sorted output equals it except for objects that mix integer-like keys with others (response status maps): `edge.apixa.json` is ordered `404, 2XX`, RFC 8785 gives `2XX, 404`. Nothing published depends on the spike's bytes. |
+| O-2 | **`x-apixa.profile` is required** (decision 9). A document that omits it is rejected, so that a document written for a later major profile is never read under this one.                                                                                                                                                                     |
+| O-3 | **Envelope and pagination** (decision 8) stay inert metadata throughout profile 1.x: preserved in the sidecar, reported as warnings, never executed and never described as enforced. Executing them under the same names would change existing contracts, so it needs new field names or a MAJOR profile.                                    |
+| O-4 | **`APX1xx` is reserved for loader diagnostics and `APX2xx` for generator diagnostics.** No code is defined in either yet.                                                                                                                                                                                                                    |
+| O-5 | **Diagnostics carry an RFC 6901 JSON Pointer.** The Phase 1 `$.a.b[0]` path stays as a display string.                                                                                                                                                                                                                                       |
+| O-6 | **The machine-readable structural schema is deferred to Phase 3.** It would be structural only and could never define a valid contract.                                                                                                                                                                                                      |
+| O-7 | **The specification may be stricter than the unpublished spike without a MAJOR bump.** After profile 1.0.0 is released, a breaking validation change requires a MAJOR bump.                                                                                                                                                                  |
+
+The specification is stricter than the spike in the places tagged `F` in
+[traceability.md](../contracts/traceability.md#gaps-in-the-phase-1-spike) (a missing `info.title`, wrong value types,
+`builtin` together with `name`, unsafe YAML, ...), and, because of the answers below, **less** strict in three others (vendor extensions, dialect identifiers, and names). Closing
+these gaps is a conformance fix before release, not a profile change. Two inconsistencies in the spike's own documentation
+are resolved in favor of the profile code: `externalDocs` is valid only inside a schema, and `x-apixa.resource` is required on
+every operation (the profile never infers it).
+
+### Answers to the questions of the first draft
+
+| Q   | Decision                                                                                                                                                                                                                                                                                                                                                                     |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q-1 | **Vendor extensions** other than `x-apixa` are accepted and preserved as opaque metadata at the locations where OpenAPI 3.1 allows them. Unknown keys **inside** `x-apixa` are rejected, `x-apixa` is accepted at the document and an operation only, and the prefix `x-apixa-` is reserved. Every JSON-data and security restriction still applies to an extension's value. |
+| Q-2 | **Identifier restrictions** are replaced by deterministic TypeScript **name mangling** at generation. The original contract names and every wire name are preserved, a collision between two mangled names is an explicit diagnostic, and the Core safety restrictions (`__proto__`, `constructor`, `prototype`, `preset`) are not weakened.                                 |
+| Q-3 | **Resource inference** is rejected for profile 1.0: `x-apixa.resource` is required.                                                                                                                                                                                                                                                                                          |
+| Q-4 | **Dialects.** The OpenAPI 3.1 base dialect and the JSON Schema 2020-12 dialect identifiers are accepted in `$schema` and `jsonSchemaDialect` as aliases, with exact semantics; every other dialect is rejected.                                                                                                                                                              |
 
 ## Consequences
 
@@ -176,13 +193,10 @@ These clarify decisions above without changing them. Items marked _owner_ need t
 
 ## Open questions (genuinely unresolved)
 
-The numbers are the ones the specification in `docs/contracts/` refers to.
+The numbers are the ones the specification in `docs/contracts/` refers to. **Q-1 to Q-4 of the first draft were answered on
+2026-12-16** (see above) and are not repeated; their numbers are not reused. **Q-5 to Q-12 are still open and nothing in the
+specification resolves or approximates them.**
 
-- **Q-1.** Whether vendor extensions other than `x-apixa` should be tolerated and ignored instead of rejected (`APX004`).
-- **Q-2.** Whether the identifier restrictions that leak TypeScript into the contract (reserved words, the character set) should
-  become name mangling at generation time.
-- **Q-3.** Whether an opt-in inference mode may assign resources to a plain OpenAPI document (today `x-apixa.resource` is required).
-- **Q-4.** Whether `jsonSchemaDialect` and the OpenAPI dialect id in `$schema` should be accepted when they name the default dialect.
 - **Q-5.** How to reconcile Core's `schema.error` application to every non-2xx status with per-status response schemas.
 - **Q-6.** Whether `readOnly`/`writeOnly` should become separate request and response views instead of being rejected.
 - **Q-7.** Whether request-side validators should ever use `allErrors` (it is off everywhere today).
@@ -191,3 +205,14 @@ The numbers are the ones the specification in `docs/contracts/` refers to.
 - **Q-10.** When to revisit OpenAPI 3.2 and which of its constructs Apixa wants.
 - **Q-11.** The replacement for `openapi-typescript` if the exit criterion is not met.
 - **Q-12.** How much OpenAPI interoperability ships, and when.
+
+**Raised on 2026-12-16** while applying the decisions above. None is approved. Each is written into the specification as a
+**provisional** rule in the more conservative direction, and each has a recommendation in
+[traceability.md](../contracts/traceability.md#decisions-requested).
+
+- **Q-13.** Whether the execution-policy rule applies inside the opaque value of a vendor extension (provisionally yes).
+- **Q-14.** Whether the values of the inert `envelope` and `pagination` are validated in 1.0.0 (provisionally yes).
+- **Q-15.** Whether the prefix `x-apixa-` is reserved, which Q-1 does not say (provisionally yes).
+- **Q-16.** What "released" means in decision O-7 (provisionally: the owner publishes the first `apixa` version that claims conformance).
+- **Q-17.** Whether `operationId` and the other names are narrowed to `A-Z a-z 0-9 _ . -` (provisionally yes).
+- **Q-18.** Whether the list of names that mangling avoids is frozen with the algorithm (provisionally yes).

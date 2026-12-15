@@ -204,6 +204,7 @@ milestone, not part of this roadmap's active line.
 ## Later: platform
 
 - Reusable resource definitions and API versioning
+- A language-independent `.apixa.yaml` contract (specified, **not implemented**: [docs/contracts/](./contracts/README.md), plan in [phase-3-plan.md](./contracts/phase-3-plan.md))
 - Observability and tracing
 - CLI tooling and optional code generation
 - Plugin ecosystem
