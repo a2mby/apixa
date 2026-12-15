@@ -11,7 +11,7 @@ A diagnostic is `{ code, severity, path, message }`.
 - **Raised by.** `validateProfile` unless stated. `APX025` and `APX093` are raised only while **planning** a generation (`planContract`).
 - A **location** is the diagnostic `path`. _Schema path_ means any of `$.components.schemas.<Name>…`, `$.paths.<path>.<method>.parameters.<name>.schema…`, `….requestBody.content.<media>.schema…`, `….responses.<status>.content.<media>.schema…`, `$.components.parameters|headers.<name>.schema…`.
 
-Totals: **44** codes, **40 errors** and **4 warnings** in the profile table (`APX070`, `APX072`, `APX090`, and `APX084` which is an error by default). Layers: **25 S**, **15 X**, **2 C**, **2 G**.
+Totals: **44** codes. In the **default (secure) profile**: **41 errors** and **3 warnings** (`APX070`, `APX072`, `APX090`). With the explicit `--allow-unbounded` opt-out `APX084` becomes a warning too: **40 errors** and **4 warnings**. (`PROFILE_RULES` lists `APX084` as a `warning`, its opt-out severity, which is why the table alone counts 40 and 4.) The headings below state the **default** severity. Layers: **25 S**, **15 X**, **2 C**, **2 G**.
 
 ## Reserved ranges (proposed)
 

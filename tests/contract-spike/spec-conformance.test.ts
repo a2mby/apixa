@@ -279,6 +279,74 @@ describe("the specification documents cannot drift", () => {
     for (const l of "SXCG") expect(body["README"], l).toMatch(new RegExp(`\\| ${layers[l]} +\\|`));
   });
 
+  it("the severity totals are right and agree across diagnostics.md and feature-matrix.md (APX084)", () => {
+    const table = Object.entries(PROFILE_RULES);
+    const inTable = (s: string) => table.filter(([, [severity]]) => severity === s).length;
+    // the table lists APX084 by its OPT-OUT severity (warning); by default it is an error
+    expect(PROFILE_RULES.APX084[0]).toBe("warning");
+    const optOut = { errors: inTable("error"), warnings: inTable("warning") };
+    const byDefault = { errors: optOut.errors + 1, warnings: optOut.warnings - 1 };
+    expect(optOut).toEqual({ errors: 40, warnings: 4 });
+    expect(byDefault).toEqual({ errors: 41, warnings: 3 });
+
+    // behavior, not only the table: the default profile makes APX084 an error, the opt-out a warning
+    const doc = withSchema({ type: "string", format: "email" });
+    const severityOf = (extra: object) => [
+      ...new Set(
+        validateProfile(doc, { ...options, ...extra })
+          .filter((x) => x.code === "APX084")
+          .map((x) => x.severity),
+      ),
+    ];
+    expect(severityOf({})).toEqual(["error"]);
+    expect(severityOf({ secure: true })).toEqual(["error"]);
+    expect(severityOf({ secure: false })).toEqual(["warning"]);
+
+    // diagnostics.md: the headings state the DEFAULT severity, and the totals sentence matches them
+    const headings = [...body.diagnostics!.matchAll(/^### (APX\d{3}) — (error|warning)/gm)];
+    const count = (s: string) => headings.filter((m) => m[2] === s).length;
+    expect({ errors: count("error"), warnings: count("warning") }).toEqual(byDefault);
+    const warningCodes = headings.filter((m) => m[2] === "warning").map((m) => m[1]);
+    expect(warningCodes.sort()).toEqual(["APX070", "APX072", "APX090"]);
+    expect(body.diagnostics).toContain(
+      `**${byDefault.errors} errors** and **${byDefault.warnings} warnings**`,
+    );
+    expect(body.diagnostics).toContain(
+      `**${optOut.errors} errors** and **${optOut.warnings} warnings**`,
+    );
+    expect(body.diagnostics).not.toMatch(
+      /\*\*40 errors\*\* and \*\*4 warnings\*\* in the profile table/,
+    );
+
+    // feature-matrix.md: the same split, and the warning section names all four codes
+    expect(body["feature-matrix"]).toContain(
+      `**three** warning codes (\`APX070\`, \`APX072\`, \`APX090\`)`,
+    );
+    expect(body["feature-matrix"]).toContain(
+      `${byDefault.errors} errors and ${byDefault.warnings} warnings by default, ${optOut.errors} and ${optOut.warnings} with the opt-out`,
+    );
+    const warningSection = /### Accepted with a warning([\s\S]*?)\n## /.exec(
+      body["feature-matrix"]!,
+    )![1]!;
+    for (const code of ["APX070", "APX072", "APX090", "APX084"])
+      expect(warningSection, code).toContain(code);
+
+    // no document claims another split: every "N errors and M warnings" is the default or the opt-out one
+    const valid = new Set([
+      `${byDefault.errors}/${byDefault.warnings}`,
+      `${optOut.errors}/${optOut.warnings}`,
+    ]);
+    let seen = 0;
+    for (const d of ALL_DOCS)
+      for (const m of body[d]!.matchAll(/(\d+) errors\*{0,2} and \*{0,2}(\d+) warnings/g)) {
+        seen++;
+        expect(valid, `${d}.md says ${m[1]} errors and ${m[2]} warnings`).toContain(
+          `${m[1]}/${m[2]}`,
+        );
+      }
+    expect(seen).toBeGreaterThanOrEqual(3);
+  });
+
   it("every `Rules:` line of diagnostics.md names rules that exist", () => {
     for (const m of body.diagnostics!.matchAll(/^- \*\*Rules:\*\* (.*)$/gm))
       for (const [id] of m[1]!.matchAll(/\b[A-Z]{2,4}-\d+\b/g))

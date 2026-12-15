@@ -52,7 +52,7 @@ No unsupported construct is silently ignored. The one sanctioned exception, `Acc
 
 ### Accepted with a warning
 
-A warning never blocks generation; the contract is accepted and the fact is reported (and carried in the sidecar as `contractWarnings`).
+A warning never blocks generation; the contract is accepted and the fact is reported (and carried in the sidecar as `contractWarnings`). In the default (secure) profile there are **three** warning codes (`APX070`, `APX072`, `APX090`); `APX084` is a fourth only under the explicit opt-out, and an **error** otherwise (41 errors and 3 warnings by default, 40 and 4 with the opt-out: [diagnostics.md](./diagnostics.md)).
 
 | Code     | Reported when                                                                                                               | Why a warning                                                           |
 | -------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
