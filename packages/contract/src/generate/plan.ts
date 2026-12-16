@@ -51,6 +51,11 @@ export interface PlannedOperation {
   query?: { export: string; optional: boolean };
   body?: { export: string; optional: boolean };
   response?: { export: string; schema: Obj; status: string };
+  /**
+   * The `schema.error` status map (RSP-9): one entry per declared error status, keyed `404`, `4XX` or `default`.
+   * A response with no body is an entry that accepts only the empty body. Absent when no error has a body.
+   */
+  errors?: { key: string; export: string }[];
   idempotent: boolean;
   summary: string | null;
   deprecated: boolean;
@@ -65,7 +70,6 @@ export interface PlannedResource {
   envelope?: Obj;
   pagination?: Obj;
   entity?: string;
-  errorExport?: string;
   operations: PlannedOperation[];
 }
 export interface DerivedSchema {
@@ -321,46 +325,51 @@ export function planContract(
     resource.operations.push(planned);
   }
 
-  // One `schema.error` per resource (Core has a single error validator): the union of ALL its JSON error bodies,
-  // component references and inline schemas alike, deduplicated by canonical form.
+  // One `schema.error` status map per operation (RSP-9 to RSP-12): an entry per DECLARED error status, never a union.
+  // A status the contract does not declare has no entry, so Core leaves it a plain HttpError (RSP-11).
+  const opsById = new Map(listOperations(doc).map((x) => [String(x.op.operationId), x.op as Obj]));
+  let emptyBody: string | undefined;
   for (const resource of byResource.values()) {
-    const members = new Map<string, { schema: Obj; type: string }>();
-    let bodiless = false;
     for (const o of resource.operations) {
-      const op = listOperations(doc).find((x) => x.op.operationId === o.operationId)!.op;
-      for (const status of Object.keys(op.responses).sort()) {
+      const op = opsById.get(o.operationId)!;
+      const entries: { key: string; export: string; order: [number, string] }[] = [];
+      let anyBody = false;
+      const declared: { status: string; entry?: [string, Obj] }[] = [];
+      for (const status of Object.keys(op.responses)) {
         if (!/^([45](\d\d|XX)|default)$/.test(status)) continue;
         const entry = jsonEntry((resolveObjectRef(doc, op.responses[status]) as Obj).content);
+        if (entry) anyBody = true;
+        declared.push({ status, entry });
+      }
+      // With no JSON error body at all there is nothing to validate: the operation has no map (RSP-10).
+      if (!anyBody) continue;
+      for (const { status, entry } of declared) {
+        const rank: [number, string] = [
+          /^\d+$/.test(status) ? 0 : status === "default" ? 2 : 1,
+          status,
+        ];
         if (!entry) {
-          bodiless = true;
+          // A declared error with NO body: Core hands `null` to the validator for an empty body, and the entry
+          // accepts only that, so a body-less 404 stays an HttpError (data: null).
+          emptyBody ??= derive("empty_error_body", { type: "null" }, "null", "$.x-apixa");
+          entries.push({ key: status, export: emptyBody, order: rank });
           continue;
         }
         const [media, schema] = entry;
-        const name = componentName(schema);
-        const key = name ? `#${name}` : canonical(schema);
-        if (!members.has(key))
-          members.set(key, {
-            schema: name ? { $ref: `#/components/schemas/${name}` } : schema,
-            type: name
-              ? typeOf[name]!
-              : `operations["${o.operationId}"]["responses"][${statusIndex(status)}]["content"][${JSON.stringify(media)}]`,
-          });
+        entries.push({
+          key: status,
+          export: exportFor(
+            schema,
+            `${o.operationId}_error_${status}`,
+            `operations["${o.operationId}"]["responses"][${statusIndex(status)}]["content"][${JSON.stringify(media)}]`,
+            `$.paths.${o.path}.${o.method.toLowerCase()}.responses.${status}`,
+          ),
+          order: rank,
+        });
       }
+      entries.sort((x, y) => x.order[0] - y.order[0] || (x.order[1] < y.order[1] ? -1 : 1));
+      o.errors = entries.map(({ key, export: name }) => ({ key, export: name }));
     }
-    const list = [...members.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, m]) => m);
-    // A declared error response WITHOUT a body: Core hands `null` to schema.error for an empty body, and a validator
-    // that rejects it would turn the declared status into a SchemaValidationError instead of an HttpError. So the
-    // empty body is part of the union (only when the resource validates any error body at all).
-    if (bodiless && list.length > 0) list.push({ schema: { type: "null" }, type: "null" });
-    const single = list.length === 1 ? componentName(list[0]!.schema) : undefined;
-    if (single) resource.errorExport = single;
-    else if (list.length >= 1)
-      resource.errorExport = derive(
-        `${resource.name}_error`,
-        list.length === 1 ? list[0]!.schema : { anyOf: list.map((m) => m.schema) },
-        list.map((m) => m.type).join(" | "),
-        `$.x-apixa.resources.${resource.name}`,
-      );
     const getById = resource.operations.find((o) => o.builtin === "getById");
     if (getById?.response) resource.entity = componentName(getById.response.schema);
   }
@@ -372,8 +381,8 @@ export function planContract(
   };
   for (const r of byResource.values()) {
     if (r.entity) use(r.entity, "required");
-    if (r.errorExport) use(r.errorExport, "required");
     for (const o of r.operations) {
+      for (const e of o.errors ?? []) use(e.export, "required");
       if (o.query) use(o.query.export, o.query.optional ? "acceptUndefined" : "required");
       if (o.body) use(o.body.export, o.body.optional ? "optional" : "required");
       if (o.response && !isEntityShaped(o, r)) use(o.response.export, "required");
@@ -524,7 +533,7 @@ export function emitApiModule(
   };
   for (const [name, presence] of plan.usages) varOf(name, presence);
 
-  w("/* GENERATED by tools/generate.mjs from the contract (Phase 1 spike). DO NOT EDIT. */");
+  w("/* GENERATED by @apixa/contract from the contract. DO NOT EDIT. */");
   w('import { defineApi } from "@apixa/core";');
   w('import type { ApiRootConfig } from "@apixa/core";');
   w(`import { fromJsonSchemaValidator } from ${JSON.stringify(options.adapterImport)};`);
@@ -556,7 +565,6 @@ export function emitApiModule(
     if (r.idKey) w(`      idKey: ${JSON.stringify(r.idKey)},`);
     const rs: string[] = [];
     if (r.entity) rs.push(`response: ${varOf(r.entity, "required")}`);
-    if (r.errorExport) rs.push(`error: ${varOf(r.errorExport, "required")}`);
     if (rs.length) w(`      schema: { ${rs.join(", ")} },`);
     w("      operations: {");
     w("        preset: [],");
@@ -570,6 +578,15 @@ export function emitApiModule(
         schema.push(`body: ${varOf(o.body.export, o.body.optional ? "optional" : "required")}`);
       if (o.response && !isEntityShaped(o, r))
         schema.push(`response: ${varOf(o.response.export, "required")}`);
+      if (o.errors?.length)
+        schema.push(
+          `error: { ${o.errors
+            .map(
+              (e) =>
+                `${/^\d+$/.test(e.key) || e.key === "default" ? e.key : JSON.stringify(e.key)}: ${varOf(e.export, "required")}`,
+            )
+            .join(", ")} }`,
+        );
       const props: string[] = [];
       if (!o.builtin)
         props.push(`method: ${JSON.stringify(o.method)}`, `path: ${JSON.stringify(o.rel)}`);

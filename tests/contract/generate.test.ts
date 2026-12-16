@@ -1,0 +1,91 @@
+// The production generator end to end: contract data in, the files of a typed client out, compared with the committed
+// output (so any change to generated code shows up in review), then type-checked by `tsc` and executed by the
+// runtime tests in this folder. Run with UPDATE_GENERATED=1 to rewrite the committed files after an intended change.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { format, resolveConfig } from "prettier";
+import { describe, expect, it } from "vitest";
+import { generateClient } from "@apixa/contract/node";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const read = (name: string) =>
+  JSON.parse(readFileSync(resolve(here, `../contract-spike/fixtures/${name}.apixa.json`), "utf8"));
+
+async function pretty(file: string, text: string): Promise<string> {
+  const config = (await resolveConfig(file)) ?? {};
+  return format(text, { ...config, filepath: file });
+}
+
+describe.each(["store", "edge"] as const)("generateClient: %s", (name) => {
+  it("matches the committed output file by file", async () => {
+    const { files, diagnostics } = await generateClient(read(name), { name });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect([...files.keys()].sort()).toEqual(
+      [
+        `${name}.api.ts`,
+        `${name}.types.ts`,
+        "standard-schema-adapter.ts",
+        "validators.d.mts",
+        "validators.mjs",
+      ].sort(),
+    );
+    for (const [file, text] of files) {
+      const target = resolve(here, "generated", name, file);
+      const formatted = await pretty(target, text);
+      if (process.env.UPDATE_GENERATED === "1") {
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, formatted);
+      }
+      expect(readFileSync(target, "utf8"), file).toBe(formatted);
+    }
+  });
+
+  it("is deterministic: two runs give byte-identical files", async () => {
+    const a = await generateClient(read(name), { name });
+    const b = await generateClient(read(name), { name });
+    expect([...a.files]).toEqual([...b.files]);
+  });
+});
+
+describe("generateClient: the profile is the gate", () => {
+  it("returns the diagnostics and no file for a rejected contract", async () => {
+    const doc = read("store");
+    doc.openapi = "3.2.0";
+    const { files, diagnostics } = await generateClient(doc, { name: "store" });
+    expect(files.size).toBe(0);
+    expect(diagnostics.map((d) => d.code)).toContain("APX001");
+    expect(diagnostics.every((d) => typeof d.pointer === "string")).toBe(true);
+  });
+
+  it("refuses allErrors under NODE_ENV=production and warns nothing else", async () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const { files, diagnostics } = await generateClient(read("store"), {
+        name: "store",
+        allErrors: true,
+      });
+      expect(files.size).toBe(0);
+      expect(diagnostics.map((d) => d.code)).toEqual(["APX201"]);
+    } finally {
+      process.env.NODE_ENV = previous;
+    }
+  });
+
+  it("emits validators that report every error with allErrors, and only the first without", async () => {
+    const run = async (allErrors: boolean) => {
+      const { files } = await generateClient(read("store"), { name: "store", allErrors });
+      return files.get("validators.mjs")!;
+    };
+    expect(await run(true)).not.toBe(await run(false));
+  });
+
+  it("generated validators contain no eval and no Function constructor", async () => {
+    const { files } = await generateClient(read("edge"), { name: "edge" });
+    const code = files.get("validators.mjs")!;
+    expect(code).not.toMatch(/\beval\s*\(/);
+    expect(code).not.toMatch(/new Function\s*\(/);
+    expect(code).not.toMatch(/^import /m);
+  });
+});

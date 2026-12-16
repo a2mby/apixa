@@ -160,35 +160,48 @@ describe("Bugbot #3: parameters merge by (in, name) with the operation winning",
   });
 });
 
-describe("Bugbot #4: the resource error union contains inline schemas too", () => {
-  it("edge items: ApiError + Problem (default, problem+json) + the inline 404 body", () => {
+describe("per-status error entries (RSP-9, RSP-11, RSP-12)", () => {
+  const errors = (plan: ContractPlan, name: string) =>
+    plan.resources.flatMap((r) => r.operations).find((o) => o.operationId === name)?.errors;
+
+  it("plans one entry per declared error status, never a union", () => {
     const plan = planOf("edge");
-    const union = plan.derived.find((d) => d.name === "items_error")!;
-    expect(union.schema.anyOf).toHaveLength(5); // ApiError, Problem, inline 404, inline default (tagItem), null
-    expect(
-      union.schema.anyOf.some(
-        (s: any) => s.properties?.code?.maxLength === 40 && s.required?.[0] === "code" && !s.$ref,
-      ),
-    ).toBe(true);
-    expect(union.type).toContain(
+    expect(errors(plan, "getItem")).toEqual([{ key: "404", export: "getItem_error_404" }]);
+    expect(errors(plan, "searchItems")).toEqual([
+      { key: "401", export: "ApiError" },
+      { key: "500", export: "empty_error_body" },
+    ]);
+    expect(plan.derived.some((d) => /_error$/.test(d.name))).toBe(false);
+    expect(plan.resources.some((r) => "errorExport" in r)).toBe(false);
+  });
+
+  it("derives an entry for an inline schema and reuses a component by name", () => {
+    const plan = planOf("edge");
+    const inline = plan.derived.find((d) => d.name === "getItem_error_404")!;
+    expect(inline.schema.properties?.code?.maxLength).toBe(40);
+    expect(inline.type).toContain(
       'operations["getItem"]["responses"][404]["content"]["application/json"]',
     );
-    expect(plan.resources.find((r) => r.name === "items")?.errorExport).toBe("items_error");
+    expect(errors(plan, "createItem")).toEqual([{ key: "default", export: "Problem" }]);
   });
-  it("a resource whose only error body is one inline schema derives a single-member export (not dropped)", () => {
+
+  it("keeps `default` and the ranges as their own keys, after the exact statuses", () => {
     const plan = planOf("edge", (d) => {
-      delete d.paths["/items/search"].get.responses["401"];
-      delete d.paths["/items"].post.responses.default;
+      const responses = d.paths["/items/{id}"].get.responses;
+      responses["4XX"] = structuredClone(responses["404"]);
+      responses.default = structuredClone(responses["404"]);
+      responses["5XX"] = { description: "no body" };
     });
-    expect(plan.derived.find((d) => d.name === "items_error")).toBeDefined();
+    expect(errors(plan, "getItem")?.map((e) => e.key)).toEqual(["404", "4XX", "5XX", "default"]);
   });
-  it("identical inline schemas are deduplicated", () => {
+
+  it("gives identical inline schemas of different statuses their own entries (each is exact)", () => {
     const plan = planOf("edge", (d) => {
       d.paths["/items"].get.responses["404"] = structuredClone(
         d.paths["/items/{id}"].get.responses["404"],
       );
     });
-    expect(plan.derived.find((d) => d.name === "items_error")!.schema.anyOf).toHaveLength(5);
+    expect(errors(plan, "listItems")).toEqual([{ key: "404", export: "listItems_error_404" }]);
   });
 });
 
@@ -299,9 +312,11 @@ describe("Bugbot #7: success selection covers ranges, several statuses and `defa
     const create = operation(planOf("edge"), "items", "create");
     expect(create.response?.export).toBe("Item");
   });
-  it("`default` is an ERROR body (problem+json), and joins the error union", () => {
-    const union = planOf("edge").derived.find((d) => d.name === "items_error")!;
-    expect(JSON.stringify(union.schema)).toContain("#/components/schemas/Problem");
+  it("`default` is an ERROR body (problem+json), and is the `default` entry", () => {
+    const create = planOf("edge")
+      .resources.flatMap((r) => r.operations)
+      .find((o) => o.operationId === "createItem")!;
+    expect(create.errors).toEqual([{ key: "default", export: "Problem" }]);
   });
 });
 
@@ -405,29 +420,24 @@ describe("Security, sidecar and other gaps found while reviewing", () => {
   });
 });
 
-describe("a declared error response WITHOUT a body", () => {
-  it("adds the empty body (`null`, what Core hands to schema.error) to the resource's error union", () => {
-    const union = planOf("edge").derived.find((d) => d.name === "items_error")!;
-    expect(union.schema.anyOf).toContainEqual({ type: "null" });
-    expect(union.type.endsWith("| null")).toBe(true);
+describe("a declared error response WITHOUT a body (RSP-10)", () => {
+  it("is an entry that accepts only the empty body (`null`, what Core hands to schema.error)", () => {
+    const plan = planOf("edge");
+    const empty = plan.derived.find((d) => d.name === "empty_error_body")!;
+    expect(empty.schema).toEqual({ type: "null" });
+    expect(empty.type).toBe("null");
   });
-  it("a resource whose declared errors are ALL body-less validates no error body at all", () => {
+  it("an operation whose declared errors are ALL body-less has no error map", () => {
     const plan = planOf("edge", (d) => {
-      for (const path of [
-        "/items",
-        "/items/search",
-        "/items/{id}",
-        "/items/{id}/notes",
-        "/items/{id}/role",
-        "/items/{id}/tag",
-      ])
+      for (const path of ["/items/search", "/items/{id}", "/items/{id}/tag", "/items"])
         for (const op of Object.values<any>(d.paths[path])) {
           if (!op?.responses) continue;
           for (const status of Object.keys(op.responses))
             if (!/^2/.test(status)) op.responses[status] = { description: "no body" };
         }
     });
-    expect(plan.resources.find((r) => r.name === "items")?.errorExport).toBeUndefined();
+    expect(plan.derived.some((d) => d.name === "empty_error_body")).toBe(false);
+    for (const o of plan.resources.flatMap((r) => r.operations)) expect(o.errors).toBeUndefined();
   });
 });
 
