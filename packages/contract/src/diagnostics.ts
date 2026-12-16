@@ -48,7 +48,7 @@ export const errorsOf = (diagnostics: readonly Diagnostic[]): Diagnostic[] =>
 
 export const formatDiagnostic = (d: Diagnostic): string => {
   const at = d.line !== undefined ? ` (line ${d.line}, column ${d.column})` : "";
-  return `${d.severity} ${d.code} ${d.pointer === "" ? "/" : d.pointer}${at}: ${d.message}`;
+  return `${d.severity.toUpperCase()} ${d.code} ${d.path}${at}: ${d.message}`;
 };
 
 /** Loader codes (`APX1xx`, see docs/contracts/diagnostics.md). */

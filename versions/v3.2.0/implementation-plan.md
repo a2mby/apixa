@@ -7,7 +7,7 @@ with a passing test or a recorded run.
 
 1. [x] **Package.** `packages/contract`, architecture rules, aliases, typecheck and build wiring, optional peers.
 2. [x] **Loader, canonical form, diagnostics** (WP-1 to WP-3): JSON and YAML text to data with pointers, RFC 8785 and the digest. (Reader diagnostics get their pointers in step 3.)
-3. [ ] **Profile reader** (WP-4): the specification's profile with pointer-carrying diagnostics.
+3. [x] **Profile reader** (WP-4): the specification's profile with pointer-carrying diagnostics. (Ported from the spike with its 258 regression cases; the gaps it does not close are listed in the pull request and stay `F`.)
 4. [ ] **Planner and generator** (WP-5): mangling, per-status error map, validators, types, the emitted module.
 5. [ ] **Exporter**: `describeApi` to OpenAPI 3.1 with an overlay and diagnostics.
 6. [ ] **Internal command layer**: `validate`, `export`, `generate`, external generator wrapper (fake executor).

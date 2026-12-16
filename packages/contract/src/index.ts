@@ -1,3 +1,27 @@
 export * from "./diagnostics.js";
 export * from "./canonical.js";
 export * from "./load.js";
+export { validateProfile, PROFILE_RULES } from "./reader/profile.js";
+export type { ProfileCode, ProfileOptions } from "./reader/profile.js";
+export { pointerFromDisplay } from "./reader/pointer.js";
+export {
+  patternProblem,
+  operationName,
+  normalizeMediaType,
+  toCorePath,
+  GENERATED_IDENTIFIERS,
+  IDENTIFIER,
+  RESERVED_WORDS,
+  KNOWN_FORMATS,
+} from "./reader/profile.js";
+export { effectiveParameters } from "./reader/checks.js";
+export { planContract, emitApiModule } from "./generate/plan.js";
+export type { ContractPlan, PlanOptions } from "./generate/plan.js";
+export {
+  ENTITY_SCHEMA_MODE,
+  constName,
+  rewriteRefs,
+  schemaId,
+  schemaSet,
+  validatorTypes,
+} from "./generate/plan.js";
