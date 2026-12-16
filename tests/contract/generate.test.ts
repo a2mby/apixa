@@ -74,29 +74,6 @@ describe("generateClient: the profile is the gate", () => {
     expect(diagnostics.every((d) => typeof d.pointer === "string")).toBe(true);
   });
 
-  it("refuses allErrors under NODE_ENV=production and warns nothing else", async () => {
-    const previous = process.env.NODE_ENV;
-    process.env.NODE_ENV = "production";
-    try {
-      const { files, diagnostics } = await generateClient(read("store"), {
-        name: "store",
-        allErrors: true,
-      });
-      expect(files.size).toBe(0);
-      expect(diagnostics.map((d) => d.code)).toEqual(["APX201"]);
-    } finally {
-      process.env.NODE_ENV = previous;
-    }
-  });
-
-  it("emits validators that report every error with allErrors, and only the first without", async () => {
-    const run = async (allErrors: boolean) => {
-      const { files } = await generateClient(read("store"), { name: "store", allErrors });
-      return files.get("validators.mjs")!;
-    };
-    expect(await run(true)).not.toBe(await run(false));
-  });
-
   it("generated validators contain no eval and no Function constructor", async () => {
     const { files } = await generateClient(read("edge"), { name: "edge" });
     const code = files.get("validators.mjs")!;

@@ -71,5 +71,5 @@ export type LoaderCode = keyof typeof LOADER_CODES;
 /** Generator codes (`APX2xx`). */
 export const GENERATOR_CODES = {
   APX200: "generating needs an optional peer that is not installed",
-  APX201: "allErrors is development-only and is refused when NODE_ENV is production",
+  APX201: "a schema is rejected by Ajv's secure meta-schema",
 } as const;

@@ -67,8 +67,16 @@ describe("loader: the conformance vectors LV-1 to LV-20 (file-format.md)", () =>
     ["LV-12", "a: 9007199254740993\n"],
     ["FMT-12", "a: +1\n"],
     ["FMT-12", "a: .5\n"],
+    ["FMT-12", "a: 1_000\n"],
+    ["FMT-12", "a: 1_0.5\n"],
   ])("%s rejects a number that is not strict JSON (%s)", async (_id, text) => {
     expect(await codes(text)).toContain("APX107");
+  });
+
+  it("keeps a string that merely contains an underscore, and a quoted one", async () => {
+    const result = await yaml('a: a_1\nb: "1_000"\nc: v1_2\n');
+    expect(result.diagnostics).toEqual([]);
+    expect(result.data).toEqual({ a: "a_1", b: "1_000", c: "v1_2" });
   });
 
   it("accepts the JSON numbers it must", async () => {

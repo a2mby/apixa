@@ -19,7 +19,7 @@ Only check a criterion when implementation and verification evidence exist.
 
 - [x] `defineApi()` plus an overlay exports an OpenAPI 3.1 document that passes the importer's profile. (`tests/contract/export.test.ts`, `roundtrip.test.ts`)
 - [x] The round trip (export, import, generate, `tsc`) gives a client type-equal to the original for the supported subset, and the same outcome on a fake `Transport` for 15 scenarios. (`tests/contract/roundtrip.test.ts`, `roundtrip/types.ts`)
-- [x] A TypeScript-only resource, a wire-hazard flag, a function operation, `readOnly` / `writeOnly` and a schema the exporter cannot represent are each reported, never exported silently. (`tests/contract/export.test.ts`)
+- [x] A TypeScript-only resource, a wire-hazard flag, a function operation, `readOnly` / `writeOnly`, a paginated operation, a non-JSON response, a resource with file fields, a non-default query array format with an array parameter, and a schema the exporter cannot represent are each reported, never exported silently. (`tests/contract/export.test.ts`; every field of the `describeApi()` description is either exported or reported.)
 
 ## Command layer
 
@@ -33,6 +33,10 @@ Only check a criterion when implementation and verification evidence exist.
 ## Not claimed by this milestone
 
 Gate G-4 (interoperability with the official OpenAPI validator and Redocly, YAML 1.1 loader), the PHP/Laravel and
-Python generators (the wrapper builds the command line and is tested with a fake executor; OpenAPI Generator itself is
-not run), gate G-5 (Core security prerequisites), the public API, name mangling (NAM-4, NAM-6, NAM-7), the
-`readOnly` / `writeOnly` views, and the release candidate.
+Python generators (the wrapper pins the version with `openapi-generator-cli version-manager set` and builds the documented
+command line, tested with a fake executor; OpenAPI Generator itself is not run, so the pin and the command line are not
+verified against the real tool), gate G-5 (Core security prerequisites), the public API, name mangling (NAM-4, NAM-6, NAM-7), the
+`readOnly` / `writeOnly` views, the `allErrors` generation setting (ADR 013 D-1 to D-4 are not decided, so the
+generator is first-error only), importing a generated client's schemas back (its validators are compiled code), and the
+release candidate. The generated files import `@apixa/core`, which is private: a consumer of the published `apixa` package
+cannot use them until the entry points (WP-7) exist.

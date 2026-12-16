@@ -27,3 +27,4 @@
 | Core changes                                                     | None. Core keeps no YAML, Ajv or generator dependency.                                                         |
 | Publishing to npm, the release candidate and the release         | Release is the owner's act.                                                                                    |
 | Executing `envelope` or `pagination` metadata                    | They stay inert for the whole 1.x line (decision O-3).                                                         |
+| `allErrors` generation setting (ADR 013)                         | ADR 013 D-1 to D-4 are not decided; generated validators are first-error only.                                 |

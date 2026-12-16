@@ -32,6 +32,28 @@ describe("pointers on reader diagnostics (ERR-5, ERR-6)", () => {
     expect(pointerFromDisplay(doc, "$.paths./missing")).toBe("/paths/~1missing");
   });
 
+  it("names a parameter by its index, in the operation's list, in the path item's, and through a $ref", () => {
+    const doc = {
+      paths: {
+        "/a/{id}": {
+          parameters: [{ $ref: "#/components/parameters/Id" }, { name: "limit", in: "query" }],
+          get: { parameters: [{ name: "q", in: "query", schema: {} }] },
+        },
+      },
+      components: { parameters: { Id: { name: "id", in: "path" } } },
+    };
+    expect(pointerFromDisplay(doc, "$.paths./a/{id}.get.parameters.q.schema")).toBe(
+      "/paths/~1a~1{id}/get/parameters/0/schema",
+    );
+    expect(pointerFromDisplay(doc, "$.paths./a/{id}.get.parameters.limit")).toBe(
+      "/paths/~1a~1{id}/parameters/1",
+    );
+    // a $ref element is the deepest value a pointer can name
+    expect(pointerFromDisplay(doc, "$.paths./a/{id}.get.parameters.id.schema")).toBe(
+      "/paths/~1a~1{id}/parameters/0",
+    );
+  });
+
   it("gives every diagnostic a pointer, and the pointer reaches the offending value when it exists", () => {
     const doc = structuredClone(read("store"));
     const op = doc.paths["/users/{id}"].get;

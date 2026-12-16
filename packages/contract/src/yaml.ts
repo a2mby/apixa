@@ -103,6 +103,18 @@ export async function parseYaml(text: string): Promise<Parsed> {
     if (isScalar(node)) {
       const value = node.value;
       if (typeof value === "string") {
+        // YAML 1.1 reads `1_000` as 1000 and YAML 1.2 as a string: a contract must mean one thing (FMT-12)
+        if (
+          node.type === "PLAIN" &&
+          /^[-+]?\d[\d_]*(\.[\d_]*)?([eE][-+]?\d+)?$/.test(value) &&
+          value.includes("_")
+        )
+          report(
+            "APX107",
+            `"${value}" uses an underscore separator, which YAML 1.1 reads as a number (FMT-12); write it without "_" or quote it`,
+            segments,
+            node.range?.[0],
+          );
         if (hasLoneSurrogate(value))
           report("APX108", "the string holds a lone surrogate (FMT-14)", segments, node.range?.[0]);
       } else if (typeof value === "number") {

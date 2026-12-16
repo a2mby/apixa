@@ -10,9 +10,35 @@ import {
   errorsOf,
   formatDiagnostic,
   patternProblem,
-  validateProfile,
+  validateProfile as validateProfileUnchecked,
 } from "@apixa/contract";
 import type { ProfileCode, ProfileOptions } from "@apixa/contract";
+
+/** Resolves a pointer, or reports the deepest parent that exists (a missing member is reported at its parent). */
+function reaches(doc: unknown, pointer: string): boolean {
+  let node: unknown = doc;
+  if (pointer === "") return true;
+  const segments = pointer.slice(1).split("/");
+  for (const raw of segments.slice(0, -1)) {
+    const key = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (node === null || typeof node !== "object" || !Object.hasOwn(node, key)) return false;
+    node = (node as Record<string, unknown>)[key];
+  }
+  return node !== null && typeof node === "object";
+}
+
+/** The reader under test, with every diagnostic's pointer checked: it names a value or the parent of a missing one. */
+function validateProfile(doc: unknown, options?: ProfileOptions) {
+  const found = validateProfileUnchecked(doc, options);
+  for (const d of found) {
+    expect(typeof d.pointer, `${d.code} has a pointer`).toBe("string");
+    expect(
+      reaches(doc, d.pointer),
+      `${d.code} ${d.path} -> "${d.pointer}" reaches the document`,
+    ).toBe(true);
+  }
+  return found;
+}
 
 const read = (name: string) =>
   JSON.parse(

@@ -57,6 +57,12 @@ export const EXPORT_CODES = {
   APX310: "info was not given: placeholders are used",
   APX311: "a builtin does not use its conventional method or path",
   APX312: "a status is not validated (false) while a wider entry (a range or default) validates it",
+  APX313:
+    "a paginated operation: its wire envelope is not described by a schema, so it is not exported",
+  APX314: "a response type other than JSON is not exported",
+  APX315: "a resource with file fields sends multipart bodies, which are not exported (Q-8)",
+  APX316:
+    "an array query parameter uses a query array format other than repeat, which a contract cannot state",
 } as const;
 
 const SCHEMA_KEYS_WITH_VIEWS = new Set(["readOnly", "writeOnly"]);
@@ -206,6 +212,7 @@ function exportOperation(
   resource: ResourceDescription,
   op: DeclarativeOperationDescription,
   overlay: ExportOverlay,
+  queryArrayFormat: string,
   out: Diagnostic[],
 ): { path: string; method: string; operation: Json } | undefined {
   const where: Segment[] = ["resources", resource.name, "operations", op.name];
@@ -230,6 +237,30 @@ function exportOperation(
         ),
       );
   }
+  if (op.pagination)
+    out.push(
+      diagnostic(
+        "APX313",
+        `${key} paginates (${op.pagination.strategy}): the wire envelope comes from the pagination configuration, not from a schema, so the exported array would be wrong. List "${key}" in overlay.skip to leave it out`,
+        where,
+      ),
+    );
+  if (op.responseType !== undefined && op.responseType !== "json" && op.responseType !== "auto")
+    out.push(
+      diagnostic(
+        "APX314",
+        `${key} reads a ${op.responseType} response: only JSON bodies are exported. List "${key}" in overlay.skip to leave it out`,
+        where,
+      ),
+    );
+  if (resource.fileFields.length > 0 && op.hasBody)
+    out.push(
+      diagnostic(
+        "APX315",
+        `${resource.name} has file fields (${resource.fileFields.join(", ")}), so ${key} may send multipart: multipart and files are not exported (Q-8). List "${key}" in overlay.skip to leave it out`,
+        where,
+      ),
+    );
   const convention = op.builtin
     ? (BUILTIN_CONVENTIONS as Record<string, { method: string; path: string } | undefined>)[op.name]
     : undefined;
@@ -254,7 +285,17 @@ function exportOperation(
   if (op.schema.query) {
     const json = toJsonSchema(op.schema.query, "input", [...where, "schema", "query"], out);
     const found = json && queryParameters(json, [...where, "schema", "query"], out);
-    if (found) parameters.push(...found);
+    if (found) {
+      parameters.push(...found);
+      if (queryArrayFormat !== "repeat" && found.some((p) => (p.schema as Json).type === "array"))
+        out.push(
+          diagnostic(
+            "APX316",
+            `the query array format is "${queryArrayFormat}", but a contract states only the default (repeat): ${key} has an array query parameter`,
+            [...where, "schema", "query"],
+          ),
+        );
+    }
   }
   if (op.idempotency)
     parameters.push({
@@ -380,7 +421,13 @@ export function exportOpenApi(
       }
       // Core adds every default builtin next to the declared ones; an unused builtin of a resource without a
       // runtime schema would only add noise, so only operations a user could meaningfully call are checked.
-      const exported = exportOperation(resource, op, overlay, diagnostics);
+      const exported = exportOperation(
+        resource,
+        op,
+        overlay,
+        description.queryArrayFormat,
+        diagnostics,
+      );
       if (!exported) continue;
       const item = (paths[exported.path] ??= {});
       if (item[exported.method]) {

@@ -25,7 +25,7 @@ tests/          # unit, integration, architecture, AI sync, and internal fixture
 
 - Living context stays at `docs/context.md` — **not** a duplicate root `context.md`.
 - Do **not** create future version folders until that milestone starts (start one through `ship-changes`).
-- Do **not** create `transport-fetch`, `client`, `server`, `openapi`, `vue`, or `angular` packages unless the **active** version scope says so. Existing packages: `core`, `mocking`, `react`, `validation`, and the private `internal/shared`.
+- Do **not** create `transport-fetch`, `client`, `server`, `openapi`, `vue`, or `angular` packages unless the **active** version scope says so. Existing packages: `core`, `mocking`, `react`, `validation`, the private `internal/shared`, and the private `contract` (named by the v3.2.0 scope).
 
 ## Core non-negotiables
 

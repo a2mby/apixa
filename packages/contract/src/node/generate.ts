@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,11 +9,6 @@ import { emitApiModule, planContract, schemaSet, validatorTypes } from "../gener
 export interface GenerateOptions {
   /** A lower-case identifier: `store` gives `StoreApi`, `storeConfig` and `store`. */
   name: string;
-  /**
-   * Report every validation error of a REQUEST validator (Ajv `allErrors`). Development only: refused when
-   * `NODE_ENV` is `production`. Response and error validators are always first-error (ADR 013).
-   */
-  allErrors?: boolean;
   /** An explicit, loud opt-out of the secure profile (unbounded formats, patterns and `uniqueItems`). */
   allowUnbounded?: boolean;
 }
@@ -68,19 +64,7 @@ export async function generateClient(
 ): Promise<GeneratedFiles> {
   const { name } = options;
   const secure = options.allowUnbounded !== true;
-  const allErrors = options.allErrors === true;
   const diagnostics: Diagnostic[] = [];
-  if (allErrors && process.env.NODE_ENV === "production")
-    return {
-      files: new Map(),
-      diagnostics: [
-        diagnostic(
-          "APX201",
-          "allErrors is development-only and is refused when NODE_ENV is production (ADR 013)",
-        ),
-      ],
-    };
-
   const planned = planContract(contract, {
     name,
     builtins: BUILTIN_CONVENTIONS,
@@ -119,7 +103,8 @@ export async function generateClient(
     addKeyword(definition: { keyword: string }): unknown;
   };
   const ajv = new Ajv2020({
-    allErrors,
+    // first error only (Ajv's default): `allErrors` is not offered until ADR 013 D-1 to D-4 are decided
+    allErrors: false,
     ownProperties: true,
     strict: true,
     strictTypes: true,
@@ -138,6 +123,29 @@ export async function generateClient(
   for (const option of ["coerceTypes", "useDefaults", "removeAdditional"]) {
     if (ajv.opts[option] !== undefined && ajv.opts[option] !== false)
       throw new Error(`Ajv option "${option}" mutates validated data; refusing to generate`);
+  }
+  if (secure) {
+    // Cross-check the profile's APX084 rules against Ajv's own security meta-schema (a draft-07 document).
+    const AjvDraft7 = await need("ajv", () => import("ajv"), diagnostics);
+    if (!AjvDraft7) return { files: new Map(), diagnostics };
+    const checker = new (
+      AjvDraft7.default as unknown as new (options: object) => {
+        compile(schema: unknown): ((data: unknown) => boolean) & { errors?: unknown[] | null };
+      }
+    )({ strictTypes: false, strict: false });
+    const isSecure = checker.compile(
+      createRequire(import.meta.url)("ajv/lib/refs/json-schema-secure.json"),
+    );
+    for (const schema of schemas) {
+      if (!isSecure(schema))
+        diagnostics.push(
+          diagnostic(
+            "APX201",
+            `Ajv's secure meta-schema rejects ${String((schema as { $id?: string }).$id)}: ${JSON.stringify(isSecure.errors?.slice(0, 2))}`,
+          ),
+        );
+    }
+    if (errorsOf(diagnostics).length > 0) return { files: new Map(), diagnostics };
   }
   const raw = (standalone.default as unknown as (instance: unknown, map: unknown) => string)(
     ajv,

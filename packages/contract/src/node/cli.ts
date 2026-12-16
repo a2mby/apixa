@@ -29,7 +29,7 @@ export type ExitCode = 0 | 1 | 2;
 const USAGE = [
   "usage:",
   "  validate <contract.yaml|.yml|.json>...",
-  "  generate <contract> --out <dir> [--name <identifier>] [--all-errors] [--allow-unbounded]",
+  "  generate <contract> --out <dir> [--name <identifier>] [--allow-unbounded]",
   "  export <module> --out <contract.yaml|.json> [--export <name>] [--overlay <file.json>] [--accept-wire-hazards]",
   "  external <generator> <contract> --out <dir> --generator-version <x.y.z>",
 ].join("\n");
@@ -76,7 +76,7 @@ function flags(args: readonly string[]): {
   }
   return { positional, options };
 }
-const BOOLEAN = new Set(["--all-errors", "--allow-unbounded", "--accept-wire-hazards"]);
+const BOOLEAN = new Set(["--allow-unbounded", "--accept-wire-hazards"]);
 
 function print(io: CliIo, diagnostics: readonly Diagnostic[]): void {
   for (const d of diagnostics)
@@ -139,7 +139,6 @@ async function generate(
       : (file.split("/").pop() ?? "api").replace(/\.(apixa\.)?(ya?ml|json)$/i, "").toLowerCase();
   const { files, diagnostics } = await generateClient(data, {
     name,
-    allErrors: options.has("--all-errors"),
     allowUnbounded: options.has("--allow-unbounded"),
   });
   print(io, diagnostics);
@@ -214,9 +213,14 @@ async function external(
   const diagnostics = validateProfile(data, { builtins: BUILTIN_CONVENTIONS, secure: true });
   print(io, diagnostics);
   if (errorsOf(diagnostics).length > 0) return 1;
-  const { code } = await io.exec("openapi-generator-cli", known.args(file, out), {
-    env: { OPENAPI_GENERATOR_VERSION: version },
-  });
+  // The npm wrapper pins its JAR with `version-manager set` (OPENAPI_GENERATOR_VERSION belongs to the separate bash
+  // launcher script), so the pin is set first and the generation never runs on whatever version happens to be installed.
+  const pin = await io.exec("openapi-generator-cli", ["version-manager", "set", version], {});
+  if (pin.code !== 0) {
+    io.err(`${generator}: could not pin openapi-generator-cli to ${version} (exit ${pin.code})\n`);
+    return 1;
+  }
+  const { code } = await io.exec("openapi-generator-cli", known.args(file, out), {});
   if (code !== 0) io.err(`${generator}: openapi-generator-cli exited with ${code}\n`);
   return code === 0 ? 0 : 1;
 }

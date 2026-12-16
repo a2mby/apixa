@@ -22,6 +22,7 @@ function fakeIo(
   let out = "";
   let err = "";
   let exitCode = 0;
+  let failFrom = 0; // 1-based index of the first exec call that fails; 0 means none after failExec
   const io: CliIo = {
     out: (text) => void (out += text),
     err: (text) => void (err += text),
@@ -33,7 +34,7 @@ function fakeIo(
     mkdir: async (path) => void made.push(path),
     exec: async (command, args, options) => {
       ran.push({ command, args, env: options.env });
-      return { code: exitCode };
+      return { code: failFrom > 0 && ran.length >= failFrom ? 3 : exitCode };
     },
     importModule: async (path) => {
       if (!(path in modules)) throw new Error(`cannot import ${path}`);
@@ -52,6 +53,7 @@ function fakeIo(
       return err;
     },
     failExec: () => void (exitCode = 3),
+    failFrom: (call: number) => void (failFrom = call),
   };
 }
 
@@ -193,8 +195,11 @@ describe("external generators", () => {
     expect(world.ran).toEqual([
       {
         command: "openapi-generator-cli",
+        args: ["version-manager", "set", "7.10.0"],
+      },
+      {
+        command: "openapi-generator-cli",
         args: ["generate", "-i", "store.yaml", "-g", "python", "-o", "client"],
-        env: { OPENAPI_GENERATOR_VERSION: "7.10.0" },
       },
     ]);
   });
@@ -236,9 +241,22 @@ describe("external generators", () => {
     expect(world.ran).toEqual([]);
   });
 
-  it("reports the tool's own failure", async () => {
+  it("does not generate when the pin fails", async () => {
     const world = fakeIo({ "store.yaml": fixture("store", "yaml") });
     world.failExec();
+    expect(
+      await runCli(
+        ["external", "php", "store.yaml", "--out", "c", "--generator-version", "7.10.0"],
+        world.io,
+      ),
+    ).toBe(1);
+    expect(world.ran).toHaveLength(1);
+    expect(world.err).toContain("could not pin");
+  });
+
+  it("reports the tool's own failure", async () => {
+    const world = fakeIo({ "store.yaml": fixture("store", "yaml") });
+    world.failFrom(2);
     expect(
       await runCli(
         ["external", "php", "store.yaml", "--out", "c", "--generator-version", "7.10.0"],

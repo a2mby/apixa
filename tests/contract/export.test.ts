@@ -272,6 +272,58 @@ describe("exportOpenApi: what cannot be exported is reported, never dropped", ()
     expect(codes(run(alone))).not.toContain("APX312");
   });
 
+  it("refuses a paginated operation: its wire envelope is not a schema (APX313)", () => {
+    const client = api({}, { paginationConfig: { strategy: "page" } });
+    const result = run(client);
+    expect(result.document).toBeUndefined();
+    expect(result.diagnostics.find((d) => d.code === "APX313")?.pointer).toBe(
+      "/resources/users/operations/getAll",
+    );
+    expect(run(client, { ...overlay, skip: ["users.getAll"] }).document).toBeDefined();
+  });
+
+  it("refuses a response that is not JSON, instead of exporting a bodiless success (APX314)", () => {
+    const client = api(
+      {},
+      {
+        operations: {
+          getAll: true,
+          getById: true,
+          report: {
+            method: "GET",
+            path: "/report",
+            responseType: "text",
+            schema: { error: false },
+          },
+        },
+      },
+    );
+    const result = run(client);
+    expect(result.document).toBeUndefined();
+    expect(result.diagnostics.find((d) => d.code === "APX314")?.pointer).toBe(
+      "/resources/users/operations/report",
+    );
+  });
+
+  it("refuses an operation that may send multipart, because the resource has file fields (APX315)", () => {
+    const client = api({}, { fileFields: ["avatar"] });
+    const result = run(client);
+    expect(result.document).toBeUndefined();
+    expect(result.diagnostics.filter((d) => d.code === "APX315").length).toBeGreaterThan(0);
+  });
+
+  it("refuses an array query parameter when the query array format is not the default (APX316)", () => {
+    const tags = z.object({ tag: z.array(z.string().max(20)).max(10) });
+    const operations = {
+      getAll: true,
+      getById: true,
+      byTag: { method: "GET", path: "/by-tag", schema: { query: tags, response: z.array(User) } },
+    };
+    const comma = api({ queryArrayFormat: "comma" }, { operations });
+    expect(codes(run(comma))).toContain("APX316");
+    expect(codes(run(api({}, { operations })))).not.toContain("APX316");
+  });
+
   it("refuses a query schema that is not an object", () => {
     const client = api(
       {},
