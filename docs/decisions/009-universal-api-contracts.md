@@ -171,14 +171,20 @@ these gaps is a conformance fix before release, not a profile change. Two incons
 are resolved in favor of the profile code: `externalDocs` is valid only inside a schema, and `x-apixa.resource` is required on
 every operation (the profile never infers it).
 
-### Answers to the questions of the first draft
+### Answers to the questions of the first draft, and the choices that applying them required
 
-| Q   | Decision                                                                                                                                                                                                                                                                                                                                                                     |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Q-1 | **Vendor extensions** other than `x-apixa` are accepted and preserved as opaque metadata at the locations where OpenAPI 3.1 allows them. Unknown keys **inside** `x-apixa` are rejected, `x-apixa` is accepted at the document and an operation only, and the prefix `x-apixa-` is reserved. Every JSON-data and security restriction still applies to an extension's value. |
-| Q-2 | **Identifier restrictions** are replaced by deterministic TypeScript **name mangling** at generation. The original contract names and every wire name are preserved, a collision between two mangled names is an explicit diagnostic, and the Core safety restrictions (`__proto__`, `constructor`, `prototype`, `preset`) are not weakened.                                 |
-| Q-3 | **Resource inference** is rejected for profile 1.0: `x-apixa.resource` is required.                                                                                                                                                                                                                                                                                          |
-| Q-4 | **Dialects.** The OpenAPI 3.1 base dialect and the JSON Schema 2020-12 dialect identifiers are accepted in `$schema` and `jsonSchemaDialect` as aliases, with exact semantics; every other dialect is rejected.                                                                                                                                                              |
+| Q    | Decision                                                                                                                                                                                                                                                                                                                                                                     |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Q-1  | **Vendor extensions** other than `x-apixa` are accepted and preserved as opaque metadata at the locations where OpenAPI 3.1 allows them. Unknown keys **inside** `x-apixa` are rejected, `x-apixa` is accepted at the document and an operation only, and the prefix `x-apixa-` is reserved. Every JSON-data and security restriction still applies to an extension's value. |
+| Q-2  | **Identifier restrictions** are replaced by deterministic TypeScript **name mangling** at generation. The original contract names and every wire name are preserved, a collision between two mangled names is an explicit diagnostic, and the Core safety restrictions (`__proto__`, `constructor`, `prototype`, `preset`) are not weakened.                                 |
+| Q-3  | **Resource inference** is rejected for profile 1.0: `x-apixa.resource` is required.                                                                                                                                                                                                                                                                                          |
+| Q-4  | **Dialects.** The OpenAPI 3.1 base dialect and the JSON Schema 2020-12 dialect identifiers are accepted in `$schema` and `jsonSchemaDialect` as aliases, with exact semantics; every other dialect is rejected.                                                                                                                                                              |
+| Q-13 | **Execution-policy words** (decision 8's rule that a contract never describes execution) also apply inside the value of a vendor extension. Loosening it later is a MINOR change, tightening it a MAJOR one.                                                                                                                                                                 |
+| Q-14 | **The values of the inert `envelope` and `pagination`** are validated in 1.0.0, because tightening them after release would be a MAJOR change.                                                                                                                                                                                                                               |
+| Q-15 | **The prefix `x-apixa-` is reserved** and rejected, so that a later MINOR can define such a field.                                                                                                                                                                                                                                                                           |
+| Q-16 | **"Released"** (O-7) means: the owner publishes the first `apixa` version whose reader and generator claim conformance to profile 1.0.0.                                                                                                                                                                                                                                     |
+| Q-17 | **Names** use `A-Z a-z 0-9 _ . -`, the OpenAPI component-name set, which narrows `operationId`. Widening it later is a MINOR change.                                                                                                                                                                                                                                         |
+| Q-18 | **The names that mangling avoids** are frozen with the algorithm, and a generator declares no other module-level name.                                                                                                                                                                                                                                                       |
 
 ## Consequences
 
@@ -194,7 +200,7 @@ every operation (the profile never infers it).
 ## Open questions (genuinely unresolved)
 
 The numbers are the ones the specification in `docs/contracts/` refers to. **Q-1 to Q-4 of the first draft were answered on
-2026-12-16** (see above) and are not repeated; their numbers are not reused. **Q-5 to Q-12 are still open and nothing in the
+2026-12-16**, and Q-13 to Q-18, raised while applying them, were decided the same day (see above); they are not repeated and their numbers are not reused. **Q-5 to Q-12 are still open and nothing in the
 specification resolves or approximates them.**
 
 - **Q-5.** How to reconcile Core's `schema.error` application to every non-2xx status with per-status response schemas.
@@ -205,14 +211,3 @@ specification resolves or approximates them.**
 - **Q-10.** When to revisit OpenAPI 3.2 and which of its constructs Apixa wants.
 - **Q-11.** The replacement for `openapi-typescript` if the exit criterion is not met.
 - **Q-12.** How much OpenAPI interoperability ships, and when.
-
-**Raised on 2026-12-16** while applying the decisions above. None is approved. Each is written into the specification as a
-**provisional** rule in the more conservative direction, and each has a recommendation in
-[traceability.md](../contracts/traceability.md#decisions-requested).
-
-- **Q-13.** Whether the execution-policy rule applies inside the opaque value of a vendor extension (provisionally yes).
-- **Q-14.** Whether the values of the inert `envelope` and `pagination` are validated in 1.0.0 (provisionally yes).
-- **Q-15.** Whether the prefix `x-apixa-` is reserved, which Q-1 does not say (provisionally yes).
-- **Q-16.** What "released" means in decision O-7 (provisionally: the owner publishes the first `apixa` version that claims conformance).
-- **Q-17.** Whether `operationId` and the other names are narrowed to `A-Z a-z 0-9 _ . -` (provisionally yes).
-- **Q-18.** Whether the list of names that mangling avoids is frozen with the algorithm (provisionally yes).
