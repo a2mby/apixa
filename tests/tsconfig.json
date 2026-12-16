@@ -17,6 +17,7 @@
       "apixa/react": ["../src/react/index.ts"],
       "apixa/react/advanced": ["../src/react/advanced.ts"],
       "@apixa/core": ["../packages/core/src/index.ts"],
+      "@apixa/contract/bin": ["../packages/contract/src/bin.ts"],
       "@apixa/contract/node": ["../packages/contract/src/node.ts"],
       "@apixa/contract": ["../packages/contract/src/index.ts"],
       "@apixa/internal-shared": ["../packages/internal/shared/src/index.ts"],

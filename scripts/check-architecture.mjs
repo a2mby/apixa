@@ -56,10 +56,17 @@ const PACKAGES = {
     external: ["yaml", "ajv", "ajv-formats", "esbuild", "openapi-typescript", "typescript"],
     publishable: false,
   },
-  // The facade is the repository root package. It may only re-export the public packages.
+  // The facade is the repository root package. It may only re-export the public packages, and `src/cli.ts` starts the
+  // `apixa` bin from the contract package (nothing else of the contract package is public).
   apixa: {
     dir: ".",
-    workspace: ["@apixa/core", "@apixa/mocking", "@apixa/react", "@apixa/validation"],
+    workspace: [
+      "@apixa/core",
+      "@apixa/mocking",
+      "@apixa/react",
+      "@apixa/validation",
+      "@apixa/contract",
+    ],
     external: [],
     publishable: true,
   },
@@ -92,7 +99,10 @@ const REACT_FREE_ENTRIES = {
 };
 const REACT_RUNTIME = /^(react|react-dom)(\/|$)/;
 /** The only entry allowed to reach Node built-ins. */
-const NODE_ENTRIES = { "@apixa/mocking": ["src/node.ts"], "@apixa/contract": ["src/node.ts"] };
+const NODE_ENTRIES = {
+  "@apixa/mocking": ["src/node.ts"],
+  "@apixa/contract": ["src/node.ts", "src/bin.ts"],
+};
 const FRAMEWORK_PACKAGES =
   /^(react|react-dom|react-native|vue|@angular\/.*|svelte|solid-js|next|@tanstack\/.*)(\/|$)/;
 /** Non-source repo-root directory that Mocking may reach by relative path (JSON fixtures). */
@@ -630,7 +640,7 @@ for (const [name, dir] of builtDirs) {
       if (
         name === "apixa" &&
         !isBuiltin(spec) &&
-        !/^(react|react-dom|@tanstack\/react-query|zod)(\/|$)/.test(spec)
+        !/^(react|react-dom|@tanstack\/react-query|zod|yaml)(\/|$)/.test(spec)
       ) {
         fail("facade-dist", `${rel(file)} imports an undeclared external ${spec}`);
       }

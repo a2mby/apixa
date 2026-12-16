@@ -77,6 +77,9 @@
       "import": "./dist/react/advanced.js"
     }
   },
+  "bin": {
+    "apixa": "./dist/cli.js"
+  },
   "files": [
     "dist"
   ],
@@ -92,7 +95,7 @@
     "typecheck": "pnpm --filter @apixa/core typecheck && pnpm --filter @apixa/internal-shared typecheck && pnpm --filter @apixa/mocking typecheck && pnpm --filter @apixa/react typecheck && pnpm --filter @apixa/validation typecheck && pnpm --filter @apixa/contract typecheck && node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit -p tests/tsconfig.json",
     "test": "pnpm ai:test && vitest run",
     "consumer:local": "node scripts/local-package-consumer.mjs",
-    "verify:consumers": "node scripts/mocking-consumer.mjs && node scripts/verify-react-consumers.mjs && node scripts/verify-unified-consumer.mjs && node scripts/verify-type-consumers.mjs",
+    "verify:consumers": "node scripts/mocking-consumer.mjs && node scripts/verify-react-consumers.mjs && node scripts/verify-unified-consumer.mjs && node scripts/verify-type-consumers.mjs && node scripts/verify-cli-consumer.mjs",
     "verify:browser": "node scripts/verify-browser.mjs",
     "verify:edge": "node scripts/verify-edge.mjs",
     "verify:publish": "node scripts/verify-publish-readiness.mjs",
@@ -108,7 +111,8 @@
   "peerDependencies": {
     "@tanstack/react-query": "^5.90.1",
     "react": "^18.0.0 || ^19.0.0",
-    "zod": "^4.0.0"
+    "zod": "^4.0.0",
+    "yaml": "^2.5.0"
   },
   "peerDependenciesMeta": {
     "@tanstack/react-query": {
@@ -118,6 +122,9 @@
       "optional": true
     },
     "zod": {
+      "optional": true
+    },
+    "yaml": {
       "optional": true
     }
   },

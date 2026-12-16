@@ -1,9 +1,8 @@
 import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { errorsOf, formatDiagnostic, type Diagnostic } from "../diagnostics.js";
-import { exportClient, type ExportOverlay } from "../export/export.js";
+import { runExportCommand } from "./export-cli.js";
 import { formatOf, loadContractBytes } from "../load.js";
 import { validateProfile } from "../reader/profile.js";
-import { loadYaml } from "../yaml.js";
 import { generateClient } from "./generate.js";
 
 /** Everything the command layer touches outside memory, so each command runs against a fake in tests. */
@@ -30,7 +29,7 @@ const USAGE = [
   "usage:",
   "  validate <contract.yaml|.yml|.json>...",
   "  generate <contract> --out <dir> [--name <identifier>] [--allow-unbounded]",
-  "  export <module> --out <contract.yaml|.json> [--export <name>] [--overlay <file.json>] [--accept-wire-hazards]",
+  "  export <module> [-o <contract.yaml|.json|->] [--format json|yaml] [--export <name>] [--overlay <file>] [--accept-wire-hazards]",
   "  external <generator> <contract> --out <dir> --generator-version <x.y.z>",
 ].join("\n");
 
@@ -149,46 +148,6 @@ async function generate(
   return 0;
 }
 
-async function serialize(path: string, document: unknown): Promise<string> {
-  if (/\.json$/i.test(path)) return `${JSON.stringify(document, null, 2)}\n`;
-  const yaml = await loadYaml();
-  if (!yaml) throw new Error('writing YAML needs the optional peer "yaml"; use a .json output');
-  return yaml.stringify(document, { version: "1.2", schema: "core", sortMapEntries: true });
-}
-
-async function exportCommand(
-  io: CliIo,
-  [file]: string[],
-  options: Map<string, string | true>,
-): Promise<ExitCode> {
-  const out = options.get("--out");
-  if (!file || typeof out !== "string") return (io.err(`${USAGE}\n`), 2);
-  let overlay: ExportOverlay = {};
-  const overlayPath = options.get("--overlay");
-  if (typeof overlayPath === "string") {
-    const loaded = await readContract(io, overlayPath);
-    if (!loaded) return 1;
-    overlay = loaded as ExportOverlay;
-  }
-  if (options.has("--accept-wire-hazards")) overlay = { ...overlay, acceptWireHazards: true };
-  const exports = await io.importModule(file);
-  const named = options.get("--export");
-  const client = (typeof named === "string" ? exports[named] : (exports.default ?? exports.api)) as
-    object | undefined;
-  if (!client || typeof client !== "object") {
-    io.err(
-      `${file}: export a defineApi() client as the default export, as "api", or name it with --export\n`,
-    );
-    return 2;
-  }
-  const { document, diagnostics } = exportClient(client, overlay);
-  print(io, diagnostics);
-  if (!document) return 1;
-  await io.writeFile(out, await serialize(out, document));
-  io.out(`exported ${out}\n`);
-  return 0;
-}
-
 async function external(
   io: CliIo,
   [generator, file]: string[],
@@ -225,7 +184,7 @@ async function external(
   return code === 0 ? 0 : 1;
 }
 
-/** Runs one command. An internal function: Apixa publishes no `bin` yet. */
+/** Runs one command. Internal: the published `apixa` bin runs only `export` (see `runExportCommand`). */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCode> {
   const [command, ...rest] = argv;
   const { positional, options } = flags(rest);
@@ -235,7 +194,7 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
     case "generate":
       return generate(io, positional, options);
     case "export":
-      return exportCommand(io, positional, options);
+      return runExportCommand(rest, io);
     case "external":
       return external(io, positional, options);
     default:
