@@ -13,7 +13,7 @@ Only check a criterion when implementation and verification evidence exist.
 
 - [ ] Per-status error schemas validate a non-2xx body by its status, range or default, and report a mismatch as the error-phase schema error.
 - [ ] A Core API description of a built client is returned as plain, serializable data, and never contains a transport, token provider, middleware or secret.
-- [ ] The all-errors option is opt-in, reports every issue up to a documented cap, and the default stays first-error.
+- [ ] The all-errors outcome of ADR 013 is implemented as the owner decides: Core reports every issue a validator returns up to its cap of 20 (already true), and any opt-in lives where the ADR puts it (the generated validators, by default), with the cap and the per-phase behavior pinned by tests.
 
 ## Compatibility
 
