@@ -14,6 +14,7 @@ Architecture decision records. Each file is Context, Decision, and Consequences.
 | 008 | [Unified advanced settings](./008-unified-advanced-settings.md)            | One `settings` input resolved through the existing layer rules                                                    |
 | 009 | [Universal API contracts](./009-universal-api-contracts.md)                | Accepted (spike only): a restricted OpenAPI 3.1 contract drives generated types, validators and `defineApi()`     |
 | 010 | [Two-way OpenAPI contracts](./010-two-way-openapi-contracts.md)            | Accepted direction, nothing implemented: `defineApi()` exports OpenAPI and a contract imports; Core changes first |
+| 011 | [Per-status error schemas](./011-per-status-error-schemas.md)              | Proposed, nothing implemented: `schema.error` takes a status map (exact, range, `default`); additive              |
 | 012 | [Core API description](./012-core-api-description.md)                      | Proposed, nothing implemented: `describeApi(client)` returns the resolved definition; additive                    |
 | 013 | [All validation errors](./013-all-validation-errors.md)                    | Proposed, nothing implemented: Core already reports every issue; the opt-in belongs to generated validators       |
 
