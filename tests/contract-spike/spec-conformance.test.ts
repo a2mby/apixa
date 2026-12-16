@@ -596,7 +596,7 @@ describe("the specification documents cannot drift", () => {
 
   it("the Phase 3 plan assigns every gap of traceability.md to a work package", () => {
     const gaps = [...body.traceability!.matchAll(/^\|\s*GAP-(\d+)\s/gm)].map((m) => Number(m[1]));
-    expect(gaps.length).toBe(22);
+    expect(gaps.length).toBe(23);
     const covered = new Set<number>();
     // only the "Closes" cells of the work-package rows count, not a sentence that mentions the whole range
     const rows = body[PLAN]!.split("\n").filter((l) => /^\| WP-\d+\s+\|/.test(l));
@@ -1862,6 +1862,19 @@ describe("name mangling (Q-2, NAM-1 to NAM-8): the reference algorithm and the v
     expect(mangle("class")).toBe(mangle("class_"));
     expect(mangle("1")).toBe(mangle("_1"));
     expect(mangle("User-Id")).toBe("User_Id");
+  });
+
+  it("GAP-23: the Phase 1 generator emits one error union per resource and no per-status map (RSP-9 to RSP-12)", () => {
+    const edge = JSON.parse(text("tests/contract-spike/fixtures/edge.apixa.json"));
+    const { plan } = planContract(edge, planOptions);
+    const union = plan!.derived.find((d) => d.name === "items_error")!;
+    // every declared error status, `default` and the empty body are members of ONE anyOf
+    expect(union.schema.anyOf.length).toBeGreaterThan(2);
+    expect(union.schema.anyOf).toContainEqual({ type: "null" });
+    // and the emitted module hands Core that single validator, not a status map
+    const module = emitApiModule(plan!, planOptions);
+    expect(module).toMatch(/error:\s*ItemsErrorSchema/);
+    expect(module).not.toMatch(/error:\s*\{/);
   });
 
   it("the Phase 1 generator mangles nothing: it cannot detect these collisions (GAP-22)", () => {
