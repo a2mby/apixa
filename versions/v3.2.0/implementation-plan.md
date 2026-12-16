@@ -1,0 +1,30 @@
+# v3.2.0 — Implementation plan
+
+Each step is committed and pushed on its own inside the single pull request, in this order. Tick a box only
+with a passing test or a recorded run.
+
+## Ordered steps
+
+1. [x] **Package.** `packages/contract`, architecture rules, aliases, typecheck and build wiring, optional peers.
+2. [x] **Loader, canonical form, diagnostics** (WP-1 to WP-3): JSON and YAML text to data with pointers, RFC 8785 and the digest. (Reader diagnostics get their pointers in step 3.)
+3. [ ] **Profile reader** (WP-4): the specification's profile with pointer-carrying diagnostics.
+4. [ ] **Planner and generator** (WP-5): mangling, per-status error map, validators, types, the emitted module.
+5. [ ] **Exporter**: `describeApi` to OpenAPI 3.1 with an overlay and diagnostics.
+6. [ ] **Internal command layer**: `validate`, `export`, `generate`, external generator wrapper (fake executor).
+7. [ ] **Round trip**: export, import, `tsc` and runtime checks as one gating test.
+8. [ ] **Docs and specification**: rules that moved from `F` to `E`, gap pins converted, living docs.
+
+## Design boundaries
+
+- The package imports Core; Core never imports it. `yaml`, `ajv`, `esbuild`, `openapi-typescript` and
+  TypeScript are optional peers, loaded only on the code paths that need them.
+- The decisions about what a contract means live in pure modules (reader, planner, exporter) that run without
+  any of those tools. I/O and tool wrappers are thin.
+- The exporter takes everything Core does not know (success status, descriptions, security) from an explicit
+  overlay. No overlay means no such metadata; it never guesses.
+- `readOnly` / `writeOnly`, multipart, 3.2 and header parameters are refused with a diagnostic.
+
+## Non-steps
+
+No `apixa` export, subpath or `bin`; no Core change; no release; no new package other than
+`@apixa/contract`; no template change.
