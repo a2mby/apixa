@@ -30,7 +30,7 @@ milestone is decided with the owner.
   proposed in its ADR, not by changing what a client exposes.
 - The description is plain, serializable data and never carries a transport, a token provider, middleware
   or a secret.
-- All-errors stays bounded by a cap on issues; the ADR decides where the cap lives (see the touch areas).
+- All-errors stays bounded by a cap on issues. Core already reports every issue a validator returns, up to 20 on the error; ADR 013 decides whether anything is added.
 - Q-6 is already answered for Core: `schema.body` on an operation overrides the derived `create`,
   `update` and `patch` body type (`tests/core/schema-types.test.ts`). It is operation-level only, because
   a resource `schema` rejects `body`. The ADR for the exporter and generator uses this, and does not need
@@ -40,10 +40,9 @@ milestone is decided with the owner.
 
 Design steps: `docs/decisions/`, `docs/story.md`, `docs/contracts/`. Implementation steps, once each ADR
 is approved: `packages/core/src/{types,operation,request,errors}/`, `src/` for any approved export, `tests/core/`,
-`docs/conventions.md` and the guides. Each issue records its narrower file and test list. The
-100-issue cap that ADR 009 and ADR 010 call "the adapter's cap" exists today only in the unpublished
-spike (`tests/contract-spike/support/standard-schema-adapter.ts`, `maxIssues: 100`), not in Core or
-`packages/validation`; the all-errors ADR must say where the cap lives in shipped code.
+`docs/conventions.md` and the guides. Each issue records its narrower file and test list. Core
+already caps the issues kept on `SchemaValidationError` at 20 (`MAX_VIOLATIONS`); the unpublished spike's adapter
+(`tests/contract-spike/support/standard-schema-adapter.ts`) caps at 100. ADR 013 settles which applies where.
 
 ## Non-steps
 
