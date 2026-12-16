@@ -7,6 +7,10 @@ production contract compiler. The owner approved further decisions on 2026-12-16
 written: they are recorded in "Decisions approved after the Phase 2 specification" below and bind the specification, not the
 spike. Questions that are genuinely unresolved are listed at the end.
 
+> **Amended by [ADR 010](./010-two-way-openapi-contracts.md) (2026-12-16).** The direction is now two-way: `defineApi()` exports
+> OpenAPI first, and a contract imports as a typed client. ADR 010 answers Q-5, Q-6, Q-7, Q-11 and Q-12, amends decision 4
+> (`allErrors`) and makes decisions 5 and 7 staged instead of permanent. The profile decisions of this record stay.
+
 ## Context
 
 Apixa 3.0.0 defines an API through `defineApi()`. That definition is TypeScript only: the built client keeps no

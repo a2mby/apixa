@@ -20,7 +20,9 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 ## Current
 
-**[v3.0.0](./v3.0.0/)** — coordinated Core architecture overhaul; stable `3.0.0` is published on npm.
+**[v3.1.0](./v3.1.0/)** — Core prerequisites for two-way OpenAPI contracts ([ADR 010](../docs/decisions/010-two-way-openapi-contracts.md)); started, nothing implemented. Capped at `3.1.0` by the owner.
+
+Previous: [v3.0.0](./v3.0.0/) — coordinated Core architecture overhaul; stable `3.0.0` is published on npm.
 
 Previous in-progress work: [v1.9.0](./v1.9.0/) — live pagination and DX fixes; not completed or shipped.
 
@@ -31,6 +33,7 @@ an unchecked frozen box is not inferred as passed.
 
 | Version | Status                                                                                | Topic                                                |
 | ------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| v3.1.0  | Started; design ADRs pending owner approval; nothing implemented, not released        | Core prerequisites for two-way OpenAPI contracts     |
 | v3.0.0  | Stable `3.0.0` published on npm `latest` (after `3.0.0-rc.0` / `3.0.0-rc.1`)          | Coordinated Core architecture overhaul               |
 | v1.9.0  | Carried forward into v3 where applicable; not released separately                     | DX and bug fixes, starting with live pagination      |
 | v1.8.1  | Environment verified locally; PR CI and owner sign-off remain delivery gates          | Laravel/PostgreSQL/MongoDB playground                |

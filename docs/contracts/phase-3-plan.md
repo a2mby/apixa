@@ -2,6 +2,8 @@
 
 > **Status: plan, not started (Apixa v4, M1 Phase 3).** Nothing in this plan is built. No loader, parser, generator, CLI, Core change, package or dependency exists, `apixa@3.0.0` does not read contracts, and no v4 version folder exists: it is created only when the milestone starts ([versions/README.md](../../versions/README.md)). This page says what Phase 3 must deliver against the specification and what must be true before anything built from it is called ready for production. It is a plan, not a commitment of dates.
 
+> **Re-ordered by [ADR 010](../decisions/010-two-way-openapi-contracts.md) (2026-12-16).** Core changes (per-status errors, an API description, the all-errors option, the security prerequisites) come first, then the `defineApi()` to OpenAPI export, and only then the import work packages below, re-scoped for plain `.yaml` files. Q-5, Q-6, Q-7, Q-11 and Q-12 are answered in ADR 010; read this plan with that record.
+
 The specification it implements is [specification-v1.md](./specification-v1.md) and its companions. The evidence so far is the unpublished [Phase 1 spike](../../tests/contract-spike/README.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 ([traceability.md](./traceability.md#approved-decisions)); this plan reflects every one of them.
 
 ## What Phase 3 builds
