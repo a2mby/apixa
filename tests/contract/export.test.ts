@@ -30,7 +30,7 @@ function api(extra: Record<string, unknown> = {}, resource: Record<string, unkno
           search: {
             method: "GET",
             path: "/search",
-            schema: { query: Search, response: z.array(User), error: { 404: false } },
+            schema: { query: Search, response: z.array(User), error: false },
           },
         },
         ...resource,
@@ -89,8 +89,8 @@ describe("exportOpenApi: a defineApi() definition becomes an OpenAPI 3.1 documen
         schema: { type: "integer", minimum: -9007199254740991, maximum: 9007199254740991 },
       },
     ]);
-    // `false` means "not validated", which a contract says by leaving the status out
-    expect(Object.keys(search.responses).sort()).toEqual(["2XX", "default"]);
+    // `error: false` turns every error off, so no error response is declared
+    expect(Object.keys(search.responses)).toEqual(["2XX"]);
   });
 
   it("uses the overlay for metadata and the success status, and nothing else", () => {
@@ -245,6 +245,31 @@ describe("exportOpenApi: what cannot be exported is reported, never dropped", ()
       { schema: { response: old }, operations: { getAll: true, getById: true } },
     );
     expect(run(client).diagnostics.find((d) => d.code === "APX304")?.message).toContain("old");
+  });
+
+  it("refuses `false` for a status while a wider entry would validate it (APX312)", () => {
+    const client = api(
+      {},
+      {
+        operations: {
+          getAll: true,
+          getById: { schema: { error: { 404: false, default: Problem } } },
+        },
+      },
+    );
+    const result = run(client);
+    expect(result.document).toBeUndefined();
+    expect(result.diagnostics.find((d) => d.code === "APX312")?.pointer).toBe(
+      "/resources/users/operations/getById/schema/error/404",
+    );
+    const alone = api(
+      {},
+      {
+        schema: { response: User },
+        operations: { getAll: true, getById: { schema: { error: { 404: false } } } },
+      },
+    );
+    expect(codes(run(alone))).not.toContain("APX312");
   });
 
   it("refuses a query schema that is not an object", () => {

@@ -56,6 +56,7 @@ export const EXPORT_CODES = {
   APX309: "two operations share one method and path",
   APX310: "info was not given: placeholders are used",
   APX311: "a builtin does not use its conventional method or path",
+  APX312: "a status is not validated (false) while a wider entry (a range or default) validates it",
 } as const;
 
 const SCHEMA_KEYS_WITH_VIEWS = new Set(["readOnly", "writeOnly"]);
@@ -171,9 +172,26 @@ function errorResponses(
   out: Diagnostic[],
 ): Record<string, Json> {
   const responses: Record<string, Json> = {};
+  const keys = Object.keys(entries ?? {});
   for (const [key, schema] of Object.entries(entries ?? {})) {
-    // `false` means "this status is not validated", which a contract says by not declaring the status (RSP-11)
-    if (schema === false) continue;
+    // `false` means "this status is not validated", which a contract says by not declaring the status (RSP-11). That
+    // only holds while no wider entry exists: a declared `default` or range would validate the status after all.
+    if (schema === false) {
+      const wider = /^\d{3}$/.test(key)
+        ? [`${key[0]}XX`, "default"].filter((k) => keys.includes(k) && entries![k] !== false)
+        : key !== "default" && keys.includes("default") && entries!.default !== false
+          ? ["default"]
+          : [];
+      if (wider.length > 0)
+        out.push(
+          diagnostic(
+            "APX312",
+            `status ${key} is not validated (false) but ${wider.join(" and ")} is: a contract cannot say "everything else, except ${key}". Remove the ${key} entry, or the wider one`,
+            [...at, key],
+          ),
+        );
+      continue;
+    }
     const json = toJsonSchema(schema, "output", [...at, key], out);
     if (!json) continue;
     responses[key] = {
