@@ -12,6 +12,26 @@ Only `apixa` is published (ESM, Node.js >=22). The current stable release is `ap
 names are for development; the public distribution imports none of those names. The facade in
 `src/` only re-exports canonical implementations, compiled together into shared runtime chunks.
 
+## Command line
+
+`apixa` publishes one `bin`, `apixa`, with one command (v3.3.0, **implemented**, not yet released):
+
+```text
+apixa export <file> [-o <path|->] [--format json|yaml] [--export <name>] [--overlay <file>] [--accept-wire-hazards]
+```
+
+It loads `<file>` (TypeScript through Node's own type stripping, so Node 22.18 or later; JavaScript on any Node), takes
+the `defineApi()` client from its default export (otherwise the export named `api`, or `--export <name>`), and writes it as
+an OpenAPI 3.1 document: `openapi.json` next to the file by default, `-o <path>` elsewhere, `-o -` to stdout (the status
+line and diagnostics go to stderr). `--format yaml`, or a `.yaml` name, needs the optional peer `yaml`. Exit codes: 0 done,
+1 the file or the export has an error, 2 the command line is wrong. Run the `apixa` the file imports (`npx apixa` inside the
+project): the command reads the client through its own copy of Core, so a global install beside a local one cannot
+recognise the client. Node's type stripping needs relative imports with their `.ts` extension and no enums or namespaces.
+
+This is not a library export: nothing new is importable from `apixa`. `validate`, `generate` and the external generators stay
+internal ([ADR 010](./decisions/010-two-way-openapi-contracts.md), D3 still proposed). The gates G-4 and G-5 of the
+[Phase 3 plan](./contracts/phase-3-plan.md) are not met.
+
 ## Entry points
 
 | Import path                                                                                        | Exposes                                                                                                                                      | Loads React/TanStack? | Side effect |
