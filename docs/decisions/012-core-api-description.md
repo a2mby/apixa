@@ -1,6 +1,8 @@
 # 012 — Core API description
 
-Status: **proposed, awaiting owner approval; nothing implemented.** Design ADR for issue
+Status: **accepted at its proposed values** (the owner merged the pull request; D-1 to D-5 were not answered one by one, so
+they stand as proposed; D-1 accepts a client only, not a resource client). **Implemented** in
+[#188](https://github.com/a2mby/apixa/issues/188). Design ADR for issue
 [#179](https://github.com/a2mby/apixa/issues/179), the second Core prerequisite of
 [ADR 010](./010-two-way-openapi-contracts.md). Part of milestone [v3.1.0](../../versions/v3.1.0/). It must stay **additive**
 (the owner capped the milestone at `3.1.0`). The public name below is a **proposal for owner approval** (decision B1), not a

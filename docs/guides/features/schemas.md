@@ -134,6 +134,41 @@ A plain object of Zod schemas becomes `z.object(...)`, nested objects included. 
 arrays, primitives, unions, nullable, files (`z.instanceof(File)`), blobs and streams. Install `zod`
 (`^4`) yourself; it is an optional peer dependency used only by this entry.
 
+## Describing a client
+
+`describeApi(client)` returns what a client built by `defineApi()` or `defineApis()` declares, for
+tooling such as an OpenAPI exporter. It is plain data plus the validator objects you passed, so a tool
+can read a path or call `~standard.jsonSchema` on a schema. It is frozen, built once and the same
+object on every call; anything else throws a `ConfigError`.
+
+```ts
+import { defineApi, describeApi } from "apixa";
+
+const api = defineApi({
+  baseURL: "https://api.example.com",
+  resources: { users: { path: "/users" } },
+});
+
+const description = describeApi(api);
+description.resources.users?.operations.getById;
+// { source: "declarative", builtin: true, kind: "read", method: "GET", path: "/users/:id",
+//   pathParams: ["id"], hasBody: false, schema: { entity: { schema, mode: "entity" }, error }, wire, ... }
+```
+
+- Per resource: `path`, `idKey`, `mocked`, the entity schema, the resource error schemas and the file
+  field names. Per operation: method, full path template, path parameter names, `hasBody`, the `body`,
+  `query`, `response`, entity and merged `error` schemas, the pagination strategy name and the
+  idempotency header name. A mocked resource describes like a live one, with `mocked: true` and no data.
+- A function operation (`{ kind, run }`) appears as `source: "function"` with only its name and kind:
+  its requests are built in your code, so Core does not guess a method, path or schema.
+- `wire` has flags only: `unwrap`, `parse` and `validate`, and `requestKeys` / `responseKeys` for key
+  transforms. They say that Core reshapes the body or renames keys, so the declared schemas are not
+  exactly what travels on the wire.
+- It never carries the transport, middleware, hook or transform functions, header values, tokens, mock
+  data or a secret. `baseURL` is its origin and path only.
+- Core does not know a success status code, path parameter types, security schemes or descriptions.
+  A resource typed only by a TypeScript type has no runtime schema to describe.
+
 ## Mock handlers
 
 A custom operation's `mock` handler runs after validation, so it receives the parsed body and query.

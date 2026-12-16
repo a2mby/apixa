@@ -4,6 +4,7 @@ import { MockFileStorage, type MockStore } from "../mock/index.js";
 import type { ClientRuntime } from "../request/index.js";
 import { createFetchTransport } from "../transport/fetch.js";
 import type { Transport } from "../types/transport.js";
+import { rememberDescription, type ResourceDescription } from "./describe.js";
 import { createResourceClient } from "./resource-client.js";
 import {
   mergeSerialization,
@@ -50,6 +51,7 @@ export function buildClient(
 
   const client: Record<string, Record<string, unknown>> = {};
   const all: MockEntry[] = [];
+  const described: Record<string, ResourceDescription> = {};
   for (const [name, definition] of Object.entries(config.resources)) {
     validateResource(name, definition);
     const built = createResourceClient(runtime, {
@@ -60,6 +62,7 @@ export function buildClient(
     });
     const resource = Object.freeze(built.client);
     rememberSettings(resource, built.inspection);
+    described[name] = built.description;
     if (built.store) {
       const entry = { store: built.store, resource: name, files: runtime.files };
       mockEntries.set(resource, [entry]);
@@ -69,6 +72,14 @@ export function buildClient(
   }
   const frozen = Object.freeze(client);
   mockEntries.set(frozen, all);
+  rememberDescription(frozen, () =>
+    Object.freeze({
+      version: 1 as const,
+      baseURL: base.origin ? `${base.origin}${base.path}` : base.raw,
+      queryArrayFormat: runtime.queryArrayFormat,
+      resources: Object.freeze(described),
+    }),
+  );
   return frozen;
 }
 
