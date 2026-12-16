@@ -100,7 +100,7 @@ error class. If the owner approves them, they are written against this resolutio
 ### 8. How the contract uses it (after approval)
 
 The exporter maps each entry to an OpenAPI response (`404` to `404`, `"4XX"` to `4XX`, `default` to `default`). The generator
-emits a map from a contract's `responses`. The replacement for RSP-9 is written after this ADR is approved.
+emits a map from a contract's `responses`. The replacement for RSP-9 is written (RSP-9 to RSP-12 and GAP-23 in `docs/contracts/`): one map per operation, an undeclared status is a plain `HttpError` (the owner chose this on 2026-12-16), and `default` is declared only by the contract.
 
 ## Consequences
 

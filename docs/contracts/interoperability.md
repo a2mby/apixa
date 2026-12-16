@@ -77,7 +77,7 @@ Contracts are read by people and by coding agents. These are recommendations (`D
 - **INT-7** `D` Prefer **named, reusable components** (`#/components/schemas/Order`) to inline schemas, and one error shape per class of error. A reference is something an agent can follow; a copy is something it can drift from.
 - **INT-8** `D` Group operations with `tags` and describe each tag. Declare `security` explicitly and mark public operations with `security: []`.
 - **INT-9** `D` State limits in the schema (`maxLength`, `maxItems`, `minimum`) so a reader knows the bounds; the secure profile requires them for formats and patterns anyway (**SCH-9**).
-- **INT-10** `D` Make errors **machine-distinguishable by content** (a `code` or `type` property), because validation is not status-specific (**RSP-14**).
+- **INT-10** `D` Make errors **machine-distinguishable by content** (a `code` or `type` property), because errors that share a status share a validator (**RSP-14**).
 - **INT-11** `D` Keep unsupported things out of the contract rather than carrying them as comments: the profile tells an agent exactly what it may use, and every rejection comes with a code and a fix ([diagnostics.md](./diagnostics.md)).
 
 ## 6. Not in scope
