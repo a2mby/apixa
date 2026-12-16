@@ -1,6 +1,8 @@
 # 011 — Per-status error schemas
 
-Status: **proposed, awaiting owner approval; nothing implemented.** Design ADR for issue
+Status: **accepted at its proposed values** (the owner merged the pull request; D-1 to D-5 were not answered one by one, so
+they stand as proposed, with D-4 resolved to allow `3XX` and exact `3xx` keys). **Implemented** in
+[#186](https://github.com/a2mby/apixa/issues/186). Design ADR for issue
 [#178](https://github.com/a2mby/apixa/issues/178), the first Core prerequisite of
 [ADR 010](./010-two-way-openapi-contracts.md) (Q-5, answered there: add per-status error schemas, as a Core change that
 comes first). Part of milestone [v3.1.0](../../versions/v3.1.0/). It must stay **additive**: the owner capped the milestone

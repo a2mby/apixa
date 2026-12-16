@@ -53,6 +53,21 @@ export type InferSchemaOutput<S extends StandardSchemaV1> = NonNullable<
   S["~standard"]["types"]
 >["output"];
 
+/**
+ * `schema.error` as a status map. Keys are an exact status (`404`, also written `"404"`), a range
+ * (`"3XX"`, `"4XX"`, `"5XX"`) or `default`. For a failed response Core uses the first match: the
+ * exact status, then its range, then `default`. A value is a validator, or `false` to skip
+ * validation for that status. A status with no match is not validated.
+ */
+export interface ErrorSchemaMap {
+  [status: number]: StandardSchemaV1 | false;
+  [status: `${number}`]: StandardSchemaV1 | false;
+  "3XX"?: StandardSchemaV1 | false;
+  "4XX"?: StandardSchemaV1 | false;
+  "5XX"?: StandardSchemaV1 | false;
+  default?: StandardSchemaV1 | false;
+}
+
 /** Per-operation schemas (explicit object form only). Path parameters stay outside schemas. */
 export interface OperationSchema {
   /** Validates the request body before any transformation, serialization or dispatch (async allowed). */
@@ -62,11 +77,12 @@ export interface OperationSchema {
   /** Validates the normalized response payload (async allowed); its output is the result type. */
   response?: StandardSchemaV1;
   /**
-   * Validates a non-success HTTP body. `false` turns off an inherited resource error schema.
-   * A failure here is an error-phase schema error, not a successful result and not a request
-   * `ValidationError`.
+   * Validates a non-success HTTP body. One validator applies to every non-2xx status; a status map
+   * (`ErrorSchemaMap`) applies one validator per status and is merged key by key over the resource's.
+   * `false` turns off the inherited resource error schema. A failure here is an error-phase schema
+   * error, not a successful result and not a request `ValidationError`.
    */
-  error?: StandardSchemaV1 | false;
+  error?: StandardSchemaV1 | ErrorSchemaMap | false;
   /** `false` skips the resource entity schema for this operation. */
   entity?: false;
 }
@@ -77,5 +93,5 @@ export interface OperationSchema {
  */
 export interface ResourceSchema {
   response?: StandardSchemaV1;
-  error?: StandardSchemaV1;
+  error?: StandardSchemaV1 | ErrorSchemaMap;
 }

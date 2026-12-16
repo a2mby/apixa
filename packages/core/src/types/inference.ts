@@ -1416,6 +1416,21 @@ type ValidateOpPagination<Name, Op> = Op extends { pagination: infer P }
 
 type SchemaFields = "body" | "query" | "response";
 
+type ErrorStatusMapKey = `${number}` | number | "3XX" | "4XX" | "5XX" | "default";
+
+/** `true` for a validator or a status map whose keys are statuses and whose values are validators or `false`. */
+type ErrorSchemaConfig<E> = [E] extends [StandardSchemaV1]
+  ? true
+  : [E] extends [object]
+    ? [keyof E] extends [never]
+      ? false
+      : Exclude<keyof E, ErrorStatusMapKey> extends never
+        ? E[keyof E] extends StandardSchemaV1 | false | undefined
+          ? true
+          : false
+        : false
+    : false;
+
 /** Compile-time mirror of the runtime `schema` checks that TypeScript can decide from literals. */
 type ValidateOpSchema<Name, Op> = Op extends { schema: infer S }
   ? [S] extends [undefined]
@@ -1439,11 +1454,11 @@ type ValidateOpSchema<Name, Op> = Op extends { schema: infer S }
           (S extends { error: infer E }
             ? [E] extends [false]
               ? unknown
-              : E extends StandardSchemaV1
+              : ErrorSchemaConfig<E> extends true
                 ? unknown
                 : {
                     schema: {
-                      error: ConfigTypeError<"Expected a Standard Schema V1-compatible validator">;
+                      error: ConfigTypeError<"Expected a Standard Schema V1-compatible validator or a status map of validators">;
                     };
                   }
             : unknown) &
@@ -1855,9 +1870,11 @@ type ValidateResourceSchemaBlock<R> = R extends { schema: infer S }
         (S extends { error: infer Err }
           ? [Err] extends [undefined]
             ? unknown
-            : Err extends StandardSchemaV1
+            : ErrorSchemaConfig<Err> extends true
               ? unknown
-              : { error: ConfigTypeError<"Expected a Standard Schema V1-compatible validator"> }
+              : {
+                  error: ConfigTypeError<"Expected a Standard Schema V1-compatible validator or a status map of validators">;
+                }
           : unknown)
     : { schema: ConfigTypeError<"schema must be { response?, error? }"> }
   : unknown;
