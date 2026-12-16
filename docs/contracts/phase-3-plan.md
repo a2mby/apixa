@@ -1,6 +1,6 @@
 # Phase 3 implementation plan
 
-> **Status: plan, not started (Apixa v4, M1 Phase 3).** Nothing in this plan is built. No loader, parser, generator, CLI, Core change, package or dependency exists, `apixa@3.0.0` does not read contracts, and no v4 version folder exists: it is created only when the milestone starts ([versions/README.md](../../versions/README.md)). This page says what Phase 3 must deliver against the specification and what must be true before anything built from it is called ready for production. It is a plan, not a commitment of dates.
+> **Status: plan, started in [v3.2.0](../../versions/v3.2.0/) (Apixa v4, M1 Phase 3).** The private package `@apixa/contract` implements work packages WP-1 to WP-5 in part, the exporter and an internal command layer; it has no public name, `bin` or release, and `apixa@3.0.0` does not read contracts. WP-6 to WP-8 and the gates G-4 and G-5 are not met ([versions/README.md](../../versions/README.md)). This page says what Phase 3 must deliver against the specification and what must be true before anything built from it is called ready for production. It is a plan, not a commitment of dates.
 
 > **Re-ordered by [ADR 010](../decisions/010-two-way-openapi-contracts.md) (2026-12-16).** Core changes (per-status errors, an API description, the all-errors option, the security prerequisites) come first, then the `defineApi()` to OpenAPI export, and only then the import work packages below, re-scoped for plain `.yaml` files. Q-5, Q-6, Q-7, Q-11 and Q-12 are answered in ADR 010; read this plan with that record.
 

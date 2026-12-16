@@ -1,6 +1,6 @@
 # Apixa — Project Context and Development Direction
 
-> **Current milestone:** [v3.1.0](../versions/v3.1.0/) — Core prerequisites for two-way OpenAPI contracts ([ADR 010](./decisions/010-two-way-openapi-contracts.md); not implemented). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
+> **Current milestone:** [v3.2.0](../versions/v3.2.0/) — two-way OpenAPI contracts in the private `@apixa/contract` package ([ADR 010](./decisions/010-two-way-openapi-contracts.md); internal, no public name). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
 > This file is the living project context. Version folders freeze a milestone; update this file when direction changes.
 
 ## 1. Project Identity
@@ -314,9 +314,10 @@ This roadmap describes possible future capabilities. Do not implement them all a
 
 ## 11. Immediate Objective
 
-The active milestone is [v3.1.0](../versions/v3.1.0/): the additive Core prerequisites for
-two-way OpenAPI contracts (per-status error schemas, a Core API description, a bounded all-errors
-option), each starting as a design ADR the owner approves. Follow its scope and acceptance criteria.
+The active milestone is [v3.2.0](../versions/v3.2.0/): the private `@apixa/contract` package that
+exports `defineApi()` as OpenAPI, imports a contract as a typed client and runs both through an internal
+command layer. It adds no public name. The Core prerequisites it needed (per-status error schemas, `describeApi`)
+shipped in [v3.1.0](../versions/v3.1.0/). Follow its scope and acceptance criteria.
 The v3.0.0 overhaul is stable and published; the v1.9.0 work was carried into it and not released
 separately.
 

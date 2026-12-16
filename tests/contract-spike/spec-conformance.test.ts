@@ -23,6 +23,7 @@ import { describe, expect, it } from "vitest";
 import { buildQueryString } from "../../packages/core/src/http/query.ts";
 import { BUILTIN_CONVENTIONS } from "../../packages/core/src/operation/conventions.ts";
 import { canonicalStringify } from "./support/contract-checks.ts";
+import { EXPORT_CODES, GENERATOR_CODES, LOADER_CODES } from "@apixa/contract";
 import { emitApiModule, planContract } from "./support/contract-plan.ts";
 import {
   GENERATED_IDENTIFIERS,
@@ -353,9 +354,16 @@ describe("the specification documents cannot drift", () => {
       const effective = code === "APX084" ? "error" : severity;
       expect(entries.get(code)!.severity, code).toBe(effective);
     }
+    // the private package @apixa/contract adds loader (APX1xx), generator (APX2xx) and exporter (APX3xx) codes
+    const known = new Set<string>([
+      ...Object.keys(PROFILE_RULES),
+      ...Object.keys(LOADER_CODES),
+      ...Object.keys(GENERATOR_CODES),
+      ...Object.keys(EXPORT_CODES),
+    ]);
     for (const d of [...ALL_DOCS, PLAN])
       for (const [, code] of body[d]!.matchAll(/\bAPX(\d{3})\b/g))
-        expect(PROFILE_RULES, `${d}.md mentions APX${code}`).toHaveProperty(`APX${code}`);
+        expect(known, `${d}.md mentions APX${code}`).toContain(`APX${code}`);
     // the stated totals
     const layers = { S: 0, X: 0, C: 0, G: 0 } as Record<string, number>;
     for (const { layer } of entries.values()) layers[layer]!++;
@@ -518,7 +526,7 @@ describe("the specification documents cannot drift", () => {
       expect(body[d], d).toMatch(/^> \*\*Status: unimplemented specification/m);
       expect(body[d]!, d).not.toMatch(/production[- ]ready/i);
     }
-    expect(body[PLAN]).toMatch(/^> \*\*Status: plan, not started/m);
+    expect(body[PLAN]).toMatch(/^> \*\*Status: plan, (not started|started in)/m);
     expect(body[PLAN]).not.toMatch(/production[- ]ready/i);
   });
 

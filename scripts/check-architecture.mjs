@@ -48,6 +48,14 @@ const PACKAGES = {
     external: ["zod"],
     publishable: false,
   },
+  // Two-way OpenAPI contracts (export, import, command layer). Private and unpublished: the facade does not
+  // re-export it. The tools below are optional peers loaded only by the loader and generator.
+  "@apixa/contract": {
+    dir: "packages/contract",
+    workspace: ["@apixa/core"],
+    external: ["yaml", "ajv", "ajv-formats", "esbuild", "openapi-typescript", "typescript"],
+    publishable: false,
+  },
   // The facade is the repository root package. It may only re-export the public packages.
   apixa: {
     dir: ".",
@@ -84,7 +92,7 @@ const REACT_FREE_ENTRIES = {
 };
 const REACT_RUNTIME = /^(react|react-dom)(\/|$)/;
 /** The only entry allowed to reach Node built-ins. */
-const NODE_ENTRIES = { "@apixa/mocking": ["src/node.ts"] };
+const NODE_ENTRIES = { "@apixa/mocking": ["src/node.ts"], "@apixa/contract": ["src/node.ts"] };
 const FRAMEWORK_PACKAGES =
   /^(react|react-dom|react-native|vue|@angular\/.*|svelte|solid-js|next|@tanstack\/.*)(\/|$)/;
 /** Non-source repo-root directory that Mocking may reach by relative path (JSON fixtures). */

@@ -1,0 +1,77 @@
+{
+  "name": "@apixa/contract",
+  "version": "3.0.0",
+  "description": "Two-way OpenAPI contracts for Apixa: export defineApi() as OpenAPI, import a contract as a typed client. Private and unpublished; not re-exported by `apixa`.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/a2mby/apixa.git",
+    "directory": "packages/contract"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "import": "./dist/node.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup src/index.ts src/node.ts --format esm --dts --clean --external @apixa/core --external yaml --external ajv --external ajv-formats --external esbuild --external openapi-typescript --external typescript && cp src/generate/adapter.ts dist/adapter.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@apixa/core": "workspace:*",
+    "@types/node": "^22.13.10",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "esbuild": "0.25.12",
+    "openapi-typescript": "7.13.0",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.2",
+    "yaml": "2.9.1"
+  },
+  "peerDependencies": {
+    "ajv": "^8.17.0",
+    "ajv-formats": "^3.0.1",
+    "esbuild": ">=0.25.0",
+    "openapi-typescript": "^7.0.0",
+    "typescript": ">=5.4.0",
+    "yaml": "^2.5.0"
+  },
+  "peerDependenciesMeta": {
+    "ajv": {
+      "optional": true
+    },
+    "ajv-formats": {
+      "optional": true
+    },
+    "esbuild": {
+      "optional": true
+    },
+    "openapi-typescript": {
+      "optional": true
+    },
+    "typescript": {
+      "optional": true
+    },
+    "yaml": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "private": true
+}
