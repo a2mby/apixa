@@ -10,7 +10,7 @@ with a passing test or a recorded run.
 3. [x] **Profile reader** (WP-4): the specification's profile with pointer-carrying diagnostics. (Ported from the spike with its 258 regression cases; the gaps it does not close are listed in the pull request and stay `F`.)
 4. [x] **Planner and generator** (WP-5): the per-status error map (RSP-9 to RSP-12), validators, types, the emitted module, with the output committed and type-checked. (Name mangling NAM-4/6/7 is not done: the reader still rejects names that are not identifiers.)
 5. [x] **Exporter**: `describeApi` to OpenAPI 3.1 with an overlay and diagnostics. (`readOnly` / `writeOnly` is refused with APX305; strategy builtins are described through `getAll` and `getById`.)
-6. [ ] **Internal command layer**: `validate`, `export`, `generate`, external generator wrapper (fake executor).
+6. [x] **Internal command layer**: `validate`, `export`, `generate`, external generator wrapper (fake executor; the third-party tools themselves are not run).
 7. [ ] **Round trip**: export, import, `tsc` and runtime checks as one gating test.
 8. [ ] **Docs and specification**: rules that moved from `F` to `E`, gap pins converted, living docs.
 
