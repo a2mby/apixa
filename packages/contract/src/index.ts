@@ -25,3 +25,5 @@ export {
   schemaSet,
   validatorTypes,
 } from "./generate/plan.js";
+export { exportOpenApi, exportClient, EXPORT_CODES } from "./export/export.js";
+export type { ExportOverlay, ExportResult } from "./export/export.js";
