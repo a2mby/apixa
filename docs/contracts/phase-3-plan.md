@@ -52,7 +52,7 @@ Recorded in [ADR 009, decision 10](../decisions/009-universal-api-contracts.md) 
 
 ## Decisions that Phase 3 still waits for
 
-None of these is approved or approximated here. Q-5 to Q-12 are open questions of ADR 009 and the specification keeps today's behavior for them. Q-13 to Q-18 were raised when the approved decisions were applied: the specification states a **provisional** rule for each, and a Phase 3 package must not freeze one before the owner decides.
+None of these is decided or approximated here. Until each is decided, the specification keeps today's behavior. (Q-13 to Q-18, raised while applying the approved decisions, were decided on 2026-12-16 and bind WP-4 and WP-5.)
 
 | Question | What it blocks                                                                                         |
 | -------- | ------------------------------------------------------------------------------------------------------ |
@@ -64,12 +64,6 @@ None of these is approved or approximated here. Q-5 to Q-12 are open questions o
 | Q-10     | OpenAPI 3.2. Today it is rejected                                                                      |
 | Q-11     | WP-6, and the type tool of gate G-1                                                                    |
 | Q-12     | The scope of gate G-4 and of any importer or exporter                                                  |
-| Q-13     | WP-4: whether the execution-policy rule reads inside extension values                                  |
-| Q-14     | WP-4: whether `envelope` and `pagination` values are validated                                         |
-| Q-15     | WP-4: whether `x-apixa-` is reserved                                                                   |
-| Q-16     | The meaning of "released" in O-7, which sets when the text of profile 1.0.0 freezes                    |
-| Q-17     | WP-4 and WP-5: the character set of names, and so the mangling vectors                                 |
-| Q-18     | WP-5: the list of names mangling avoids, and so what the generator may declare                         |
 
 ## What this plan is not
 

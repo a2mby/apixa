@@ -551,23 +551,25 @@ describe("the specification documents cannot drift", () => {
       "Q-2",
       "Q-3",
       "Q-4",
+      "Q-13",
+      "Q-14",
+      "Q-15",
+      "Q-16",
+      "Q-17",
+      "Q-18",
     ]) {
       expect(body.traceability, `traceability ${id}`).toMatch(new RegExp(`^\\| ${id}\\s+\\|`, "m"));
       expect(adr, `ADR ${id}`).toMatch(new RegExp(`^\\| ${id}\\s+\\|`, "m"));
     }
     const open = [...adr.matchAll(/^- \*\*(Q-\d+)\.\*\*/gm)].map((m) => m[1]);
-    // Q-5 to Q-12 were open before; Q-13 to Q-18 were raised by applying the decisions and are NOT approved
-    expect(open).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map((n) => `Q-${n}`));
-    for (const id of ["Q-13", "Q-14", "Q-15", "Q-16", "Q-17", "Q-18"]) {
-      expect(body.traceability, `traceability ${id}`).toMatch(new RegExp(`^\\| ${id}\\s+\\|`, "m"));
-      expect(body[PLAN], `plan ${id}`).toContain(id);
-      // the provisional rule is marked where it is written, so nobody reads it as an approved decision
-      const marked = ALL_DOCS.filter((d) => d !== "traceability").some((d) =>
-        new RegExp(`(provisional|open question)[^.]*${id}\\b`, "i").test(body[d]!),
-      );
-      expect(marked, `${id} is not marked provisional in any rule`).toBe(true);
-    }
-    expect(body.traceability).toContain("nobody has approved");
+    // Q-13 to Q-18 were raised while applying the decisions and decided on the owner's instruction: only Q-5 to Q-12 are open
+    expect(open).toEqual([5, 6, 7, 8, 9, 10, 11, 12].map((n) => `Q-${n}`));
+    for (const d of ALL_DOCS)
+      expect(body[d]!, `${d} still calls a decided choice provisional`).not.toMatch(/provisional/i);
+    expect(body[PLAN]).not.toMatch(/provisional/i);
+    expect(adr).not.toMatch(/provisional/i);
+    expect(body.traceability).not.toContain("nobody has approved");
+    for (const id of ["Q-13", "Q-18"]) expect(body[PLAN], `plan ${id}`).toContain(id);
     // nothing calls a resolved question open, and nothing resolves or approximates an open one
     for (const d of ALL_DOCS)
       expect(body[d]!, d).not.toMatch(/open questions?\s*\*{0,2}Q-[1-4]\b/i);
@@ -578,11 +580,6 @@ describe("the specification documents cannot drift", () => {
       expect(body[PLAN], `plan ${id}`).toContain(id);
     for (const id of ["Q-5", "Q-6", "Q-7", "Q-8", "Q-9", "Q-10", "Q-11", "Q-12"])
       expect(body[PLAN], `plan ${id}`).toContain(id);
-    // none of the six new questions is recorded as a decision of the owner
-    for (const id of ["Q-13", "Q-14", "Q-15", "Q-16", "Q-17", "Q-18"])
-      expect(adr, `ADR decision table ${id}`).not.toMatch(
-        new RegExp(`^\\| ${id}\\s+\\| \\*\\*`, "m"),
-      );
     for (const word of [
       "typechecking",
       "Runtime integration",
@@ -1413,7 +1410,7 @@ const PINS: Pin[] = [
   ],
   [
     "EXT-2",
-    "an execution-policy key inside an extension value is rejected (provisionally, Q-13)",
+    "an execution-policy key inside an extension value is rejected (decision Q-13)",
     make((d) => (d["x-v"] = { retry: 3 })),
     ["APX004"],
   ],
