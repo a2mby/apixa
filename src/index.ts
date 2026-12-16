@@ -65,6 +65,7 @@ export type {
   ApisCollectionOptions,
   ResponseStage,
   SettingsInspection,
+  ErrorSchemaMap,
   OperationSchema,
   ResourceSchema,
   SchemaPhase,

@@ -89,6 +89,7 @@ export type {
   StandardSchemaTypes,
   InferSchemaInput,
   InferSchemaOutput,
+  ErrorSchemaMap,
   OperationSchema,
   ResourceSchema,
 } from "./standard-schema.js";

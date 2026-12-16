@@ -17,7 +17,9 @@ import { convertKey } from "../transform/keys.js";
 import {
   isEmptyResponse,
   isStandardSchema,
+  mergeErrorSchemaTables,
   prepareQuery,
+  toErrorSchemaTable,
   type EntitySchemaMode,
   type PreparedSchemas,
 } from "../schema/index.js";
@@ -232,7 +234,7 @@ export function createResourceClient(
   const resourceEntity = isStandardSchema(resourceSchema?.response)
     ? resourceSchema.response
     : undefined;
-  const resourceError = isStandardSchema(resourceSchema?.error) ? resourceSchema.error : undefined;
+  const resourceError = toErrorSchemaTable(resourceSchema?.error);
   const runtime: ResourceRuntime = {
     name,
     path: resourcePath,
@@ -356,9 +358,16 @@ export function createResourceClient(
       op.entityMode = entityMode;
     }
     if (declared.schema?.error === false) {
-      // An explicit false turns off the inherited resource error schema.
+      // An explicit false turns off every inherited resource error entry.
     } else if (isStandardSchema(declared.schema?.error)) {
-      op.errorSchema = declared.schema.error;
+      // An operation validator replaces the resource configuration.
+      op.errorSchema = toErrorSchemaTable(declared.schema.error);
+    } else if (declared.schema?.error !== undefined) {
+      // An operation status map is merged over the resource's, key by key.
+      const operationError = toErrorSchemaTable(declared.schema.error);
+      op.errorSchema = operationError
+        ? mergeErrorSchemaTables(resourceError, operationError)
+        : resourceError;
     } else if (resourceError) {
       op.errorSchema = resourceError;
     }
@@ -752,9 +761,7 @@ function functionOperation(
   def: Record<string, unknown>,
   presigned?: import("../types/advanced-transfer.js").PresignedPolicy,
 ): Fn {
-  const resourceError = isStandardSchema(isRecord(def.schema) ? def.schema.error : undefined)
-    ? (def.schema as { error: PreparedOperation["errorSchema"] }).error
-    : undefined;
+  const resourceError = toErrorSchemaTable(isRecord(def.schema) ? def.schema.error : undefined);
   const base: PreparedOperation = {
     presigned,
     name: opName,

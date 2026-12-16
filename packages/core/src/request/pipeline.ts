@@ -98,8 +98,10 @@ import type {
 import { isResponseType, RESPONSE_TYPES } from "../transport/read-body.js";
 import {
   applyEntitySchema,
+  pickErrorSchema,
   prepareQuery,
   validateAsync,
+  type ErrorSchemaTable,
   type EntitySchemaMode,
   type PreparedSchemas,
 } from "../schema/index.js";
@@ -210,8 +212,11 @@ export interface PreparedOperation {
   /** Resource entity schema for builtins that return that entity. Not used when `schema.response` is set. */
   entitySchema?: StandardSchemaV1;
   entityMode?: EntitySchemaMode;
-  /** HTTP error body schema. Absent when none is configured or the operation opts out. */
-  errorSchema?: StandardSchemaV1;
+  /**
+   * HTTP error body schemas per status (exact, range, `default`). Absent when none is configured or
+   * the operation opts out.
+   */
+  errorSchema?: ErrorSchemaTable;
   /**
    * Non-default order of unwrap, transform, parse, normalize and validate.
    * Absent means the historical pipeline, including pagination's fixed envelope parse.
@@ -2071,10 +2076,11 @@ async function sendWithRetry(input: SendInput) {
       };
       let errorData = response.body;
       let rejected: ApiError | undefined;
-      if (op.errorSchema && (input.responseType === "json" || input.responseType === "auto")) {
+      const errorSchema = op.errorSchema && pickErrorSchema(op.errorSchema, response.status);
+      if (errorSchema && (input.responseType === "json" || input.responseType === "auto")) {
         try {
           errorData = await waitForSignal(
-            validateAsync(op.errorSchema, response.body, {
+            validateAsync(errorSchema, response.body, {
               resource: request.resource,
               operation: request.operation,
               phase: "error",

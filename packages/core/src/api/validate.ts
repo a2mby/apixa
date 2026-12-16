@@ -14,6 +14,7 @@ import type { MiddlewareHooks } from "../types/middleware.js";
 import type { TransformsConfig } from "../types/transform.js";
 import { assertResourceSlice } from "../utils/slice.js";
 import { assertLimits, assertRules, normalizeAcceptEntry } from "../validation/rules.js";
+import { validateErrorSchemaOption } from "../schema/error-schemas.js";
 import { isStandardSchema } from "../schema/validate.js";
 
 /**
@@ -561,6 +562,10 @@ function validateResourceSchema(where: string, value: unknown): void {
   for (const key of ["response", "error"] as const) {
     if (value[key] === undefined) continue;
     declared++;
+    if (key === "error") {
+      validateErrorSchemaOption(`${where}.error`, value.error, false);
+      continue;
+    }
     if (!isStandardSchema(value[key])) {
       throw new ConfigError(`${where}.${key}: Expected a Standard Schema V1-compatible validator.`);
     }
@@ -593,7 +598,10 @@ function validateSchemaOption(where: string, value: unknown): void {
       }
       continue;
     }
-    if (key === "error" && value.error === false) continue;
+    if (key === "error") {
+      validateErrorSchemaOption(`${where}.error`, value.error, true);
+      continue;
+    }
     if (!isStandardSchema(value[key])) {
       throw new ConfigError(`${where}.${key}: Expected a Standard Schema V1-compatible validator.`);
     }

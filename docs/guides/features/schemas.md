@@ -88,6 +88,26 @@ the HTTP status, and the original body. `schema: { error: false }` disables an i
 Protocol steps of an advanced transfer do not inherit the resource entity schema, error schema, or a
 custom response order. The outer operation still does.
 
+`error` takes one validator (every non-2xx status), or a status map with one validator per status:
+
+```ts
+schema: { error: { 404: NotFound, 422: Invalid, "5XX": ServerError, default: Problem } }
+```
+
+- Keys are an exact status from `300` to `599` (`404` or `"404"`), a range (`"3XX"`, `"4XX"`, `"5XX"`) or
+  `default`. A success status is not a key: the success body is `schema.response`.
+- For a failed response Core uses the **first** match: the exact status, then its range, then `default`.
+  Entries are never combined, so only the `404` entry sees a `404` body.
+- A value is a validator, or `false` to skip validation for that status (it does not fall through to a
+  wider entry). A status with no entry is not validated: the call fails with a plain `HttpError` that
+  carries the raw body. Add `default` to validate everything else.
+- A single validator is the same as `{ default: validator }`, so existing configuration keeps its meaning.
+- On an operation, a status map is merged over the resource's key by key (the operation wins, the other
+  resource keys stay, a resource validator stays as `default`). An operation validator replaces the whole
+  resource configuration, and `error: false` turns every inherited entry off.
+- An unknown key, a `1xx` or `2xx` status or a value that is not a validator or `false` is a `ConfigError`
+  when the client is built. `error` still needs a JSON response.
+
 - Use `emptyResponse` (`import { emptyResponse } from "apixa"`) as `schema: { response: emptyResponse }`
   on operations that return no payload (`204`, `205`, empty body, or `null`/`undefined`) to type the
   operation as `Promise<void>` and reject non-empty bodies with `SchemaValidationError`.
