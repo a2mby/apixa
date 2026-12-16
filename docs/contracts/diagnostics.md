@@ -404,3 +404,49 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Location:** `$.servers[0].url`.
 - **Fix:** put a concrete URL first; further entries may use variables.
 - **Rules:** DOC-8.
+
+## Codes of `@apixa/contract` outside the profile
+
+The profile catalog above is the reader's. The private package `@apixa/contract` ([v3.2.0](../../versions/v3.2.0/)) adds three families that the profile reader does not raise. Each diagnostic carries the same `code`, `severity`, `message`, `path` and RFC 6901 `pointer`; the loader's also carry a one-based `line` and `column`.
+
+### Loader (`APX1xx`)
+
+| Code     | Meaning                                                                               |
+| -------- | ------------------------------------------------------------------------------------- |
+| `APX100` | the input is not valid UTF-8                                                          |
+| `APX101` | the YAML or JSON text has a syntax error                                              |
+| `APX102` | a mapping has the same key twice                                                      |
+| `APX103` | an anchor or an alias is used                                                         |
+| `APX104` | the merge key `<<` is used                                                            |
+| `APX105` | an explicit tag is used                                                               |
+| `APX106` | a mapping key is not a string                                                         |
+| `APX107` | a number is not written in JSON number syntax, or is not finite or not a safe integer |
+| `APX108` | a string holds a lone surrogate                                                       |
+| `APX109` | the file is empty, or its root is not a mapping                                       |
+| `APX110` | the file holds more than one YAML document                                            |
+| `APX111` | the optional peer `yaml` is not installed                                             |
+
+### Generator (`APX2xx`)
+
+| Code     | Meaning                                                                                                           |
+| -------- | ----------------------------------------------------------------------------------------------------------------- |
+| `APX200` | generating needs an optional peer (`openapi-typescript`, `ajv`, `ajv-formats` or `esbuild`) that is not installed |
+| `APX201` | `allErrors` is development-only and is refused when `NODE_ENV` is `production` (ADR 013)                          |
+
+### Exporter (`APX3xx`)
+
+| Code     | Meaning                                                                                 |
+| -------- | --------------------------------------------------------------------------------------- |
+| `APX300` | a function operation cannot be exported: its requests are built in your code            |
+| `APX301` | a schema the contract needs is a TypeScript type only, erased at runtime                |
+| `APX302` | the result of a builtin is not described (no runtime schema), exported without a body   |
+| `APX303` | a wire hazard (unwrap, parse, validate or key transforms) makes the description inexact |
+| `APX304` | a schema cannot be converted to JSON Schema                                             |
+| `APX305` | readOnly and writeOnly have no approved design and are not exported                     |
+| `APX306` | a schema converts to an unconstrained JSON Schema (nothing is validated)                |
+| `APX307` | the query schema is not an object schema with properties                                |
+| `APX308` | the exported document is rejected by the import profile                                 |
+| `APX309` | two operations share one method and path                                                |
+| `APX310` | info was not given: placeholders are used                                               |
+| `APX311` | a builtin does not use its conventional method or path                                  |
+| `APX312` | a status is not validated (false) while a wider entry (a range or default) validates it |

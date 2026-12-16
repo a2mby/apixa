@@ -67,3 +67,9 @@ export const LOADER_CODES = {
   APX111: "the optional peer `yaml` is not installed",
 } as const;
 export type LoaderCode = keyof typeof LOADER_CODES;
+
+/** Generator codes (`APX2xx`). */
+export const GENERATOR_CODES = {
+  APX200: "generating needs an optional peer that is not installed",
+  APX201: "allErrors is development-only and is refused when NODE_ENV is production",
+} as const;

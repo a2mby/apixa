@@ -48,6 +48,22 @@ describe.each(["store", "edge"] as const)("generateClient: %s", (name) => {
   });
 });
 
+describe("generateClient: the three specification examples", () => {
+  const example = (name: string) =>
+    JSON.parse(
+      readFileSync(resolve(here, `../../docs/contracts/examples/${name}.apixa.json`), "utf8"),
+    );
+  it.each(["minimal", "store", "advanced"] as const)(
+    "%s generates without an error and with the files of a client",
+    async (name) => {
+      const { files, diagnostics } = await generateClient(example(name), { name });
+      expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+      expect(files.get(`${name}.api.ts`)).toContain("defineApi");
+      expect(files.get(`${name}.types.ts`)).toContain("export interface");
+    },
+  );
+});
+
 describe("generateClient: the profile is the gate", () => {
   it("returns the diagnostics and no file for a rejected contract", async () => {
     const doc = read("store");

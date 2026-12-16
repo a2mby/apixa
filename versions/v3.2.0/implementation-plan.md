@@ -12,7 +12,7 @@ with a passing test or a recorded run.
 5. [x] **Exporter**: `describeApi` to OpenAPI 3.1 with an overlay and diagnostics. (`readOnly` / `writeOnly` is refused with APX305; strategy builtins are described through `getAll` and `getById`.)
 6. [x] **Internal command layer**: `validate`, `export`, `generate`, external generator wrapper (fake executor; the third-party tools themselves are not run).
 7. [x] **Round trip**: export, import, `tsc` and runtime checks as one gating test. (`tests/contract/roundtrip*`; a status that is `false` next to a wider entry cannot be expressed and is refused, APX312.)
-8. [ ] **Docs and specification**: rules that moved from `F` to `E`, gap pins converted, living docs.
+8. [x] **Docs and specification**: banners, architecture, diagnostics catalog and the conformance pins. (Rules stay `F` and the spike pins stay: moving them waits for reader parity, see the acceptance criteria.)
 
 ## Design boundaries
 

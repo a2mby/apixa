@@ -4,33 +4,35 @@ Only check a criterion when implementation and verification evidence exist.
 
 ## Package and constraints
 
-- [ ] `@apixa/contract` is private, unpublished, depends on Core, and nothing in Core, the facade or the published bundle imports it or loads `yaml`, Ajv, esbuild or `openapi-typescript`.
-- [ ] `check:architecture`, `check:api` and `verify:consumers` pass unchanged in meaning; `apixa`'s public exports and `bin` are unchanged.
+- [x] `@apixa/contract` is private, unpublished, depends on Core, and nothing in Core, the facade or the published bundle imports it or loads `yaml`, Ajv, esbuild or `openapi-typescript`. (Evidence: `check:architecture` with the new package registered; `check:api` shows no new public entry.)
+- [x] `check:architecture`, `check:api` and `verify:consumers` pass unchanged in meaning; `apixa`'s public exports and `bin` are unchanged. (Evidence: the three commands, run on this branch.)
 
 ## Import
 
-- [ ] The loader rejects the conformance vectors LV-1 to LV-20 with their diagnostic codes, and reads JSON and YAML to the same data.
-- [ ] The canonical form matches the RFC 8785 vectors and the digests of the examples.
-- [ ] Every diagnostic of the reader carries a `pointer`.
-- [ ] The three examples and the exported contract generate a module that type-checks against Core and runs against a fake `Transport`.
-- [ ] Each rule moved from `F` to `E` has an enforcing test, its `GAP-n` pin is removed, and the traceability totals are updated.
+- [x] The loader rejects the conformance vectors LV-1 to LV-20 with their diagnostic codes, and reads JSON and YAML to the same data. (`tests/contract/loader.test.ts`)
+- [x] The canonical form matches the RFC 8785 vectors and the digests of the three examples. (`tests/contract/loader.test.ts`)
+- [x] Every diagnostic of the reader carries a `pointer`. (`tests/contract/pointer.test.ts`)
+- [ ] The three examples and the exported contract generate a module that type-checks against Core and runs against a fake `Transport`. Done for the store and edge fixtures and the round-trip contract (committed output, `pnpm typecheck`, runtime tests). The three specification examples generate without an error, but their output is not type-checked or run.
+- [ ] Each rule moved from `F` to `E` has an enforcing test, its `GAP-n` pin is removed, and the traceability totals are updated. **Not done:** the package closes GAP-14, GAP-16, GAP-20 and GAP-23 in its own code and tests, but the spike's pins and the rule tags stay as they are until the reader reaches parity. GAP-1 to GAP-13, GAP-15, GAP-17 to GAP-19, GAP-21 and GAP-22 (name mangling, vendor extensions, the dialect identifiers, value types) are open.
 
 ## Export and round trip
 
-- [ ] `defineApi()` plus an overlay exports an OpenAPI 3.1 document that passes the importer's profile.
-- [ ] The round trip (export, import, generate, `tsc`) gives a client type-equal to the original for the supported subset.
-- [ ] A TypeScript-only resource, a wire-hazard flag, a function operation, `readOnly` / `writeOnly` and a schema the exporter cannot represent are each reported, never exported silently.
+- [x] `defineApi()` plus an overlay exports an OpenAPI 3.1 document that passes the importer's profile. (`tests/contract/export.test.ts`, `roundtrip.test.ts`)
+- [x] The round trip (export, import, generate, `tsc`) gives a client type-equal to the original for the supported subset, and the same outcome on a fake `Transport` for 15 scenarios. (`tests/contract/roundtrip.test.ts`, `roundtrip/types.ts`)
+- [x] A TypeScript-only resource, a wire-hazard flag, a function operation, `readOnly` / `writeOnly` and a schema the exporter cannot represent are each reported, never exported silently. (`tests/contract/export.test.ts`)
 
 ## Command layer
 
-- [ ] `validate`, `export`, `generate` and the external generator wrapper work as functions with an injectable executor and exit codes.
+- [x] `validate`, `export`, `generate` and the external generator wrapper work as functions with an injectable executor and exit codes. (`tests/contract/cli.test.ts`)
 
 ## Compatibility and documentation
 
-- [ ] No Core change; the existing suite passes without edits to assert old behavior.
-- [ ] The contract specification, `docs/context.md`, `docs/roadmap.md`, `docs/story.md` and the version index describe what is implemented and what is not.
+- [x] No Core change; the existing suite passes without edits to assert old behavior. (Full `vitest run`.)
+- [x] The contract specification, `docs/context.md`, `docs/roadmap.md`, `docs/story.md` and the version index describe what is implemented and what is not.
 
 ## Not claimed by this milestone
 
 Gate G-4 (interoperability with the official OpenAPI validator and Redocly, YAML 1.1 loader), the PHP/Laravel and
-Python generators, gate G-5 (Core security prerequisites), the public API and the release candidate.
+Python generators (the wrapper builds the command line and is tested with a fake executor; OpenAPI Generator itself is
+not run), gate G-5 (Core security prerequisites), the public API, name mangling (NAM-4, NAM-6, NAM-7), the
+`readOnly` / `writeOnly` views, and the release candidate.
