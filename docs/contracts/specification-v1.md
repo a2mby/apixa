@@ -281,7 +281,7 @@ Status keys are strings; in YAML they MUST be quoted when they are digits (`"200
 Core has **one `schema.response` per operation** and **one `schema.error` per resource**. The contract is therefore richer than what Core validates, and the profile never implies status-specific validation.
 
 - **RSP-8** `T` **One response schema per operation.** All success statuses of an operation share one validator (this is why **RSP-3** requires one shape). A body-less success produces no response validator.
-- **RSP-9** `T` **One error schema per resource.** The validator of a resource's errors is the union (`anyOf`) of **every JSON error body of every operation of the resource**, `$ref` components and inline schemas alike, de-duplicated and sorted. It is applied to **every non-2xx body** of **every operation of that resource**, regardless of status. A `422` body shaped like the `404` body is accepted.
+- **RSP-9** `T` **Superseded by [ADR 010](../decisions/010-two-way-openapi-contracts.md) (Q-5); the replacement rule is pending the per-status error schemas design.** The owner approved adding per-status error schemas to Core, as a Core change that comes first, so one union for every non-2xx body is not the intended end state. The text that follows is how Core behaves today and what the spike pins; it stays true until that Core change ships. **One error schema per resource.** The validator of a resource's errors is the union (`anyOf`) of **every JSON error body of every operation of the resource**, `$ref` components and inline schemas alike, de-duplicated and sorted. It is applied to **every non-2xx body** of **every operation of that resource**, regardless of status. A `422` body shaped like the `404` body is accepted.
 - **RSP-10** `T` A declared error response with **no body** adds the empty body (`null`) to that union, so the call fails with an `HttpError` (`data: null`), not a validation error. A resource whose operations declare no JSON error body at all has no error validator.
 - **RSP-11** `T` An error body that the contract does **not** declare (an HTML 502 page, an unexpected shape) fails validation: Core raises a `SchemaValidationError` (phase `error`) with the original HTTP status attached, instead of an `HttpError`.
 - **RSP-12** `T` `default` and the `4XX`/`5XX` ranges contribute their bodies to the resource error union exactly like numeric error statuses.
@@ -464,19 +464,19 @@ pagination:
 
 ## 10. Core limitations at a glance
 
-| Contract can say                              | Core does                                                                              |
-| --------------------------------------------- | -------------------------------------------------------------------------------------- |
-| a response schema per status                  | **one** `schema.response` per operation (success shapes must match, **RSP-3**)         |
-| an error schema per status                    | **one** `schema.error` per resource: a union applied to every non-2xx body (**RSP-9**) |
-| path-parameter constraints                    | none are enforced (**PAR-11**)                                                         |
-| header parameters                             | only `Idempotency-Key`; others rejected (**PAR-19**–**PAR-21**)                        |
-| comma, pipe, space, deep-object serialization | repeated keys only (**PAR-15**)                                                        |
-| several request or response media types       | one JSON entry (**BOD-1**, **RSP-4**)                                                  |
-| multipart and files                           | hand-written `fileFields` (**BOD-2**)                                                  |
-| `readOnly` and `writeOnly`                    | rejected (**SCH-20** in schema-reference)                                              |
-| response headers                              | documentation only (**RSP-7**)                                                         |
-| pagination and envelope                       | metadata only (**XA-22**, **XA-27**)                                                   |
-| authentication                                | described, never performed (**SEC-2**)                                                 |
+| Contract can say                              | Core does                                                                                                                                             |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a response schema per status                  | **one** `schema.response` per operation (success shapes must match, **RSP-3**)                                                                        |
+| an error schema per status                    | **one** `schema.error` per resource: a union applied to every non-2xx body (**RSP-9**, superseded by ADR 010: per-status schemas are planned in Core) |
+| path-parameter constraints                    | none are enforced (**PAR-11**)                                                                                                                        |
+| header parameters                             | only `Idempotency-Key`; others rejected (**PAR-19**–**PAR-21**)                                                                                       |
+| comma, pipe, space, deep-object serialization | repeated keys only (**PAR-15**)                                                                                                                       |
+| several request or response media types       | one JSON entry (**BOD-1**, **RSP-4**)                                                                                                                 |
+| multipart and files                           | hand-written `fileFields` (**BOD-2**)                                                                                                                 |
+| `readOnly` and `writeOnly`                    | rejected today (**SCH-20** in schema-reference, superseded by ADR 010: request and response views are planned)                                        |
+| response headers                              | documentation only (**RSP-7**)                                                                                                                        |
+| pagination and envelope                       | metadata only (**XA-22**, **XA-27**)                                                                                                                  |
+| authentication                                | described, never performed (**SEC-2**)                                                                                                                |
 
 ## 11. Names and identifiers
 

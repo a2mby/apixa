@@ -16,6 +16,23 @@ When the folder was opened, `pagination` shaped only types for live resources. T
 in stable `apixa@3.0.0`, not as a separate v1.9.0 release. Current pagination behavior is in
 [conventions](./conventions.md) and the [pagination guide](./guides/features/pagination.md).
 
+## Started: two-way OpenAPI contracts — step 1 is [v3.1.0](../versions/v3.1.0/) (nothing implemented)
+
+**Record:** [ADR 010](./decisions/010-two-way-openapi-contracts.md) · specification (unimplemented): [docs/contracts/](./contracts/README.md)
+
+`defineApi()` exports a strict OpenAPI 3.1 document; an OpenAPI contract imports as a typed client; the CLI wraps
+existing generators for backends and other languages. The first milestone is capped at `3.1.0`. Only step 1 has a
+version folder; steps 2 to 4 stay headings only, and their numbers are open. Order:
+
+1. **Core prerequisites** ([v3.1.0](../versions/v3.1.0/)) — per-status error schemas, an API description a built client
+   can return, a bounded opt-in "all validation errors" option. The security fixes in issues #171 to #173 wait for the
+   owner's confirmation (proposed).
+2. **Export** — `defineApi()` to OpenAPI through Standard JSON Schema, with `readOnly` / `writeOnly` request and response views.
+3. **Import** — the loader, reader and generator of the Phase 3 plan, re-scoped for plain `.yaml`, with the round trip as a release gate.
+4. **CLI and external generators** — PHP/Laravel (server and client) and Python (client), pinned and tested, not owned by Apixa.
+
+Backlog kept on purpose: the structural-only machine-readable schema (O-6), multipart and files (Q-8), OpenAPI 3.2 (Q-10).
+
 ## Shipped in v3.0.0 — Core architecture overhaul
 
 **Spec:** [versions/v3.0.0/](../versions/v3.0.0/) · [umbrella issue #112](https://github.com/a2mby/apixa/issues/112) · [ADR-007](./decisions/ADR-007-apixa-v3-unified-api-contract.md)

@@ -368,6 +368,7 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Why:** one schema serves a request and a response here, so the modifier would silently mis-validate.
 - **Location:** `<schema path>.readOnly` or `.writeOnly`.
 - **Fix:** model separate request and response schemas.
+- **Status:** superseded by [ADR 010](../decisions/010-two-way-openapi-contracts.md) (Q-6): the owner approved supporting `readOnly` and `writeOnly` as request and response views, so this code describes the Phase 1 spike and is to be replaced when the replacement rule is written. The code stays documented because the spike still emits it.
 - **Rules:** SCH-20.
 
 ### APX082 — error — S

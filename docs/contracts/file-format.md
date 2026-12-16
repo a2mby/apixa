@@ -8,8 +8,8 @@ Rule tags: `E` enforced by the Phase 1 profile with a diagnostic and a test · `
 
 ## 1. Files and names
 
-- **FMT-1** `D` An authoring file SHOULD be named `<name>.apixa.yaml`. A JSON interchange file with the same data model MAY be named `<name>.apixa.json`. `<name>` SHOULD start with a lower-case letter and contain only letters, digits and `_`, because generated identifiers derive from it (`APX025`, [specification-v1.md](./specification-v1.md#11-names-and-identifiers)).
-- **FMT-2** `D` There is no registered media type. Tools SHOULD treat a file by its extension and MUST NOT sniff it from its contents.
+- **FMT-1** `D` A contract is a standard OpenAPI document in a plain YAML file named `<name>.yaml`; a tool MUST also accept `<name>.yml`. A JSON interchange file with the same data model MAY be named `<name>.json`. The `.apixa` extension is **not** part of the name, and no tool may require it ([ADR 010](../decisions/010-two-way-openapi-contracts.md), decision 7, A6). `<name>` SHOULD start with a lower-case letter and contain only letters, digits and `_`, because generated identifiers derive from it (`APX025`, [specification-v1.md](./specification-v1.md#11-names-and-identifiers)). The three examples keep their `.apixa.yaml` and `.apixa.json` file names until the reader exists; they are ordinary YAML and JSON files under this rule.
+- **FMT-2** `D` There is no registered media type. A tool selects the parser from the extension (`.yaml` and `.yml` as YAML 1.2, `.json` as JSON) and MUST NOT sniff the format from the contents. A plain extension does not mark a file as a contract, so a tool MUST be given explicit file paths or a configured folder and MUST NOT treat every `.yaml` file it finds as a contract. How a configured folder selects its files (a list, a glob) is not decided here and belongs to the design of the command-line tool.
 - **FMT-3** `D` One file holds exactly one contract. A multi-contract API is several files; composition happens in application code, not in the format ([ADR 009](../decisions/009-universal-api-contracts.md)).
 
 ## 2. The loading pipeline
