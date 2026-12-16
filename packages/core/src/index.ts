@@ -2,6 +2,7 @@ export {
   createResource,
   defineApi,
   defineApis,
+  describeApi,
   inspectSettings,
   resetMock,
   mockFiles,
@@ -15,6 +16,14 @@ export type {
   ResolvedPagination,
   PaginationNavigation,
   PaginationNavOptions,
+  ApiDescription,
+  DeclarativeOperationDescription,
+  ErrorSchemaDescription,
+  FunctionOperationDescription,
+  OperationDescription,
+  OperationSchemas,
+  ResourceDescription,
+  WireHazards,
 } from "./api/index.js";
 export {
   OPERATION_METADATA,

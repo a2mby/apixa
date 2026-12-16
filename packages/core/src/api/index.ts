@@ -1,6 +1,17 @@
 export { defineApi } from "./define-api.js";
 export { createResource } from "./create-resource.js";
 export { defineApis } from "./define-apis.js";
+export { describeApi } from "./describe.js";
+export type {
+  ApiDescription,
+  DeclarativeOperationDescription,
+  ErrorSchemaDescription,
+  FunctionOperationDescription,
+  OperationDescription,
+  OperationSchemas,
+  ResourceDescription,
+  WireHazards,
+} from "./describe.js";
 export { inspectSettings } from "./settings.js";
 export type { SettingsInspection } from "./settings.js";
 export { resetMock, mockFiles } from "./reset.js";

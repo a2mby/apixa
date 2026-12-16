@@ -76,6 +76,8 @@ object. The same option set twice on one scope throws; a deeper scope may overri
 `settings.response.parse` infers like `response.parse`. A resource entity schema's output stays the
 builtin result when that schema runs. `inspectSettings(resource)` reports the resolved resource view
 (string unwrap paths kept, functions as present, headers omitted) and does not add a method to the client.
+`describeApi(client)` does the same for the whole definition (paths, operations, schema references) as
+frozen plain data, built from the resolved operations and cached per client.
 
 Every call then runs through `request/pipeline.ts`:
 

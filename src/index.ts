@@ -3,7 +3,14 @@
 // at `apixa/react`. Importing this file never loads React, TanStack Query or Node built-ins.
 
 // Define APIs.
-export { createResource, defineApi, defineApis, emptyResponse, inspectSettings } from "@apixa/core";
+export {
+  createResource,
+  defineApi,
+  defineApis,
+  describeApi,
+  emptyResponse,
+  inspectSettings,
+} from "@apixa/core";
 
 // Pagination navigation helpers (pure: they build call inputs and never send requests).
 export { nextPageInput, previousPageInput, paginationContextKey } from "@apixa/core";
@@ -92,8 +99,16 @@ export type {
   OpenOffsetResult,
   PaginatedResult,
   PaginationNavigation,
+  ApiDescription,
+  DeclarativeOperationDescription,
+  ErrorSchemaDescription,
+  FunctionOperationDescription,
+  OperationDescription,
+  OperationSchemas,
   PaginationNavOptions,
   ResolvedPagination,
+  ResourceDescription,
+  WireHazards,
   PaginationMode,
   PaginationQueryOf,
   OperationDefinition,

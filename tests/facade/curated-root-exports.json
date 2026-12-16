@@ -21,6 +21,7 @@
   "createResource",
   "defineApi",
   "defineApis",
+  "describeApi",
   "detectTransferSupport",
   "emptyResponse",
   "getOperationMetadata",

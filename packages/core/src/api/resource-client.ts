@@ -33,6 +33,13 @@ import {
   type ResolvedFieldRules,
 } from "../validation/index.js";
 import type { OperationFn, OperationFnContext, OperationFnRequestInit } from "../types/builtins.js";
+import {
+  describeFunctionOperation,
+  describeOperation,
+  describeResource,
+  type OperationDescription,
+  type ResourceDescription,
+} from "./describe.js";
 import { requiredKind, validateMethodKind } from "./validate.js";
 import type {
   FileFieldOptions,
@@ -226,7 +233,12 @@ export interface ResourceBuildInput {
 export function createResourceClient(
   client: ClientRuntime,
   input: ResourceBuildInput,
-): { client: Record<string, Fn>; store: MockStore | undefined; inspection: SettingsInspection } {
+): {
+  client: Record<string, Fn>;
+  store: MockStore | undefined;
+  inspection: SettingsInspection;
+  description: ResourceDescription;
+} {
   const { name, definition: def, baseLayers, serialization } = input;
   const resourcePath = def.path;
   const resourceLayer = resolveScopeSettings(`resources.${name}`, def, "resource").layer;
@@ -264,6 +276,7 @@ export function createResourceClient(
   );
 
   const out: Record<string, Fn> = {};
+  const described: Record<string, OperationDescription> = {};
   const metadata: Record<string, OperationMetadata> = {};
   const generators: Record<string, () => string> = {};
   const queryPreparers: Record<string, (query: unknown) => unknown> = {};
@@ -288,6 +301,11 @@ export function createResourceClient(
         typeof definition === "object"
           ? (definition as OperationRunDefinition).presigned
           : undefined,
+      );
+      described[opName] = describeFunctionOperation(
+        opName,
+        convention !== undefined,
+        convention?.access ?? (definition as OperationRunDefinition).kind!,
       );
       metadata[opName] = Object.freeze({
         kind: convention?.access ?? (definition as OperationRunDefinition).kind!,
@@ -423,6 +441,7 @@ export function createResourceClient(
         `${where}: hasBody is unsupported on ${opName} (it has no body mapping).`,
       );
     }
+    described[opName] = describeOperation(op, convention !== undefined, requiredKind(method));
     metadata[opName] = Object.freeze({
       kind: requiredKind(method),
       builtin: convention !== undefined,
@@ -457,7 +476,23 @@ export function createResourceClient(
     client: out,
     store: runtime.mock?.store,
     inspection: inspectLayer(resourceEffective, serialization),
+    description: describeResource({
+      name,
+      path: resourcePath,
+      idKey: (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id",
+      mocked: runtime.mock !== undefined,
+      entity: resourceEntity,
+      error: resourceError,
+      fileFields: fileFieldNames(def.fileFields),
+      operations: described,
+    }),
   };
+}
+
+function fileFieldNames(fields: unknown): readonly string[] {
+  if (Array.isArray(fields))
+    return fields.filter((field): field is string => typeof field === "string");
+  return isRecord(fields) ? Object.keys(fields) : [];
 }
 
 /**
