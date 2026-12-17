@@ -42,6 +42,10 @@ const PINS = {
 const MINIMUM = { examples: 6, fixtures: 4, roundtrip: 1, exported: 8 };
 
 const work = mkdtempSync(join(tmpdir(), "apixa-interop-"));
+// The generator's npm wrapper has been seen writing its pin file (`openapitools.json`) into the repository root although
+// every call runs in the temporary directory. The run removes it at the end when it was not there before it started.
+const strayPin = join(root, "openapitools.json");
+const hadPin = existsSync(strayPin);
 const failures = [];
 let checks = 0;
 
@@ -655,6 +659,7 @@ try {
 } catch (error) {
   fail(`the run stopped: ${error.stack ?? error}`);
 } finally {
+  if (!hadPin) rmSync(strayPin, { force: true });
   if (process.env.INTEROP_KEEP) log(`\nworking directory kept: ${work}`);
   else rmSync(work, { recursive: true, force: true });
 }
