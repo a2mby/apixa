@@ -17,6 +17,7 @@ const entries: Record<string, string> = {
   validation: "src/validation.ts",
   "react/index": "src/react/index.ts",
   "react/advanced": "src/react/advanced.ts",
+  cli: "src/cli.ts",
 };
 
 // One runtime graph: Core classes, React context, stores and QueryClient are shared across entries.
@@ -31,7 +32,16 @@ export default defineConfig({
   clean: true,
   sourcemap: false,
   noExternal: [/^@apixa\//],
-  external: ["react", "react/jsx-runtime", "react-dom", /^@tanstack\//, /^node:/, "zod", /^zod\//],
+  external: [
+    "react",
+    "react/jsx-runtime",
+    "react-dom",
+    /^@tanstack\//,
+    /^node:/,
+    "zod",
+    /^zod\//,
+    "yaml",
+  ],
   esbuildOptions(options) {
     options.chunkNames = "chunks/[name]-[hash]";
   },

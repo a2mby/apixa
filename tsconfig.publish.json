@@ -5,6 +5,8 @@
     "paths": {
       "@apixa/core": ["packages/core/src/index.ts"],
       "@apixa/internal-shared": ["packages/internal/shared/src/index.ts"],
+      "@apixa/contract": ["packages/contract/src/index.ts"],
+      "@apixa/contract/bin": ["packages/contract/src/bin.ts"],
       "@apixa/mocking": ["packages/mocking/src/index.ts"],
       "@apixa/mocking/datasets": ["packages/mocking/src/datasets.ts"],
       "@apixa/mocking/datasets/*": ["packages/mocking/src/dataset-modules/*.ts"],

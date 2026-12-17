@@ -35,6 +35,7 @@ export default defineConfig({
         replacement: resolve(root, "packages/mocking/src/dataset-modules/$1.ts"),
       },
       { find: "@apixa/core", replacement: resolve(root, "packages/core/src/index.ts") },
+      { find: "@apixa/contract/bin", replacement: resolve(root, "packages/contract/src/bin.ts") },
       { find: "@apixa/contract/node", replacement: resolve(root, "packages/contract/src/node.ts") },
       { find: "@apixa/contract", replacement: resolve(root, "packages/contract/src/index.ts") },
       {

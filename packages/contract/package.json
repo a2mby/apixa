@@ -20,14 +20,21 @@
     "./node": {
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"
+    },
+    "./bin": {
+      "types": "./dist/bin.d.ts",
+      "import": "./dist/bin.js"
     }
   },
   "files": [
     "dist"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/bin.ts",
+    "./dist/bin.js"
+  ],
   "scripts": {
-    "build": "tsup src/index.ts src/node.ts --format esm --dts --clean --external @apixa/core --external yaml --external ajv --external ajv-formats --external esbuild --external openapi-typescript --external typescript && cp src/generate/adapter.ts dist/adapter.ts",
+    "build": "tsup src/index.ts src/node.ts src/bin.ts --format esm --dts --clean --external @apixa/core --external yaml --external ajv --external ajv-formats --external esbuild --external openapi-typescript --external typescript && cp src/generate/adapter.ts dist/adapter.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {},

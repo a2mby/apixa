@@ -24,7 +24,7 @@ Source of truth: `docs/architecture.md` (contract), `docs/public-api.md` (export
 
 - core: nothing. mocking: core (`node:*` only inside `node.ts`'s closure). shared: core only.
 - react: core, shared, `react`, `@tanstack/react-query`. Never mocking. `src/advanced.ts` never reaches `react`.
-- contract: core, and the optional peers `yaml`, `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript`, `typescript` (`node:*` only inside `node.ts`'s closure). Never re-exported by the facade until the owner approves public names (B1).
+- contract: core, and the optional peers `yaml`, `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript`, `typescript` (`node:*` only inside `node.ts`'s closure). Never re-exported by the facade until the owner approves public names (B1); the only public use is the `apixa` bin, which `src/cli.ts` starts through `@apixa/contract/bin` and which imports the export command alone.
 - facade (`src/`): only `export … from` the private implementation modules; `src/react/index.ts` lists names
   explicitly and must equal `@apixa/react`'s exports. Compile canonical sources into the single `apixa` distribution; leave framework peers external.
 - Never import another package's `src/`; use its package name and an `exports` subpath.

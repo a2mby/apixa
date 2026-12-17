@@ -20,7 +20,9 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 ## Current
 
-**[v3.2.0](./v3.2.0/)** — two-way OpenAPI contracts: export, import and an internal command layer in the private `@apixa/contract` package ([ADR 010](../docs/decisions/010-two-way-openapi-contracts.md)); in progress, nothing public.
+**[v3.3.0](./v3.3.0/)** — the public `apixa export <file>` command: the published `apixa` gains a `bin` that exports a `defineApi()` client as OpenAPI ([ADR 010](../docs/decisions/010-two-way-openapi-contracts.md)); not released.
+
+Previous: [v3.2.0](./v3.2.0/) — two-way OpenAPI contracts: export, import and an internal command layer in the private `@apixa/contract` package; merged, nothing public until v3.3.0.
 
 Previous: [v3.1.0](./v3.1.0/) — Core prerequisites for two-way OpenAPI contracts; per-status error schemas and `describeApi` are in Core, its decisions are not all signed off.
 
@@ -35,6 +37,7 @@ an unchecked frozen box is not inferred as passed.
 
 | Version | Status                                                                                            | Topic                                                    |
 | ------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| v3.3.0  | Started; one public command (`apixa export`), not released; G-4 and G-5 not met                   | The public `apixa` bin                                   |
 | v3.2.0  | Started; internal package only, no public name; not released                                      | Two-way OpenAPI contracts: export, import, command layer |
 | v3.1.0  | Core changes merged (per-status errors, `describeApi`); owner sign-off not inferred; not released | Core prerequisites for two-way OpenAPI contracts         |
 | v3.0.0  | Stable `3.0.0` published on npm `latest` (after `3.0.0-rc.0` / `3.0.0-rc.1`)                      | Coordinated Core architecture overhaul                   |

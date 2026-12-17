@@ -1,6 +1,6 @@
 # Apixa — Project Context and Development Direction
 
-> **Current milestone:** [v3.2.0](../versions/v3.2.0/) — two-way OpenAPI contracts in the private `@apixa/contract` package ([ADR 010](./decisions/010-two-way-openapi-contracts.md); internal, no public name). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
+> **Current milestone:** [v3.3.0](../versions/v3.3.0/) — the public `apixa export <file>` command ([ADR 010](./decisions/010-two-way-openapi-contracts.md)); the two-way contract package it runs is [v3.2.0](../versions/v3.2.0/) (private). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
 > This file is the living project context. Version folders freeze a milestone; update this file when direction changes.
 
 ## 1. Project Identity
