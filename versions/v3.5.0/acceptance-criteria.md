@@ -17,7 +17,7 @@ Only check a criterion when a run or a test is the evidence.
 ## Gate G-4
 
 - [x] The two expected failures (GAP-19, GAP-21) are enforcing checks in `scripts/verify-interop.mjs`, which passes locally. (local run, this pull request)
-- [ ] The CI job `interop` is green on the pull request, which is what ticks clauses 4 and 5 of G-4. (pending)
+- [x] The CI job `interop` is green on the pull request (Python 3.12, Java 21, PHP 8.3, Node 24), which ticks clauses 4 and 5 of G-4: every clause of G-4 now runs green in CI. (pull request #199, run on commit 413bbfa)
 
 ## Constraints
 
