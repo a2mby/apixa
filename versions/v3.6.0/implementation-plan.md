@@ -1,0 +1,29 @@
+# v3.6.0 — Implementation plan
+
+Five steps. **Each step is its own issue and pull request, started from `main` after the previous one is merged**
+(never stacked). Tick a box only with a passing test or a recorded run.
+
+## Ordered steps
+
+1. [ ] **Errors and retry.** Re-check F-006 against `main` (per-status `schema.error` already skips validation for an undeclared status); make retry depend on the status alone; define transfer fields only when set; `toJSON()`; the `NetworkError` message. Changelog note for the retry change.
+2. [ ] **Development warnings.** Builtin-named custom operation, shared `queryKey`, `strict: false` as a `ConfigTypeError`. Warnings only in development, once per cause.
+3. [ ] **Types and validation.** Contextual `settings.middleware`, `TransferObserver` returns `unknown`, config type errors name the key first, omitted `query` validates as `{}`.
+4. [ ] **Paths.** Reject `..` in definition paths at construction, with a `ConfigError` that names the path.
+5. [ ] **Documentation and CI.** Generated option-by-scope table and its test, the `conventions.md` fixes, the recipes page, the size-limit check.
+
+## For every step
+
+- Read the matching probes in `~/Desktop/apixa-field-test/probes/` and port them into `tests/` first (R-4); they must fail before the change and pass after.
+- A change to a type or an export updates the `check:api` snapshot and `docs/public-api.md` in the same pull request.
+- Verify with `typecheck`, `test`, `build`, `check:architecture`, `check:api` and `verify:consumers`.
+- Add a `docs/story.md` entry and check off this folder's acceptance criteria only with a test as evidence.
+
+## Design boundaries
+
+- No new option and no new entry point. A warning is a development-only diagnostic, never an error that changes behavior.
+- The retry decision reads the status and the attempt policy, never the body; a body that fails `schema.error` still surfaces as it does today after the retry decision.
+- Error `toJSON()` omits `undefined`, empty values and anything secret (headers, credentials, URLs with credentials).
+
+## Non-steps
+
+No `edition`, no Tier 2 or Tier 3 item, no G-5 change, no version bump, tag or publish.
