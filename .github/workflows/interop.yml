@@ -1,0 +1,57 @@
+name: Interoperability (G-4)
+
+# Gate G-4 of docs/contracts/phase-3-plan.md: outside tools (the official OpenAPI validator, Redocly, YAML loaders,
+# OpenAPI Generator for Python and PHP/Laravel) must accept what Apixa writes and ships as a contract. It is a
+# separate job from `CI` because it installs tools from the network; every version is pinned in
+# scripts/verify-interop.mjs and scripts/interop/requirements.txt. It runs on a pull request that touches the contract
+# work and once a week, so that a new release of one of those tools cannot break the gate unseen.
+on:
+  pull_request:
+    paths:
+      - "docs/contracts/**"
+      - "packages/contract/**"
+      - "packages/core/**"
+      - "src/**"
+      - "scripts/verify-interop.mjs"
+      - "scripts/interop/**"
+      - ".github/workflows/interop.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/contracts/**"
+      - "packages/contract/**"
+      - "packages/core/**"
+      - "src/**"
+      - "scripts/verify-interop.mjs"
+      - "scripts/interop/**"
+      - ".github/workflows/interop.yml"
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+jobs:
+  interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.0 --activate
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm build
+      - run: node scripts/verify-interop.mjs

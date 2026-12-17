@@ -212,7 +212,13 @@ export async function runExportCommand(
   const text =
     format === "json"
       ? `${JSON.stringify(result.document, null, 2)}\n`
-      : yaml!.stringify(result.document, { version: "1.2", schema: "core", sortMapEntries: true });
+      : // The YAML 1.1 schema decides which strings to quote: `yes`, `no`, `on`, `014` and `2020-01-01` are written
+        // quoted, so a YAML 1.1 reader (PyYAML) and a YAML 1.2 reader get the same strings as the JSON twin.
+        yaml!.stringify(result.document, {
+          version: "1.2",
+          schema: "yaml-1.1",
+          sortMapEntries: true,
+        });
   if (toStdout) {
     io.out(text);
     io.err("exported to stdout\n");

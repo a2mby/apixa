@@ -1,0 +1,9 @@
+{
+  "info": {
+    "title": "Interoperability corpus",
+    "version": "1.0.0",
+    "description": "yes: 014 on 2020-01-01"
+  },
+  "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+  "security": [{ "bearer": [] }]
+}
