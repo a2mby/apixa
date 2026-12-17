@@ -16,6 +16,9 @@ coverage
 # Local manual-testing environments (backends, frontends, experiments) are never tracked in git.
 manual-testing/
 
+# Owner notes and drafts (for example consistency-notes.md) stay local: never tracked, never in git status.
+/private/
+
 # dataset build cache (re-fetched by scripts/datasets/build-collection.mjs)
 scripts/datasets/.cache/
 
