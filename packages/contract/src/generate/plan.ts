@@ -23,6 +23,8 @@ import {
 } from "../reader/profile.js";
 import type { Diagnostic, ProfileOptions } from "../reader/profile.js";
 import { pointerFromDisplay } from "../reader/pointer.js";
+import { splitContract } from "../reader/extensions.js";
+import type { CarriedDialect, CarriedExtension } from "../reader/extensions.js";
 
 type Obj = Record<string, any>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -94,6 +96,10 @@ export interface ContractPlan {
   securitySchemes: Record<string, Obj>;
   servers: { url: string; description?: string; variables?: Obj }[];
   info: { title: string; version: string };
+  /** Vendor extensions of the contract, verbatim, by the pointer of the object that holds them (EXT-3). Never read. */
+  extensions: readonly CarriedExtension[];
+  /** The dialect identifiers the contract named, by pointer (SCH-1). Removed before any validator is compiled (SCH-23). */
+  dialects: readonly CarriedDialect[];
 }
 
 /* ------------------------------------------------------------------------------------------------ */
@@ -152,6 +158,9 @@ export function planContract(
   options: PlanOptions,
 ): { diagnostics: Diagnostic[]; plan?: ContractPlan } {
   const diagnostics = validateProfile(doc, options);
+  // From here on the plan reads the contract without its extensions and dialect identifiers; it carries them aside.
+  const split = splitContract(doc);
+  doc = split.view;
   const bad = (code: "APX025" | "APX093", path: string, message: string) =>
     diagnostics.push({
       code,
@@ -418,6 +427,8 @@ export function planContract(
         ...(isObj(s.variables) ? { variables: s.variables } : {}),
       })),
       info: { title: doc.info?.title ?? "", version: doc.info?.version ?? "" },
+      extensions: split.extensions,
+      dialects: split.dialects,
     },
   };
 }
@@ -627,6 +638,20 @@ export function emitApiModule(
   w("/** Every `servers` entry; the first one is `baseURL`. */");
   w(`export const contractServers = ${JSON.stringify(plan.servers)} as const;`);
   w();
+  if (plan.extensions.length > 0) {
+    w(
+      "/** Vendor extensions of the contract, verbatim, by the JSON Pointer of the object that holds them. Never read by this module. */",
+    );
+    w(`export const contractExtensions = ${JSON.stringify(plan.extensions)} as const;`);
+    w();
+  }
+  if (plan.dialects.length > 0) {
+    w(
+      '/** The JSON Schema dialect identifiers the contract named (`""` is the document). Removed before validators are compiled. */',
+    );
+    w(`export const contractDialects = ${JSON.stringify(plan.dialects)} as const;`);
+    w();
+  }
   w(
     "/** Accepted-but-not-enforced contract facts the generator reports instead of dropping them. */",
   );

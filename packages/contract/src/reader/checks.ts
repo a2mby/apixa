@@ -133,7 +133,17 @@ export function checkOperationIds(doc: any): string[] {
 
 /* ---- 5. closed-world structure: only contract keys; no execution vocabulary ---- */
 const K = {
-  doc: ["openapi", "info", "servers", "tags", "security", "paths", "components", "x-apixa"],
+  doc: [
+    "openapi",
+    "jsonSchemaDialect",
+    "info",
+    "servers",
+    "tags",
+    "security",
+    "paths",
+    "components",
+    "x-apixa",
+  ],
   info: ["title", "version", "summary", "description", "license", "contact", "termsOfService"],
   server: ["url", "description", "variables"],
   tag: ["name", "description"],
@@ -244,36 +254,111 @@ const SCHEMA_KEYWORDS = new Set([
   "xml",
   "externalDocs",
 ]);
-export function checkStructure(doc: unknown): string[] {
-  const out: string[] = [];
+type Seg = (string | number)[];
+
+/** A vendor extension (`x-...`) found at an extension location: where it is held and what it is called. */
+export interface VendorExtension {
+  /** Segments of the object that holds it, then the key. */
+  readonly segments: Seg;
+}
+/** One `$schema` or `jsonSchemaDialect`. `root` is false for a `$schema` in a subschema (SCH-2). */
+export interface DialectUse {
+  readonly segments: Seg;
+  readonly at: string;
+  readonly id: unknown;
+  readonly root: boolean;
+}
+export interface Structure {
+  readonly errors: string[];
+  readonly extensions: VendorExtension[];
+  readonly dialects: DialectUse[];
+}
+
+/** `x-` then not `x-apixa` and not `x-apixa-...` (the prefix is reserved for the profile, EXT-4, Q-15). */
+export const isVendorExtension = (key: string): boolean =>
+  key.startsWith("x-") && key !== "x-apixa" && !key.startsWith("x-apixa-");
+const isReserved = (key: string): boolean => key === "x-apixa" || key.startsWith("x-apixa-");
+
+/**
+ * The closed-world check. A vendor extension is accepted at the extension locations of specification section 2.5 and
+ * nowhere else (EXT-1); where it is accepted it is recorded, never read. A dialect identifier is recorded wherever it is
+ * named; the profile decides whether the place and the value are allowed.
+ */
+export function inspectStructure(doc: unknown): Structure {
+  const errors: string[] = [];
+  const extensions: VendorExtension[] = [];
+  const dialects: DialectUse[] = [];
   const exec = new Set(EXECUTION_VOCABULARY);
-  const keys = (o: unknown, allowed: string[], at: string) => {
+  const executionKeys = (value: unknown, at: string) => {
+    // Inside a vendor extension the value is opaque, but execution policy never hides there (DOC-4, Q-13).
+    if (Array.isArray(value)) value.forEach((v, i) => executionKeys(v, `${at}[${i}]`));
+    else if (isObj(value))
+      for (const [k, v] of Object.entries(value)) {
+        if (exec.has(k)) errors.push(`${at}.${k}: EXECUTION-POLICY key inside a vendor extension`);
+        executionKeys(v, `${at}.${k}`);
+      }
+  };
+  const record = (o: Obj, k: string, at: string, seg: Seg) => {
+    extensions.push({ segments: [...seg, k] });
+    executionKeys(o[k], `${at}.${k}`);
+  };
+  const keys = (o: unknown, allowed: string[], at: string, seg: Seg, extensionLocation = false) => {
     if (!isObj(o)) {
-      out.push(`${at}: expected object`);
+      errors.push(`${at}: expected object`);
       return false;
     }
-    for (const k of Object.keys(o))
-      if (!allowed.includes(k))
-        out.push(
-          `${at}.${k}: ${exec.has(k) ? "EXECUTION-POLICY key" : "unknown key"} not allowed in a contract`,
-        );
+    for (const k of Object.keys(o)) {
+      if (allowed.includes(k)) continue;
+      // a Reference Object takes no siblings, extensions included (PAR-6)
+      if (extensionLocation && isVendorExtension(k) && o.$ref === undefined) {
+        record(o, k, at, seg);
+        continue;
+      }
+      errors.push(
+        `${at}.${k}: ${exec.has(k) ? "EXECUTION-POLICY key" : "unknown key"} not allowed in a contract`,
+      );
+    }
     return true;
   };
-  const map = (o: unknown, at: string, f: (v: unknown, at: string) => void) => {
-    if (isObj(o)) for (const [k, v] of Object.entries(o)) f(v, `${at}.${k}`);
+  /** An object the profile does not read (contact, license, a server variable, OAuth flows, schema annotations): only the reserved names are refused. */
+  const carried = (o: unknown, at: string) => {
+    if (!isObj(o)) return;
+    for (const k of Object.keys(o))
+      if (isReserved(k)) errors.push(`${at}.${k}: unknown key not allowed in a contract`);
   };
-  const schema = (s: unknown, at: string): void => {
+  const map = (
+    o: unknown,
+    at: string,
+    seg: Seg,
+    f: (v: unknown, at: string, seg: Seg) => void,
+    extensionKeys = false,
+  ) => {
+    if (!isObj(o)) return;
+    for (const [k, v] of Object.entries(o)) {
+      if (extensionKeys && isVendorExtension(k)) record(o, k, at, seg);
+      else if (extensionKeys && k.startsWith("x-") && isReserved(k))
+        errors.push(`${at}.${k}: unknown key not allowed in a contract`);
+      else f(v, `${at}.${k}`, [...seg, k]);
+    }
+  };
+  const schema = (s: unknown, at: string, seg: Seg, root: boolean): void => {
     if (typeof s === "boolean") return;
     if (!isObj(s)) {
-      out.push(`${at}: schema must be object|boolean`);
+      errors.push(`${at}: schema must be object|boolean`);
       return;
     }
     for (const [k, v] of Object.entries(s)) {
+      if (k === "$schema") dialects.push({ segments: [...seg, k], at: `${at}.${k}`, id: v, root });
       if (!SCHEMA_KEYWORDS.has(k)) {
-        out.push(`${at}.${k}: ${exec.has(k) ? "EXECUTION-POLICY key" : "unknown schema keyword"}`);
+        if (isVendorExtension(k)) record(s, k, at, seg);
+        else
+          errors.push(
+            `${at}.${k}: ${exec.has(k) ? "EXECUTION-POLICY key" : "unknown schema keyword"}`,
+          );
         continue;
       }
-      if (NAME_MAPS.has(k)) map(v, `${at}.${k}`, schema);
+      if (["externalDocs", "xml", "discriminator"].includes(k)) carried(v, `${at}.${k}`);
+      if (NAME_MAPS.has(k)) map(v, `${at}.${k}`, [...seg, k], (x, a, g) => schema(x, a, g, false));
       else if (
         [
           "items",
@@ -289,75 +374,124 @@ export function checkStructure(doc: unknown): string[] {
           "contentSchema",
         ].includes(k)
       )
-        schema(v, `${at}.${k}`);
+        schema(v, `${at}.${k}`, [...seg, k], false);
       else if (["allOf", "anyOf", "oneOf", "prefixItems"].includes(k) && Array.isArray(v))
-        v.forEach((x, i) => schema(x, `${at}.${k}[${i}]`));
+        v.forEach((x, i) => schema(x, `${at}.${k}[${i}]`, [...seg, k, i], false));
     }
   };
-  const content = (c: unknown, at: string) =>
-    map(c, at, (m, a) => {
-      if (keys(m, K.media, a)) schema((m as Obj).schema, `${a}.schema`);
+  const content = (c: unknown, at: string, seg: Seg) =>
+    map(c, at, seg, (m, a, g) => {
+      if (keys(m, K.media, a, g, true))
+        schema((m as Obj).schema, `${a}.schema`, [...g, "schema"], true);
     });
-  const param = (p: unknown, at: string) => {
-    if (keys(p, K.parameter, at) && !(p as Obj).$ref) schema((p as Obj).schema, `${at}.schema`);
+  const param = (p: unknown, at: string, seg: Seg) => {
+    if (keys(p, K.parameter, at, seg, true) && !(p as Obj).$ref)
+      schema((p as Obj).schema, `${at}.schema`, [...seg, "schema"], true);
   };
-  const header = (h: unknown, at: string) => {
-    if (keys(h, K.header, at) && !(h as Obj).$ref) schema((h as Obj).schema, `${at}.schema`);
+  const header = (h: unknown, at: string, seg: Seg) => {
+    if (keys(h, K.header, at, seg, true) && !(h as Obj).$ref)
+      schema((h as Obj).schema, `${at}.schema`, [...seg, "schema"], true);
   };
-  const response = (r: unknown, at: string) => {
-    if (!keys(r, K.response, at)) return;
-    map((r as Obj).headers, `${at}.headers`, header);
-    content((r as Obj).content, `${at}.content`);
+  const response = (r: unknown, at: string, seg: Seg) => {
+    if (!keys(r, K.response, at, seg, true)) return;
+    map((r as Obj).headers, `${at}.headers`, [...seg, "headers"], header);
+    content((r as Obj).content, `${at}.content`, [...seg, "content"]);
   };
-  const body = (b: unknown, at: string) => {
-    if (keys(b, K.requestBody, at)) content((b as Obj).content, `${at}.content`);
+  const body = (b: unknown, at: string, seg: Seg) => {
+    if (keys(b, K.requestBody, at, seg, true))
+      content((b as Obj).content, `${at}.content`, [...seg, "content"]);
   };
   const d = doc as Obj;
-  if (!keys(d, K.doc, "$")) return out;
-  keys(d.info, K.info, "$.info");
-  (d.servers as unknown[] | undefined)?.forEach((s, i) => keys(s, K.server, `$.servers[${i}]`));
-  (d.tags as unknown[] | undefined)?.forEach((t, i) => keys(t, K.tag, `$.tags[${i}]`));
-  map(d.paths, "$.paths", (item, at) => {
-    if (!keys(item, K.pathItem, at)) return;
-    (((item as Obj).parameters as unknown[]) ?? []).forEach((p, i) =>
-      param(p, `${at}.parameters[${i}]`),
-    );
-    for (const m of METHODS) {
-      const op = (item as Obj)[m];
-      if (!op) continue;
-      const a = `${at}.${m}`;
-      if (!keys(op, K.operation, a)) continue;
-      const o = op as Obj;
-      ((o.parameters as unknown[]) ?? []).forEach((p, i) => param(p, `${a}.parameters[${i}]`));
-      if (o.requestBody) body(o.requestBody, `${a}.requestBody`);
-      map(o.responses, `${a}.responses`, response);
-      if (o["x-apixa"]) keys(o["x-apixa"], K.opHint, `${a}.x-apixa`);
-    }
+  if (!keys(d, K.doc, "$", [], true)) return { errors, extensions, dialects };
+  if (d.jsonSchemaDialect !== undefined)
+    dialects.push({
+      segments: ["jsonSchemaDialect"],
+      at: "$.jsonSchemaDialect",
+      id: d.jsonSchemaDialect,
+      root: true,
+    });
+  if (keys(d.info, K.info, "$.info", ["info"], true)) {
+    carried((d.info as Obj).contact, "$.info.contact");
+    carried((d.info as Obj).license, "$.info.license");
+  }
+  (d.servers as unknown[] | undefined)?.forEach((s, i) => {
+    if (keys(s, K.server, `$.servers[${i}]`, ["servers", i], true) && isObj((s as Obj).variables))
+      map((s as Obj).variables, `$.servers[${i}].variables`, ["servers", i, "variables"], (v, a) =>
+        carried(v, a),
+      );
   });
+  (d.tags as unknown[] | undefined)?.forEach((t, i) =>
+    keys(t, K.tag, `$.tags[${i}]`, ["tags", i], true),
+  );
+  map(
+    d.paths,
+    "$.paths",
+    ["paths"],
+    (item, at, seg) => {
+      if (!keys(item, K.pathItem, at, seg, true)) return;
+      (((item as Obj).parameters as unknown[]) ?? []).forEach((p, i) =>
+        param(p, `${at}.parameters[${i}]`, [...seg, "parameters", i]),
+      );
+      for (const m of METHODS) {
+        const op = (item as Obj)[m];
+        if (!op) continue;
+        const a = `${at}.${m}`;
+        const g = [...seg, m];
+        if (!keys(op, K.operation, a, g, true)) continue;
+        const o = op as Obj;
+        ((o.parameters as unknown[]) ?? []).forEach((p, i) =>
+          param(p, `${a}.parameters[${i}]`, [...g, "parameters", i]),
+        );
+        if (o.requestBody) body(o.requestBody, `${a}.requestBody`, [...g, "requestBody"]);
+        map(o.responses, `${a}.responses`, [...g, "responses"], response, true);
+        if (o["x-apixa"]) keys(o["x-apixa"], K.opHint, `${a}.x-apixa`, [...g, "x-apixa"]);
+      }
+    },
+    true,
+  );
   if (d.components) {
     const c = d.components as Obj;
-    if (keys(c, K.components, "$.components")) {
-      map(c.schemas, "$.components.schemas", schema);
-      map(c.parameters, "$.components.parameters", param);
-      map(c.responses, "$.components.responses", response);
-      map(c.requestBodies, "$.components.requestBodies", body);
-      map(c.headers, "$.components.headers", header);
-      map(c.securitySchemes, "$.components.securitySchemes", (s, a) => keys(s, K.scheme, a));
+    if (keys(c, K.components, "$.components", ["components"], true)) {
+      const at = (name: string) => [`$.components.${name}`, ["components", name]] as const;
+      map(c.schemas, at("schemas")[0], [...at("schemas")[1]], (s, a, g) => schema(s, a, g, true));
+      map(c.parameters, at("parameters")[0], [...at("parameters")[1]], param);
+      map(c.responses, at("responses")[0], [...at("responses")[1]], response);
+      map(c.requestBodies, at("requestBodies")[0], [...at("requestBodies")[1]], body);
+      map(c.headers, at("headers")[0], [...at("headers")[1]], header);
+      map(c.securitySchemes, at("securitySchemes")[0], [...at("securitySchemes")[1]], (s, a, g) => {
+        if (!keys(s, K.scheme, a, g, true)) return;
+        const flows = (s as Obj).flows;
+        carried(flows, `${a}.flows`);
+        if (isObj(flows)) map(flows, `${a}.flows`, [...g, "flows"], (f, fa) => carried(f, fa));
+      });
     }
   }
-  if (d["x-apixa"] && keys(d["x-apixa"], K.apixa, "$.x-apixa"))
-    map((d["x-apixa"] as Obj).resources, "$.x-apixa.resources", (r, a) => {
-      if (!keys(r, K.resource, a)) return;
-      const x = r as Obj;
-      if (x.envelope) keys(x.envelope, K.envelope, `${a}.envelope`);
-      if (x.pagination && keys(x.pagination, K.pagination, `${a}.pagination`)) {
-        const pg = x.pagination as Obj;
-        if (pg.params) keys(pg.params, K.pagParams, `${a}.pagination.params`);
-        if (pg.fields) keys(pg.fields, K.pagFields, `${a}.pagination.fields`);
-      }
-    });
-  return out;
+  if (d["x-apixa"] && keys(d["x-apixa"], K.apixa, "$.x-apixa", ["x-apixa"]))
+    map(
+      (d["x-apixa"] as Obj).resources,
+      "$.x-apixa.resources",
+      ["x-apixa", "resources"],
+      (r, a, g) => {
+        if (!keys(r, K.resource, a, g)) return;
+        const x = r as Obj;
+        if (x.envelope) keys(x.envelope, K.envelope, `${a}.envelope`, [...g, "envelope"]);
+        if (
+          x.pagination &&
+          keys(x.pagination, K.pagination, `${a}.pagination`, [...g, "pagination"])
+        ) {
+          const pg = x.pagination as Obj;
+          if (pg.params)
+            keys(pg.params, K.pagParams, `${a}.pagination.params`, [...g, "pagination", "params"]);
+          if (pg.fields)
+            keys(pg.fields, K.pagFields, `${a}.pagination.fields`, [...g, "pagination", "fields"]);
+        }
+      },
+    );
+  return { errors, extensions, dialects };
 }
+
+/** The errors only (kept for callers that need nothing else). */
+export const checkStructure = (doc: unknown): string[] => inspectStructure(doc).errors;
 
 /** Follow `$ref` chains (cycle-safe) to the object they name. `undefined` = dangling, non-local or cyclic. */
 export function resolveObjectRef(doc: unknown, node: unknown): unknown {

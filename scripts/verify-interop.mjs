@@ -8,9 +8,9 @@
 // It needs the built package (`pnpm build`), Python 3.12 (override with INTEROP_PYTHON), Node, and for the
 // generators Java 17+ and PHP 8. A tool that is missing is a failure with a message, never a silent skip.
 //
-// Two clauses of G-4 cannot pass on Apixa's side yet: its reader rejects vendor extensions (GAP-19) and the OAS
-// dialect identifier plus `jsonSchemaDialect` (GAP-21). They are pinned here as EXPECTED failures: the run fails the
-// day the reader accepts them, so that the pin is turned into an enforcing check and the gate box is ticked.
+// Vendor extensions and both dialect identifiers are checked on both sides: the outside tools accept them, and so do
+// Apixa's own reader (GAP-19 and GAP-21 are closed since v3.5.0) and its generator, which sets them aside before Ajv or
+// the type tool reads the contract and produces the same client with and without them.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -396,18 +396,59 @@ async function extensions() {
   ]);
   check(rt.code === 0, "ruamel.yaml dumps and reloads the extensions unchanged", rt.all);
 
-  // GAP-19 (EXPECTED): Apixa's own reader rejects every vendor extension, though specification EXT-1 says it keeps them.
+  // Apixa itself (EXT-1, EXT-3, EXT-6): the reader accepts them and the generator makes the same client without them.
   const verdict = await apixaVerdict(file);
-  if (verdict.code === 0)
-    fail(
-      "GAP-19 is closed: Apixa's reader now accepts vendor extensions. Turn this pin into an enforcing check and tick the G-4 box",
-    );
-  else
-    check(
-      /APX004/.test(verdict.text),
-      "EXPECTED (GAP-19): Apixa's reader still rejects a vendor extension with APX004",
-      verdict.text.slice(0, 300),
-    );
+  check(
+    verdict.code === 0,
+    "Apixa's reader accepts the document with vendor extensions",
+    verdict.text.slice(0, 300),
+  );
+  await sameClient(source, doc, "vendor extensions", "contractExtensions", "x-acme-gateway");
+}
+
+/** Generates a client from `file` through Apixa's own command and returns its files. */
+async function generateFiles(data, name, label) {
+  const node = await import(pathToFileURL(join(root, "packages/contract/dist/node.js")));
+  const file = write(`generate/${label}.json`, data);
+  const out = join(work, "generate", `${label}-out`);
+  let text = "";
+  const io = { ...node.nodeIo(), out: (t) => (text += t), err: (t) => (text += t) };
+  const code = await node.runCli(["generate", file, "--out", out, "--name", name], io);
+  return { code, text, files: code === 0 ? readFilesDeep(out) : new Map() };
+}
+function readFilesDeep(dir) {
+  const files = new Map();
+  for (const f of readdirDeep(dir)) files.set(relative(dir, f), readFileSync(f, "utf8"));
+  return files;
+}
+
+/**
+ * The generated client from a contract with extensions (or dialect identifiers) equals the client from the same
+ * contract without them, file by file; only the api module's sidecar differs and it carries what was set aside.
+ */
+async function sameClient(plain, decorated, label, sidecarName, mustCarry) {
+  const a = await generateFiles(plain, "contract", `${label.replace(/\W+/g, "-")}-plain`);
+  const b = await generateFiles(decorated, "contract", `${label.replace(/\W+/g, "-")}-decorated`);
+  check(
+    a.code === 0 && b.code === 0,
+    `${label}: Apixa generates a client from both contracts`,
+    `${a.text}${b.text}`.slice(0, 500),
+  );
+  if (a.code !== 0 || b.code !== 0) return;
+  const differing = [...a.files.keys()].filter((f) => a.files.get(f) !== b.files.get(f));
+  check(
+    [...a.files.keys()].sort().join() === [...b.files.keys()].sort().join() &&
+      differing.every((f) => f.endsWith(".api.ts")),
+    `${label}: the types and the validators are identical; only the api module differs`,
+    differing.join(", "),
+  );
+  const api = b.files.get("contract.api.ts") ?? "";
+  check(api.includes(sidecarName), `${label}: the api module carries them in ${sidecarName}`);
+  check(api.includes(mustCarry), `${label}: ${mustCarry} is in the sidecar`);
+  check(
+    !(a.files.get("contract.api.ts") ?? "").includes(sidecarName),
+    `${label}: a contract without them has no such sidecar`,
+  );
 }
 
 async function dialects() {
@@ -439,21 +480,31 @@ async function dialects() {
     acceptsEverywhere(label, file);
     const t = run(tsc, [file, "-o", join(work, `dialects/${basename(file)}.d.ts`)]);
     check(t.code === 0, `${label}: openapi-typescript accepts`, t.all);
-    // GAP-21 (EXPECTED): Apixa accepts only the 2020-12 identifier inside a schema.
+    // Apixa itself (SCH-1, SCH-22, SCH-23): either identifier is accepted and the generator sets it aside.
     const verdict = await apixaVerdict(file);
-    const expectedAccepted = kind === "schema-json";
-    if (expectedAccepted)
-      check(verdict.code === 0, `${label}: Apixa's reader accepts`, verdict.text);
-    else if (verdict.code === 0)
-      fail(
-        `GAP-21 is closed for ${label}: Apixa's reader now accepts it. Turn this pin into an enforcing check and tick the G-4 box`,
-      );
-    else
-      check(
-        /APX004|APX080/.test(verdict.text),
-        `EXPECTED (GAP-21): Apixa's reader still rejects ${label}`,
-        verdict.text.slice(0, 300),
-      );
+    check(verdict.code === 0, `${label}: Apixa's reader accepts`, verdict.text.slice(0, 300));
+    await sameClient(
+      base,
+      readData(file),
+      label,
+      "contractDialects",
+      kind === "jsonSchemaDialect" ? '"pointer":""' : "/components/schemas/",
+    );
+  }
+  // near misses are still refused (SCH-2)
+  for (const [label, id] of [
+    ["draft-07", "https://json-schema.org/draft-07/schema"],
+    ["http", "http://json-schema.org/draft/2020-12/schema"],
+    ["trailing #", "https://json-schema.org/draft/2020-12/schema#"],
+  ]) {
+    const bad = structuredClone(base);
+    bad.jsonSchemaDialect = id;
+    const verdict = await apixaVerdict(write(`dialects/bad.json`, bad));
+    check(
+      verdict.code !== 0 && /APX080/.test(verdict.text),
+      `a ${label} dialect is refused with APX080`,
+      verdict.text.slice(0, 200),
+    );
   }
 }
 
@@ -617,5 +668,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 log(
-  "interoperability gate G-4: every check passed (EXPECTED lines are pinned gaps, not passes of those clauses)",
+  "interoperability gate G-4: every check passed (the one EXPECTED line is a pinned limit of a third-party generator)",
 );
