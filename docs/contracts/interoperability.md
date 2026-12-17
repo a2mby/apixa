@@ -79,10 +79,14 @@ What the gate found, and what it does not yet pass:
 - **Exported YAML was not safe for a YAML 1.1 loader.** The exporter wrote `yes`, `no`, `on` unquoted, which PyYAML reads
   as booleans. It now quotes the strings that a YAML 1.1 reader would read as another type (`yes`, `no`, `on`, `014`,
   `2020-01-01`, `null`), and a YAML 1.2 reader still gets the JSON data.
-- **Not met (G-4 clauses 4 and 5).** Every outside tool accepts a vendor extension and both dialect identifiers
-  (`jsonSchemaDialect`, and `$schema` with either identifier), but Apixa's own reader rejects them: a vendor extension
-  with `APX004` (GAP-19), `jsonSchemaDialect` with `APX004` and the OAS identifier in `$schema` with `APX080` (GAP-21).
-  The run pins both as expected failures and fails the day the reader accepts them.
+- **Extensions and dialects (G-4 clauses 4 and 5), closed in [v3.5.0](../../versions/v3.5.0/).** Every outside tool accepts
+  a vendor extension and both dialect identifiers (`jsonSchemaDialect`, and `$schema` with either identifier). Apixa's own
+  reader rejected them (GAP-19, GAP-21) and the run pinned that as an expected failure; the reader now accepts an extension
+  at the locations of the specification and either identifier in `jsonSchemaDialect` and a root schema's `$schema`, and the
+  run enforces it. `generate` sets both aside before Ajv and `openapi-typescript` read the contract, so the generated types
+  and validators are identical with and without them, and carries them in the `contractExtensions` and `contractDialects`
+  sidecar by JSON Pointer. A wrong dialect, a `$schema` in a subschema, an extension beside a `$ref` and `x-apixa-...`
+  are still refused.
 - **A limit of a generator, pinned.** OpenAPI Generator 7.28.0 `php-laravel` writes a status range (`2XX`, `4XX`) into a
   PHP identifier, and the file does not parse. Apixa exports `2XX` as the success status unless the overlay says
   otherwise (`operations.<resource>.<operation>.status`), so give concrete statuses to a document you generate PHP

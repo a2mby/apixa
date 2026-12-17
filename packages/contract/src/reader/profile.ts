@@ -11,7 +11,7 @@
  */
 import {
   checkOperationIds,
-  checkStructure,
+  inspectStructure,
   effectiveParameters,
   findNonJson,
   findUnsafeKeys,
@@ -21,6 +21,7 @@ import {
 } from "./checks.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { pointerFromDisplay } from "./pointer.js";
+import { DIALECT_IDS, splitContract } from "./extensions.js";
 
 type Obj = Record<string, any>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -236,6 +237,8 @@ export const GENERATED_IDENTIFIERS = new Set([
   "operationMeta",
   "securitySchemes",
   "contractWarnings",
+  "contractExtensions",
+  "contractDialects",
   "contractServers",
   "contractResources",
   "Promise",
@@ -328,7 +331,10 @@ export const operationName = (hint: Obj | undefined, operationId: string): strin
 /** `{id}` -> `:id` (Core's path syntax). */
 export const toCorePath = (p: string): string => p.replace(/\{([A-Za-z0-9_]+)\}/g, ":$1");
 
-export function validateProfile(doc: unknown, options: ProfileOptions = {}): Diagnostic[] {
+export function validateProfile(input: unknown, options: ProfileOptions = {}): Diagnostic[] {
+  // `doc` is the contract as written until the structure is checked, then the same contract without its vendor
+  // extensions and dialect identifiers: every rule below reads that view.
+  let doc: Obj = input as Obj;
   const out: Diagnostic[] = [];
   const report = (code: ProfileCode, path: string, message: string) => {
     let severity: Severity = PROFILE_RULES[code][0];
@@ -344,10 +350,28 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
   for (const m of findNonJson(doc)) report("APX002", m.split(": ")[0] ?? "$", m);
   for (const m of findUnsafeKeys(doc)) report("APX003", m.split(": ")[0] ?? "$", m);
   if (out.some((d) => d.severity === "error")) return out; // cannot walk safely
-  for (const m of checkStructure(doc)) {
+  const structure = inspectStructure(doc);
+  for (const m of structure.errors) {
     const [path = "$", ...rest] = m.split(": ");
     report("APX004", path, rest.join(": "));
   }
+  // SCH-1, SCH-2, DOC-12: only the two official identifiers, and `$schema` only in a root Schema Object
+  for (const use of structure.dialects) {
+    if (!use.root)
+      report(
+        "APX080",
+        use.at,
+        "$schema may appear only in a root Schema Object, not in a subschema (SCH-2)",
+      );
+    else if (typeof use.id !== "string" || !(DIALECT_IDS as readonly string[]).includes(use.id))
+      report(
+        "APX080",
+        use.at,
+        `only ${DIALECT_IDS.map((id) => JSON.stringify(id)).join(" and ")} are accepted, compared exactly (got ${JSON.stringify(use.id)})`,
+      );
+  }
+  // Every rule below reads the contract without its vendor extensions and dialect identifiers (EXT-2, SCH-22).
+  doc = splitContract(doc, structure).view as Obj;
   if (!/^3\.1\.\d+$/.test(String(doc.openapi))) {
     report(
       "APX001",
@@ -418,12 +442,6 @@ export function validateProfile(doc: unknown, options: ProfileOptions = {}): Dia
   const checkSchema = (schema: unknown, at: string) => {
     checkSchemaRefs(schema, at);
     walkSchema(schema, at, (s, where) => {
-      if (s.$schema !== undefined && s.$schema !== "https://json-schema.org/draft/2020-12/schema")
-        report(
-          "APX080",
-          `${where}.$schema`,
-          `only JSON Schema 2020-12 is supported (got ${JSON.stringify(s.$schema)})`,
-        );
       for (const k of ["readOnly", "writeOnly"] as const)
         if (s[k] !== undefined)
           report(

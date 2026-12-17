@@ -1,6 +1,6 @@
 # Apixa — Project Context and Development Direction
 
-> **Current milestone:** [v3.4.0](../versions/v3.4.0/) — the interoperability gate G-4 for two-way contracts ([ADR 010](./decisions/010-two-way-openapi-contracts.md)); the public `apixa export <file>` command is [v3.3.0](../versions/v3.3.0/) and the private contract package it runs is [v3.2.0](../versions/v3.2.0/). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
+> **Current milestone:** [v3.5.0](../versions/v3.5.0/) — vendor extensions and dialect identifiers in the contract reader and generator ([ADR 010](./decisions/010-two-way-openapi-contracts.md)); the interoperability gate G-4 is [v3.4.0](../versions/v3.4.0/) and the public `apixa export <file>` command is [v3.3.0](../versions/v3.3.0/) and the private contract package it runs is [v3.2.0](../versions/v3.2.0/). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
 > This file is the living project context. Version folders freeze a milestone; update this file when direction changes.
 
 ## 1. Project Identity

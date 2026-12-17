@@ -54,8 +54,8 @@ parameter of a real API, a server URL on `example.com` and pagination or file up
 [the exporter's diagnostics](./contracts/diagnostics.md).
 
 This is not a library export: nothing new is importable from `apixa`. `validate`, `generate` and the external generators stay
-internal ([ADR 010](./decisions/010-two-way-openapi-contracts.md), D3 still proposed). The gates G-4 and G-5 of the
-[Phase 3 plan](./contracts/phase-3-plan.md) are not met.
+internal ([ADR 010](./decisions/010-two-way-openapi-contracts.md), D3 still proposed). The gate G-5 of the
+[Phase 3 plan](./contracts/phase-3-plan.md) is not met; G-4 runs in CI ([v3.4.0](../versions/v3.4.0/), [v3.5.0](../versions/v3.5.0/)).
 
 ## Entry points
 
