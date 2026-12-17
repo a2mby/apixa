@@ -20,7 +20,9 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 ## Current
 
-**[v3.4.0](./v3.4.0/)** — the interoperability gate G-4: a pinned CI job where the official OpenAPI validator, Redocly, YAML loaders and the Python and PHP/Laravel generators check what Apixa writes ([ADR 010](../docs/decisions/010-two-way-openapi-contracts.md), Q-12); two clauses wait for the reader (GAP-19, GAP-21); not released.
+**[v3.5.0](./v3.5.0/)** — vendor extensions and both dialect identifiers in the contract reader and generator (GAP-19, GAP-21; [ADR 010](../docs/decisions/010-two-way-openapi-contracts.md) Q-1 and Q-4); closes the last two clauses of gate G-4; not released.
+
+Previous: [v3.4.0](./v3.4.0/) — the interoperability gate G-4: a pinned CI job where the official OpenAPI validator, Redocly, YAML loaders and the Python and PHP/Laravel generators check what Apixa writes; merged.
 
 Previous: [v3.3.0](./v3.3.0/) — the public `apixa export <file>` command: the published `apixa` gains a `bin` that exports a `defineApi()` client as OpenAPI; merged, not released.
 
@@ -39,6 +41,7 @@ an unchecked frozen box is not inferred as passed.
 
 | Version | Status                                                                                            | Topic                                                    |
 | ------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| v3.5.0  | Started; extensions and dialects accepted, G-4 complete when its CI job is green; not released    | Reader and generator for GAP-19 and GAP-21               |
 | v3.4.0  | Started; gate G-4 runs in CI, clauses 4 and 5 wait for the reader; not released                   | Interoperability gate G-4                                |
 | v3.3.0  | Started; one public command (`apixa export`), not released; G-4 and G-5 not met                   | The public `apixa` bin                                   |
 | v3.2.0  | Started; internal package only, no public name; not released                                      | Two-way OpenAPI contracts: export, import, command layer |
