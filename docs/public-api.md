@@ -28,6 +28,31 @@ line and diagnostics go to stderr). `--format yaml`, or a `.yaml` name, needs th
 project): the command reads the client through its own copy of Core, so a global install beside a local one cannot
 recognise the client. Node's type stripping needs relative imports with their `.ts` extension and no enums or namespaces.
 
+What the command cannot know, it does not invent. A definition has no title or version, no licence, no security scheme
+and no operation summaries, so without an overlay the document carries the placeholders `API` and `0.0.0` (a warning says
+so) and a style linter such as Redocly's recommended ruleset reports a missing `summary` and `security`. Give them in an
+overlay file (`--overlay overlay.json`, or `.yaml`):
+
+```json
+{
+  "info": {
+    "title": "Tasks API",
+    "version": "1.0.0",
+    "license": { "name": "MIT", "identifier": "MIT" }
+  },
+  "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+  "security": [{ "bearer": [] }],
+  "operations": { "tasks.getAll": { "summary": "List tasks", "status": "200" } }
+}
+```
+
+Use `"security": []` for an API that has none. With an overlay of this kind the export passes Redocly's default ruleset
+with no error and no warning (checked in CI, [v3.4.0](../versions/v3.4.0/)). A builtin whose body or result is only a
+TypeScript type (`create`, `update`, `patch`, `createMany`, `deleteMany` without `schema.body`; `count`) is left out of
+the document with a warning that names it: declare `schema.body` (or `schema.response`) to include it. A path
+parameter of a real API, a server URL on `example.com` and pagination or file uploads are described in
+[the exporter's diagnostics](./contracts/diagnostics.md).
+
 This is not a library export: nothing new is importable from `apixa`. `validate`, `generate` and the external generators stay
 internal ([ADR 010](./decisions/010-two-way-openapi-contracts.md), D3 still proposed). The gates G-4 and G-5 of the
 [Phase 3 plan](./contracts/phase-3-plan.md) are not met.

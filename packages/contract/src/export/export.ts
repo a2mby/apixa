@@ -12,7 +12,15 @@ type Json = Record<string, unknown>;
 
 /** What Core does not know, given explicitly by the caller. No overlay means no such metadata, never a guess. */
 export interface ExportOverlay {
-  info?: { title: string; version: string; description?: string; summary?: string };
+  info?: {
+    title: string;
+    version: string;
+    description?: string;
+    summary?: string;
+    termsOfService?: string;
+    contact?: { name?: string; url?: string; email?: string };
+    license?: { name: string; identifier?: string; url?: string };
+  };
   /** `components.securitySchemes`, and the document-level `security` requirement. */
   securitySchemes?: Record<string, Json>;
   security?: Record<string, string[]>[];

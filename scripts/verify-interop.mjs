@@ -1,0 +1,621 @@
+// Interoperability gate G-4 (docs/contracts/phase-3-plan.md): does everything Apixa writes or ships as a contract
+// stand up to tools that are not Apixa? Every tool and version below is pinned, installed fresh into a temporary
+// directory, and nothing is added to the repository's own dependencies.
+//
+//   node scripts/verify-interop.mjs                 # the whole gate
+//   node scripts/verify-interop.mjs --skip-generators   # without Java, PHP and the generators (local convenience)
+//
+// It needs the built package (`pnpm build`), Python 3.12 (override with INTEROP_PYTHON), Node, and for the
+// generators Java 17+ and PHP 8. A tool that is missing is a failure with a message, never a silent skip.
+//
+// Two clauses of G-4 cannot pass on Apixa's side yet: its reader rejects vendor extensions (GAP-19) and the OAS
+// dialect identifier plus `jsonSchemaDialect` (GAP-21). They are pinned here as EXPECTED failures: the run fails the
+// day the reader accepts them, so that the pin is turned into an enforcing check and the gate box is ticked.
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { deepStrictEqual } from "node:assert/strict";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const skipGenerators = process.argv.includes("--skip-generators");
+
+/** Every version the gate depends on. Changing one is a reviewed change, and the run proves it still passes. */
+const PINS = {
+  // npm packages installed into the temporary directory
+  redocly: "2.95.0",
+  generatorCli: "2.44.1",
+  // the OpenAPI Generator JAR the npm wrapper downloads (Maven Central latest stable when the gate was written)
+  generator: "7.28.0",
+  // Python: scripts/interop/requirements.txt pins openapi-spec-validator 0.9.0, PyYAML 6.0.5, ruamel.yaml 0.19.1
+  // and the packages a generated Python client imports.
+};
+const MINIMUM = { examples: 6, fixtures: 4, roundtrip: 1, exported: 8 };
+
+const work = mkdtempSync(join(tmpdir(), "apixa-interop-"));
+const failures = [];
+let checks = 0;
+
+const log = (text) => console.log(text);
+function ok(message) {
+  checks++;
+  log(`  ok   ${message}`);
+}
+function fail(message) {
+  checks++;
+  failures.push(message);
+  log(`  FAIL ${message}`);
+}
+function check(condition, message, detail = "") {
+  if (condition) ok(message);
+  else
+    fail(
+      detail ? `${message}\n         ${detail.trim().split("\n").join("\n         ")}` : message,
+    );
+}
+function section(title) {
+  log(`\n== ${title}`);
+}
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    ...options,
+  });
+  if (result.error) throw new Error(`cannot run ${command}: ${result.error.message}`);
+  return {
+    code: result.status,
+    out: result.stdout ?? "",
+    err: result.stderr ?? "",
+    all: `${result.stdout}${result.stderr}`,
+  };
+}
+function mustRun(command, args, options) {
+  const result = run(command, args, options);
+  if (result.code !== 0)
+    throw new Error(`${command} ${args.join(" ")} exited ${result.code}\n${result.all}`);
+  return result;
+}
+
+// ---- setup: pinned tools in a temporary directory -------------------------------------------------------------------
+const python = process.env.INTEROP_PYTHON ?? "python3.12";
+const venv = join(work, "venv");
+const bin = (name) => join(venv, "bin", name);
+
+function setup() {
+  section("Setup (pinned tools, installed fresh)");
+  const version = mustRun(python, ["--version"]).all.trim();
+  log(`  ${version}`);
+  mustRun(python, ["-m", "venv", venv]);
+  mustRun(bin("pip"), [
+    "install",
+    "-q",
+    "--disable-pip-version-check",
+    "-r",
+    join(root, "scripts/interop/requirements.txt"),
+  ]);
+  writeFileSync(join(work, "package.json"), '{"private":true}');
+  mustRun(
+    "npm",
+    [
+      "install",
+      "--no-audit",
+      "--no-fund",
+      "--save-exact",
+      `@redocly/cli@${PINS.redocly}`,
+      `@openapitools/openapi-generator-cli@${PINS.generatorCli}`,
+    ],
+    { cwd: work },
+  );
+  log(`  Redocly ${mustRun(join(work, "node_modules/.bin/redocly"), ["--version"]).out.trim()}`);
+  log(
+    `  openapi-spec-validator ${mustRun(bin("pip"), ["show", "openapi-spec-validator"]).out.match(/Version: (\S+)/)?.[1]}`,
+  );
+}
+
+// ---- the corpus -------------------------------------------------------------------------------------------------------
+const files = (dir, pattern) =>
+  existsSync(join(root, dir))
+    ? readdirSync(join(root, dir))
+        .filter((f) => pattern.test(f))
+        .sort()
+        .map((f) => join(root, dir, f))
+    : [];
+
+/** Documents exported fresh by the built `apixa` bin from the corpus clients, in JSON and YAML. */
+function exportCorpus() {
+  const out = join(work, "exported");
+  mkdirSync(out);
+  const written = [];
+  for (const client of readdirSync(join(root, "scripts/interop/clients"))
+    .filter((f) => f.endsWith(".mjs"))
+    .sort()) {
+    for (const ext of ["json", "yaml"]) {
+      const target = join(out, `${basename(client, ".mjs")}.${ext}`);
+      const own = join(root, "scripts/interop/clients", `${basename(client, ".mjs")}.overlay.json`);
+      const overlay = existsSync(own) ? own : join(root, "scripts/interop/overlay.json");
+      mustRun(
+        "node",
+        [
+          join(root, "dist/cli.js"),
+          "export",
+          join(root, "scripts/interop/clients", client),
+          "--overlay",
+          overlay,
+          "-o",
+          target,
+        ],
+        { cwd: root },
+      );
+      written.push(target);
+    }
+  }
+  return written;
+}
+
+let YAML;
+const readData = (file) =>
+  /\.json$/.test(file)
+    ? JSON.parse(readFileSync(file, "utf8"))
+    : YAML.parse(readFileSync(file, "utf8"), { version: "1.2", schema: "core" });
+
+/** A deep copy without `x-apixa`, at every depth. */
+function withoutApixa(value) {
+  if (Array.isArray(value)) return value.map(withoutApixa);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .filter(([k]) => k !== "x-apixa")
+        .map(([k, v]) => [k, withoutApixa(v)]),
+    );
+  return value;
+}
+const hasApixa = (value) =>
+  Array.isArray(value)
+    ? value.some(hasApixa)
+    : value && typeof value === "object"
+      ? Object.entries(value).some(([k, v]) => k === "x-apixa" || hasApixa(v))
+      : false;
+
+const write = (name, data) => {
+  const path = join(work, name);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+  return path;
+};
+
+/** A copy of a document with a response status the specification does not allow: every validator must say so. */
+function withBadStatus(doc) {
+  const copy = structuredClone(doc);
+  const operation = Object.values(Object.values(copy.paths)[0]).find(
+    (v) => v && typeof v === "object" && v.responses,
+  );
+  operation.responses.nope = { description: "not a status" };
+  return copy;
+}
+
+// ---- the tools --------------------------------------------------------------------------------------------------------
+const validator = (file) => run(bin("openapi-spec-validator"), [file]);
+const redocly = (...args) => run(join(work, "node_modules/.bin/redocly"), args, { cwd: work });
+const lint = (file) => redocly("lint", "--extends", "minimal", file);
+
+function acceptsEverywhere(label, file) {
+  const v = validator(file);
+  check(v.code === 0, `${label}: openapi-spec-validator accepts`, v.all);
+  const r = lint(file);
+  check(r.code === 0, `${label}: Redocly lint accepts`, r.all);
+}
+
+function interoperability(corpus) {
+  section("1. Official validator and Redocly accept every document, with and without x-apixa");
+  for (const file of corpus) {
+    const label = relative(root, file).startsWith("..")
+      ? `exported/${basename(file)}`
+      : relative(root, file);
+    acceptsEverywhere(label, file);
+    if (!/\.json$/.test(file)) continue;
+    const data = readData(file);
+    if (hasApixa(data)) {
+      const stripped = write(`stripped/${basename(file)}`, withoutApixa(data));
+      acceptsEverywhere(`${label} without x-apixa`, stripped);
+    }
+  }
+
+  section(
+    "2. Negative control: a response status that is not a status is rejected, for that reason",
+  );
+  for (const file of corpus.filter((f) => /\.json$/.test(f)).slice(0, 3)) {
+    const bad = write(`negative/${basename(file)}`, withBadStatus(readData(file)));
+    const v = validator(bad);
+    check(
+      v.code !== 0 && /nope/.test(v.all),
+      `${basename(file)}: openapi-spec-validator rejects 'nope'`,
+      v.all.slice(0, 400),
+    );
+    const r = lint(bad);
+    check(
+      r.code !== 0 && /nope/.test(r.all),
+      `${basename(file)}: Redocly rejects 'nope'`,
+      r.all.slice(0, 400),
+    );
+  }
+}
+
+/** The metadata Core does not know (title, licence, security, summaries) is what a style linter asks for. */
+function recommendedRuleset(corpus) {
+  section(
+    "2b. Redocly's default (recommended) ruleset passes when the overlay supplies the metadata Core does not know",
+  );
+  for (const file of corpus.filter((f) => /complete\.(json|yaml)$/.test(f))) {
+    const r = redocly("lint", file);
+    check(
+      r.code === 0 && !/warning/i.test(r.all.replace(/using built in recommended/i, "")),
+      `${basename(file)}: no error and no warning`,
+      r.all.slice(-600),
+    );
+  }
+  check(
+    corpus.some((f) => f.endsWith("complete.json")),
+    "complete.json is in the corpus",
+  );
+  // The negative control: the same client exported with no overlay at all has placeholder metadata, no summaries and no security.
+  const bare = join(work, "negative", "complete-bare.json");
+  mkdirSync(dirname(bare), { recursive: true });
+  mustRun(
+    "node",
+    [
+      join(root, "dist/cli.js"),
+      "export",
+      join(root, "scripts/interop/clients/complete.mjs"),
+      "-o",
+      bare,
+    ],
+    { cwd: root },
+  );
+  const r = redocly("lint", bare);
+  check(
+    r.code !== 0 && /operation-summary/.test(r.all) && /security-defined/.test(r.all),
+    "the same client with no overlay fails the recommended ruleset on operation-summary and security-defined",
+    r.all.slice(-600),
+  );
+}
+
+function loaders(corpus) {
+  section("3. A strict YAML 1.2 loader, a YAML 1.1 loader and the JSON twin give the same data");
+  const pairs = [];
+  for (const yamlFile of corpus.filter((f) => /\.ya?ml$/.test(f))) {
+    const twin = yamlFile.replace(/\.ya?ml$/, ".json");
+    if (!existsSync(twin)) {
+      fail(`${yamlFile} has no JSON twin`);
+      continue;
+    }
+    pairs.push(yamlFile, twin);
+    // the strict loader Apixa itself uses (YAML 1.2 core schema), against the JSON twin, nothing coerced
+    try {
+      deepStrictEqual(
+        YAML.parse(readFileSync(yamlFile, "utf8"), {
+          version: "1.2",
+          schema: "core",
+          uniqueKeys: true,
+        }),
+        JSON.parse(readFileSync(twin, "utf8")),
+      );
+      ok(`${basename(yamlFile)}: the YAML 1.2 loader of Apixa equals the JSON twin`);
+    } catch (error) {
+      fail(
+        `${basename(yamlFile)}: the YAML 1.2 loader of Apixa differs from the JSON twin: ${String(error.message).split("\n")[0]}`,
+      );
+    }
+  }
+  const python3 = run(bin("python"), [join(root, "scripts/interop/check.py"), "loaders", ...pairs]);
+  for (const line of python3.out.trim().split("\n"))
+    (line.startsWith("ok") ? ok : fail)(line.replace(/^(ok|FAIL)\s+/, ""));
+  if (python3.code !== 0 && python3.err) fail(`check.py: ${python3.err.trim()}`);
+}
+
+/** Vendor extension locations the specification allows (EXT-1), found in a rich document. */
+function injectExtensions(doc) {
+  const copy = structuredClone(doc);
+  const set = [];
+  // locations are key paths, not JSON pointers: a path such as "/users" is one key
+  const put = (target, keys) => {
+    if (target && typeof target === "object") {
+      target["x-acme-gateway"] = { route: keys.join("/"), weight: 3 };
+      set.push(keys);
+    }
+  };
+  put(copy, []);
+  put(copy.info, ["info"]);
+  put(copy.servers?.[0], ["servers", 0]);
+  put(copy.tags?.[0], ["tags", 0]);
+  const [path, item] = Object.entries(copy.paths)[0];
+  put(item, ["paths", path]);
+  const [method, operation] = Object.entries(item).find(
+    ([, v]) => v && typeof v === "object" && v.responses,
+  );
+  put(operation, ["paths", path, method]);
+  const [status, response] = Object.entries(operation.responses)[0];
+  put(response, ["paths", path, method, "responses", status]);
+  const [name, schema] = Object.entries(copy.components?.schemas ?? {})[0] ?? [];
+  put(schema, ["components", "schemas", name]);
+  return { doc: copy, pointers: set };
+}
+const at = (doc, keys) => keys.reduce((v, k) => v?.[k], doc);
+
+async function apixaVerdict(file) {
+  const node = await import(pathToFileURL(join(root, "packages/contract/dist/node.js")));
+  let text = "";
+  const io = { ...node.nodeIo(), out: (t) => (text += t), err: (t) => (text += t) };
+  const code = await node.runCli(["validate", file], io);
+  return { code, text };
+}
+
+async function extensions() {
+  section("4. A vendor extension survives a round trip through another tool");
+  const source = readData(join(root, "docs/contracts/examples/advanced.apixa.json"));
+  const { doc, pointers } = injectExtensions(source);
+  check(pointers.length >= 6, `the extension is injected at ${pointers.length} locations`);
+  const file = write("extensions/advanced-ext.json", doc);
+  acceptsEverywhere("a document with vendor extensions", file);
+  const tsc = join(root, "packages/contract/node_modules/.bin/openapi-typescript");
+  if (existsSync(tsc)) {
+    const t = run(tsc, [file, "-o", join(work, "extensions/types.d.ts")]);
+    check(t.code === 0, "openapi-typescript accepts a document with vendor extensions", t.all);
+  } else fail("openapi-typescript is not installed in packages/contract");
+
+  const bundled = join(work, "extensions/bundled.json");
+  const b = redocly("bundle", file, "--output", bundled, "--ext", "json");
+  check(b.code === 0 && existsSync(bundled), "Redocly bundle rewrites the document", b.all);
+  if (existsSync(bundled)) {
+    const after = JSON.parse(readFileSync(bundled, "utf8"));
+    const lost = pointers.filter(
+      (p) =>
+        JSON.stringify(at(after, p)?.["x-acme-gateway"]) !==
+        JSON.stringify(at(doc, p)["x-acme-gateway"]),
+    );
+    check(
+      lost.length === 0,
+      "every extension is in the Redocly output with its value",
+      `lost: ${lost.map((k) => `/${k.join("/")}`).join(", ")}`,
+    );
+  }
+  const rt = run(bin("python"), [
+    "-c",
+    `import json,sys\nfrom ruamel.yaml import YAML\ny=YAML(typ="rt")\nd=json.load(open(sys.argv[1]))\nimport io\ns=io.StringIO();y.dump(d,s)\nsys.exit(0 if json.loads(json.dumps(YAML(typ="safe").load(s.getvalue())))==d else 1)`,
+    file,
+  ]);
+  check(rt.code === 0, "ruamel.yaml dumps and reloads the extensions unchanged", rt.all);
+
+  // GAP-19 (EXPECTED): Apixa's own reader rejects every vendor extension, though specification EXT-1 says it keeps them.
+  const verdict = await apixaVerdict(file);
+  if (verdict.code === 0)
+    fail(
+      "GAP-19 is closed: Apixa's reader now accepts vendor extensions. Turn this pin into an enforcing check and tick the G-4 box",
+    );
+  else
+    check(
+      /APX004/.test(verdict.text),
+      "EXPECTED (GAP-19): Apixa's reader still rejects a vendor extension with APX004",
+      verdict.text.slice(0, 300),
+    );
+}
+
+async function dialects() {
+  section("5. Both dialect identifiers are accepted by the tools that must read them");
+  const base = readData(join(root, "docs/contracts/examples/minimal.apixa.json"));
+  const ids = {
+    oas: "https://spec.openapis.org/oas/3.1/dialect/base",
+    json: "https://json-schema.org/draft/2020-12/schema",
+  };
+  const variants = [];
+  for (const [name, id] of Object.entries(ids)) {
+    const root_ = structuredClone(base);
+    root_.jsonSchemaDialect = id;
+    variants.push([
+      `jsonSchemaDialect ${name}`,
+      write(`dialects/dialect-${name}.json`, root_),
+      "jsonSchemaDialect",
+    ]);
+    const schema = structuredClone(base);
+    Object.values(schema.components.schemas)[0].$schema = id;
+    variants.push([
+      `$schema ${name}`,
+      write(`dialects/schema-${name}.json`, schema),
+      `schema-${name}`,
+    ]);
+  }
+  const tsc = join(root, "packages/contract/node_modules/.bin/openapi-typescript");
+  for (const [label, file, kind] of variants) {
+    acceptsEverywhere(label, file);
+    const t = run(tsc, [file, "-o", join(work, `dialects/${basename(file)}.d.ts`)]);
+    check(t.code === 0, `${label}: openapi-typescript accepts`, t.all);
+    // GAP-21 (EXPECTED): Apixa accepts only the 2020-12 identifier inside a schema.
+    const verdict = await apixaVerdict(file);
+    const expectedAccepted = kind === "schema-json";
+    if (expectedAccepted)
+      check(verdict.code === 0, `${label}: Apixa's reader accepts`, verdict.text);
+    else if (verdict.code === 0)
+      fail(
+        `GAP-21 is closed for ${label}: Apixa's reader now accepts it. Turn this pin into an enforcing check and tick the G-4 box`,
+      );
+    else
+      check(
+        /APX004|APX080/.test(verdict.text),
+        `EXPECTED (GAP-21): Apixa's reader still rejects ${label}`,
+        verdict.text.slice(0, 300),
+      );
+  }
+}
+
+// ---- generators (Q-12): Python client, PHP client and PHP Laravel server ---------------------------------------------------
+async function generators(corpus) {
+  section(
+    `6. Python and PHP/Laravel generators (OpenAPI Generator ${PINS.generator}) run on Apixa documents`,
+  );
+  const node = await import(pathToFileURL(join(root, "packages/contract/dist/node.js")));
+  const path = `${join(work, "node_modules/.bin")}:${process.env.PATH}`;
+  const logs = [];
+  const io = {
+    ...node.nodeIo(),
+    out: () => {},
+    err: (t) => logs.push(t),
+    // The generator's own output is captured so that its warnings can be read, not just its exit code.
+    exec: async (command, args) => {
+      const result = run(command, args, { cwd: work, env: { ...process.env, PATH: path } });
+      logs.push(result.all);
+      return { code: result.code ?? 1 };
+    },
+  };
+  // `ranges.json` uses status ranges (`2XX`, `4XX`); OpenAPI Generator 7.28.0 `php-laravel` writes them into PHP
+  // identifiers and the file does not parse. That is a limit of the generator, pinned here as an EXPECTED failure.
+  const documents = [
+    { document: corpus.find((f) => f.endsWith("users.json")) },
+    { document: join(root, "docs/contracts/examples/store.apixa.json") },
+    { document: corpus.find((f) => f.endsWith("ranges.json")), laravelFails: true },
+  ];
+  // Lines the generator prints for every OpenAPI 3.1 document, and a note about anonymous inline schemas in the
+  // Python generator. Any other warning or error fails the gate.
+  const known = [
+    /OpenAPI 3\.1 support is still in beta/,
+    /ModelUtils - Failed to get the schema name: null/,
+  ];
+  for (const { document, laravelFails } of documents) {
+    const data = readData(document);
+    const operationIds = Object.values(data.paths)
+      .flatMap((item) => Object.values(item))
+      .map((op) => op?.operationId)
+      .filter(Boolean);
+    const normalize = (s) => s.replace(/[^a-z0-9]/gi, "").toLowerCase();
+    for (const generator of ["python", "php", "php-laravel"]) {
+      const label = `${basename(document)} -> ${generator}`;
+      const out = join(work, "generated", basename(document, ".json"), generator);
+      logs.length = 0;
+      const code = await node.runCli(
+        ["external", generator, document, "--out", out, "--generator-version", PINS.generator],
+        io,
+      );
+      check(code === 0, `${label}: the external command exits 0`, logs.join("").slice(-600));
+      const warnings = logs
+        .join("\n")
+        .split("\n")
+        .filter((l) => /\[main\] (WARN|ERROR)/.test(l) && !known.some((k) => k.test(l)));
+      check(
+        warnings.length === 0,
+        `${label}: the generator logs no warning or error`,
+        warnings.join("\n"),
+      );
+      const sources = readdirDeep(out).filter((f) => /\.(py|php)$/.test(f));
+      check(sources.length > 0, `${label}: sources were written (${sources.length})`);
+      const text = normalize(sources.map((f) => readFileSync(f, "utf8")).join("\n"));
+      const missing = operationIds.filter((id) => !text.includes(normalize(id)));
+      check(
+        operationIds.length > 0 && missing.length === 0,
+        `${label}: every operationId (${operationIds.length}) is in the generated code`,
+        `missing: ${missing.join(", ")}`,
+      );
+      if (generator === "python") {
+        const c = run(bin("python"), ["-m", "compileall", "-q", out]);
+        check(c.code === 0, `${label}: the Python compiles`, c.all);
+        const i = run(
+          bin("python"),
+          [
+            "-c",
+            "import openapi_client, sys; print(len([n for n in dir(openapi_client) if n.endswith('Api') and n != 'ApiClient']))",
+          ],
+          { cwd: out },
+        );
+        check(
+          i.code === 0 && Number(i.out) > 0,
+          `${label}: the Python package imports with its pinned requirements`,
+          i.all,
+        );
+      } else {
+        const bad = sources
+          .filter((f) => f.endsWith(".php"))
+          .filter((f) => run("php", ["-l", f]).code !== 0);
+        if (laravelFails && generator === "php-laravel") {
+          if (bad.length === 0)
+            fail(
+              `${label}: php-laravel now handles status ranges. Turn this pin into an enforcing check`,
+            );
+          else
+            ok(
+              `EXPECTED (generator limit): ${label}: php -l rejects ${bad.length} file(s) written from a status range`,
+            );
+        } else
+          check(
+            bad.length === 0,
+            `${label}: every PHP file passes php -l`,
+            bad.map((f) => relative(work, f)).join("\n"),
+          );
+      }
+    }
+  }
+}
+function readdirDeep(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? readdirDeep(join(dir, e.name)) : [join(dir, e.name)],
+  );
+}
+
+// ---- main -------------------------------------------------------------------------------------------------------------------
+try {
+  for (const required of ["dist/cli.js", "packages/contract/dist/node.js"])
+    if (!existsSync(join(root, required)))
+      throw new Error(`${required} is missing: run \`pnpm build\` first`);
+  YAML = await import("yaml");
+  setup();
+  section("Corpus");
+  const groups = {
+    examples: files("docs/contracts/examples", /\.apixa\.(yaml|json)$/),
+    fixtures: files("tests/contract-spike/fixtures", /\.apixa\.(yaml|json)$/),
+    roundtrip: files("tests/contract/roundtrip", /\.contract\.json$/),
+    exported: exportCorpus(),
+  };
+  for (const [name, found] of Object.entries(groups)) {
+    check(
+      found.length >= MINIMUM[name],
+      `${name}: ${found.length} documents (at least ${MINIMUM[name]})`,
+    );
+    for (const f of found)
+      log(
+        `         ${relative(root, f).startsWith("..") ? `exported/${basename(f)}` : relative(root, f)}`,
+      );
+  }
+  const corpus = Object.values(groups).flat();
+  interoperability(corpus);
+  recommendedRuleset(corpus);
+  loaders(corpus.filter((f) => !f.includes("roundtrip")));
+  await extensions();
+  await dialects();
+  if (skipGenerators)
+    log("\n== 6. Generators SKIPPED (--skip-generators): this run is not the gate");
+  else await generators(groups.exported);
+} catch (error) {
+  fail(`the run stopped: ${error.stack ?? error}`);
+} finally {
+  if (process.env.INTEROP_KEEP) log(`\nworking directory kept: ${work}`);
+  else rmSync(work, { recursive: true, force: true });
+}
+
+log(
+  `\n${checks} checks, ${failures.length} failed${skipGenerators ? " (generators skipped: not the gate)" : ""}`,
+);
+if (failures.length > 0) {
+  log("\nFailed:");
+  for (const f of failures) log(`- ${f.split("\n")[0]}`);
+  process.exit(1);
+}
+log(
+  "interoperability gate G-4: every check passed (EXPECTED lines are pinned gaps, not passes of those clauses)",
+);

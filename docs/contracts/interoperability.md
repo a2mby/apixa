@@ -55,7 +55,40 @@ Three independent consumers ran on the three examples, first on 2026-12-14 and *
 | `openapi-typescript` 7.13.0 (used by the spike generator)        | each example | accepted; types generated. The spike generator (Ajv strict mode, esbuild) also produced validators for all three: 2, 15 and 25 validators                                            |
 | PyYAML, `ruamel.yaml`, and the committed JSON twin               | each example | the same data. A fresh `yaml-to-json.mjs` run reproduces each committed twin byte for byte after Prettier                                                                            |
 
-These are build-time checks and are **not** part of CI: the repository has none of these tools as a dependency. They show that the examples are standard OpenAPI; they do not show that every OpenAPI tool handles OpenAPI 3.1 well (support for 3.1 varies by tool and version). They also do not exercise the constructs that the approved decisions added (vendor extensions, a dialect identifier), which the examples do not use. The one probe that does ([schema-reference.md, **SCH-23**](./schema-reference.md#1-dialect), [specification-v1.md, **EXT-6**](./specification-v1.md#25-specification-extensions)) shows that Ajv rejects both an `x-` keyword and the OAS dialect identifier, while `openapi-typescript` accepts them. Phase 3 makes these checks part of its exit gates ([phase-3-plan.md](./phase-3-plan.md#exit-gates)).
+The table above is the first, hand-run evidence. Since [v3.4.0](../../versions/v3.4.0/) the same questions run in a separate CI job, [section 3.1](#31-the-gate-in-ci-g-4).
+
+The 2026-12-16 runs were build-time checks, not part of CI: the repository has none of these tools as a dependency. They show that the examples are standard OpenAPI; they do not show that every OpenAPI tool handles OpenAPI 3.1 well (support for 3.1 varies by tool and version). They also do not exercise the constructs that the approved decisions added (vendor extensions, a dialect identifier), which the examples do not use. The one probe that does ([schema-reference.md, **SCH-23**](./schema-reference.md#1-dialect), [specification-v1.md, **EXT-6**](./specification-v1.md#25-specification-extensions)) shows that Ajv rejects both an `x-` keyword and the OAS dialect identifier, while `openapi-typescript` accepts them. Phase 3 makes these checks part of its exit gates ([phase-3-plan.md](./phase-3-plan.md#exit-gates)).
+
+### 3.1 The gate in CI (G-4)
+
+`scripts/verify-interop.mjs` (`pnpm verify:interop`, workflow `Interoperability (G-4)`) installs the tools below into a
+temporary directory, builds a corpus and checks it. The corpus is the three examples, the spike fixtures, the
+round-trip contract and documents **exported by the built `apixa` bin** from the clients in `scripts/interop/clients/`,
+in JSON and YAML. Nothing is a dependency of the repository.
+
+| Tool (pinned)                                                      | What it checks                                                                                                                                                                        |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openapi-spec-validator` 0.9.0 (Python 3.12)                       | every document, with and without `x-apixa`; a negative control (`nope` as a response status) is rejected and the message names it                                                     |
+| Redocly CLI 2.95.0 (`lint --extends minimal`, `bundle`)            | the same; a bundle keeps a vendor extension at eight locations with its value                                                                                                         |
+| PyYAML 6.0.5 (YAML 1.1), `ruamel.yaml` 0.19.1 (YAML 1.2), `yaml` 2 | the same data as the JSON twin, compared without coercion (`True` is not `1`, a date is not a string)                                                                                 |
+| `openapi-typescript` (the repository's own)                        | a document with vendor extensions and each dialect identifier                                                                                                                         |
+| OpenAPI Generator 7.28.0, through Apixa's `external` command       | a Python client, a PHP client and a PHP Laravel server from an exported document and the store example: the code compiles or imports, `php -l` passes, every `operationId` is present |
+
+What the gate found, and what it does not yet pass:
+
+- **Exported YAML was not safe for a YAML 1.1 loader.** The exporter wrote `yes`, `no`, `on` unquoted, which PyYAML reads
+  as booleans. It now quotes the strings that a YAML 1.1 reader would read as another type (`yes`, `no`, `on`, `014`,
+  `2020-01-01`, `null`), and a YAML 1.2 reader still gets the JSON data.
+- **Not met (G-4 clauses 4 and 5).** Every outside tool accepts a vendor extension and both dialect identifiers
+  (`jsonSchemaDialect`, and `$schema` with either identifier), but Apixa's own reader rejects them: a vendor extension
+  with `APX004` (GAP-19), `jsonSchemaDialect` with `APX004` and the OAS identifier in `$schema` with `APX080` (GAP-21).
+  The run pins both as expected failures and fails the day the reader accepts them.
+- **A limit of a generator, pinned.** OpenAPI Generator 7.28.0 `php-laravel` writes a status range (`2XX`, `4XX`) into a
+  PHP identifier, and the file does not parse. Apixa exports `2XX` as the success status unless the overlay says
+  otherwise (`operations.<resource>.<operation>.status`), so give concrete statuses to a document you generate PHP
+  Laravel stubs from. The Python and PHP clients read ranges.
+- **Generator warnings.** The generator prints an "OpenAPI 3.1 support is still in beta" notice for every document and, for the Python
+  generator, a note about anonymous inline schemas. The gate allows those two lines and fails on any other warning.
 
 ## 4. Pitfalls for outside consumers
 

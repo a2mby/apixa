@@ -82,6 +82,32 @@ describe("apixa export: where the document goes", () => {
     expect(w.state.err.endsWith("exported to stdout\n")).toBe(true);
   });
 
+  it("writes strings that YAML 1.1 reads as another type quoted, so every YAML reader gets the JSON data", async () => {
+    const Flag = z.object({
+      id: z.string(),
+      yes: z.string().max(10),
+      level: z.enum(["yes", "no", "on", "014", "2020-01-01", "null"]),
+    });
+    const flags = defineApi({
+      baseURL: "https://api.example.com",
+      transport: createFakeTransport(() => ({ body: {} })),
+      resources: {
+        flags: { path: "/flags", schema: { response: Flag }, operations: { getAll: true } },
+      },
+    } as never);
+    const both = world({}, { "api.ts": { default: flags } });
+    expect(await runExportCommand(["api.ts", "-o", "out/api.yaml"], both.io)).toBe(0);
+    expect(await runExportCommand(["api.ts", "-o", "out/api.json"], both.io)).toBe(0);
+    const text = both.written.get("out/api.yaml")!;
+    for (const risky of ['"yes"', '"no"', '"on"', '"014"', '"2020-01-01"', '"null"'])
+      expect(text, risky).toContain(risky);
+    expect(text).not.toMatch(/^\s*yes:/m);
+    const { parse } = await import("yaml");
+    expect(parse(text, { version: "1.2", schema: "core" })).toEqual(
+      JSON.parse(both.written.get("out/api.json")!),
+    );
+  });
+
   it("takes the format from the file name or --format, and never guesses", async () => {
     const yaml = world({}, { "api.ts": { default: client } });
     expect(await runExportCommand(["api.ts", "-o", "out/api.yaml"], yaml.io)).toBe(0);

@@ -98,6 +98,7 @@
     "verify:consumers": "node scripts/mocking-consumer.mjs && node scripts/verify-react-consumers.mjs && node scripts/verify-unified-consumer.mjs && node scripts/verify-type-consumers.mjs && node scripts/verify-cli-consumer.mjs",
     "verify:browser": "node scripts/verify-browser.mjs",
     "verify:edge": "node scripts/verify-edge.mjs",
+    "verify:interop": "node scripts/verify-interop.mjs",
     "verify:publish": "node scripts/verify-publish-readiness.mjs",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:api": "node scripts/verify-public-api.mjs",

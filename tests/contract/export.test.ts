@@ -93,6 +93,26 @@ describe("exportOpenApi: a defineApi() definition becomes an OpenAPI 3.1 documen
     expect(Object.keys(search.responses)).toEqual(["2XX"]);
   });
 
+  it("carries licence, contact and a security scheme from the overlay into a document the import profile accepts", () => {
+    const { document, diagnostics } = run(api(), {
+      info: {
+        title: "Users API",
+        version: "1.0.0",
+        license: { name: "MIT", identifier: "MIT" },
+        contact: { name: "Support", email: "support@acme.test" },
+        termsOfService: "https://acme.test/terms",
+      },
+      securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+      security: [{ bearer: [] }],
+    });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(document).toMatchObject({
+      info: { license: { identifier: "MIT" }, contact: { email: "support@acme.test" } },
+      security: [{ bearer: [] }],
+      components: { securitySchemes: { bearer: { scheme: "bearer" } } },
+    });
+  });
+
   it("uses the overlay for metadata and the success status, and nothing else", () => {
     const { document } = run(api(), {
       ...overlay,
