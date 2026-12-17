@@ -39,7 +39,7 @@ const PINS = {
   // Python: scripts/interop/requirements.txt pins openapi-spec-validator 0.9.0, PyYAML 6.0.5, ruamel.yaml 0.19.1
   // and the packages a generated Python client imports.
 };
-const MINIMUM = { examples: 6, fixtures: 4, roundtrip: 1, exported: 6 };
+const MINIMUM = { examples: 6, fixtures: 4, roundtrip: 1, exported: 8 };
 
 const work = mkdtempSync(join(tmpdir(), "apixa-interop-"));
 const failures = [];
@@ -249,6 +249,45 @@ function interoperability(corpus) {
       r.all.slice(0, 400),
     );
   }
+}
+
+/** The metadata Core does not know (title, licence, security, summaries) is what a style linter asks for. */
+function recommendedRuleset(corpus) {
+  section(
+    "2b. Redocly's default (recommended) ruleset passes when the overlay supplies the metadata Core does not know",
+  );
+  for (const file of corpus.filter((f) => /complete\.(json|yaml)$/.test(f))) {
+    const r = redocly("lint", file);
+    check(
+      r.code === 0 && !/warning/i.test(r.all.replace(/using built in recommended/i, "")),
+      `${basename(file)}: no error and no warning`,
+      r.all.slice(-600),
+    );
+  }
+  check(
+    corpus.some((f) => f.endsWith("complete.json")),
+    "complete.json is in the corpus",
+  );
+  // The negative control: the same client exported with no overlay at all has placeholder metadata, no summaries and no security.
+  const bare = join(work, "negative", "complete-bare.json");
+  mkdirSync(dirname(bare), { recursive: true });
+  mustRun(
+    "node",
+    [
+      join(root, "dist/cli.js"),
+      "export",
+      join(root, "scripts/interop/clients/complete.mjs"),
+      "-o",
+      bare,
+    ],
+    { cwd: root },
+  );
+  const r = redocly("lint", bare);
+  check(
+    r.code !== 0 && /operation-summary/.test(r.all) && /security-defined/.test(r.all),
+    "the same client with no overlay fails the recommended ruleset on operation-summary and security-defined",
+    r.all.slice(-600),
+  );
 }
 
 function loaders(corpus) {
@@ -555,6 +594,7 @@ try {
   }
   const corpus = Object.values(groups).flat();
   interoperability(corpus);
+  recommendedRuleset(corpus);
   loaders(corpus.filter((f) => !f.includes("roundtrip")));
   await extensions();
   await dialects();

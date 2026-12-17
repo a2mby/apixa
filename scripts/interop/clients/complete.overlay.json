@@ -1,0 +1,17 @@
+{
+  "info": {
+    "title": "Tasks API",
+    "version": "1.0.0",
+    "description": "A task list.",
+    "license": { "name": "MIT", "identifier": "MIT" },
+    "contact": { "name": "API support", "email": "support@acme.test" }
+  },
+  "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+  "security": [{ "bearer": [] }],
+  "operations": {
+    "tasks.getAll": { "summary": "List tasks", "status": "200", "tags": ["tasks"] },
+    "tasks.getById": { "summary": "Get one task", "status": "200", "tags": ["tasks"] },
+    "tasks.create": { "summary": "Create a task", "status": "201", "tags": ["tasks"] },
+    "tasks.delete": { "summary": "Delete a task", "status": "204", "tags": ["tasks"] }
+  }
+}

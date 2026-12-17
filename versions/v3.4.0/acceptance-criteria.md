@@ -5,7 +5,7 @@ Java 25, PHP 8.4.25, Node 24.20.0 (the CI job runs Python 3.12, Java 21, PHP 8.3
 
 ## The gate
 
-- [x] `node scripts/verify-interop.mjs` installs pinned tools and passes (158 checks) on the corpus: 6 examples, 4 fixtures, the round-trip contract and 6 documents exported by the built bin. (local run)
+- [x] `node scripts/verify-interop.mjs` installs pinned tools and passes (158 checks at the first commit, 171 with the recommended-ruleset check) on the corpus: 6 examples, 4 fixtures, the round-trip contract and 6 documents exported by the built bin. (local run)
 - [x] G-4, clause 1: `openapi-spec-validator` 0.9.0 and Redocly 2.95.0 accept every document, with and without `x-apixa`. (local run)
 - [x] G-4, clause 2: both reject a negative control (`nope` as a response status), and the message names it. (local run)
 - [x] G-4, clause 3: PyYAML (YAML 1.1), `ruamel.yaml` (YAML 1.2), Apixa's strict loader and the JSON twin give the same data, with no coercion. (local run; found and fixed the exporter defect below)
@@ -13,9 +13,11 @@ Java 25, PHP 8.4.25, Node 24.20.0 (the CI job runs Python 3.12, Java 21, PHP 8.3
 - [ ] G-4, clause 5: both dialect identifiers are accepted by the tools that must read them. Outside tools pass; Apixa's reader rejects `jsonSchemaDialect` and the OAS identifier in `$schema` (GAP-21). Pinned as an expected failure.
 - [x] Q-12: the Python client, the PHP client and the PHP Laravel server generated from an exported document and from the store example compile, import and pass `php -l`, and every `operationId` is present. (local run)
 - [x] Known limit, pinned: `php-laravel` 7.28.0 writes a status range (`2XX`) into PHP that does not parse. (expected failure in the run)
-- [ ] The CI job `Interoperability (G-4)` is green on this pull request. (pending: it runs on the pull request)
+- [x] The CI job `interop` (`Interoperability (G-4)`) is green on the pull request, on the CI runner (Python 3.12, Java 21, PHP 8.3, Node 24). (pull request #197, first run on commit efa1075)
 
 ## Exporter
+
+- [x] With a full overlay (title, version, licence, contact, security scheme, a summary per operation) an export passes Redocly's default ruleset with no error and no warning, as JSON and YAML; the same client with no overlay fails it on `operation-summary` and `security-defined`. (`scripts/verify-interop.mjs`, section 2b; unit test in `tests/contract/export.test.ts`)
 
 - [x] YAML output quotes strings that YAML 1.1 reads as another type, and a YAML 1.2 reader still gets the JSON data. (`tests/contract/export-cli.test.ts`)
 
