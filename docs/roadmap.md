@@ -31,6 +31,12 @@ version folder each so far: step 1 is v3.1.0 (Core changes merged), steps 2 to 4
 3. **Import** — the loader, reader and generator of the Phase 3 plan, re-scoped for plain `.yaml`, with the round trip as a release gate.
 4. **CLI and external generators** — PHP/Laravel (server and client) and Python (client), pinned and tested, not owned by Apixa.
 
+5. **Consistency, safe defaults and diagnostics** (R1; proposed, [ADR 014](./decisions/014-consistency-redesign-proposal.md)) — everything that needs no opt-in: retry decided by HTTP status, one error shape and clearer messages, development warnings (query-key collisions, `strict: false`), a path check, docs fixes. Starts only after steps 1 to 4 unless the owner pulls part of it forward.
+6. **Consistency, additive options** (R2; proposed) — shared options accepted at every scope, `schema.item`, `readOnly` POST operations, `safeToRetry`, a first-party `auth` refresh helper, `credentials`, a body `envelope`, partial-failure `bulk`, `apixa/lite`, `apixa doctor`.
+7. **Consistency, one switch** (R3; proposed) — `edition: "next"` turns on the changes that alter a default or a meaning (call shape, `schema.entity`, error family, honest lookups, resource identity in keys). Existing clients never change unless they opt in.
+
+Steps 5 to 7 come from a 20-system field test against `apixa@3.0.0` (56 findings in 12 root causes) and stay **additive within 3.x**. They have no version folders and their numbers are open. Where they touch steps 1 to 3 (error schemas, the Core API description, `readOnly` views), they build on those designs and never run beside them; see ADR 014.
+
 Backlog kept on purpose: the structural-only machine-readable schema (O-6), multipart and files (Q-8), OpenAPI 3.2 (Q-10).
 
 ## Shipped in v3.0.0 — Core architecture overhaul
