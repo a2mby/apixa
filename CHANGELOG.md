@@ -24,6 +24,14 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
   `strict: true`; a resource with `paginationConfig` still returns its page type. Code that was
   written against the wrong page type under `strict: false` needs its type fixed.
 
+### Fixed
+
+- **`apixa/react` declarations compile with `@tanstack/react-query` 5.108 and later** (React 19,
+  `skipLibCheck: false`). `GeneratedInfiniteQueryOptions` was derived from an instantiation of
+  `infiniteQueryOptions`, and newer TanStack overloads constrain its third type parameter to a
+  `unique symbol`, which failed with TS2344 inside the package's own `.d.ts`. The type is written out
+  and is mutually assignable with the old one.
+
 ### Added
 
 - **Development warnings.** Printed once per cause with `console.warn`, only where

@@ -1,6 +1,7 @@
 import {
   infiniteQueryOptions,
   queryOptions,
+  type DataTag,
   type GetNextPageParamFunction,
   type GetPreviousPageParamFunction,
   type InfiniteData,
@@ -8,6 +9,7 @@ import {
   type QueryFunction,
   type QueryFunctionContext,
   type QueryKey,
+  type UndefinedInitialDataInfiniteOptions,
   type UseInfiniteQueryOptions,
   type UseQueryOptions,
 } from "@tanstack/react-query";
@@ -525,9 +527,16 @@ export type ResourceInfiniteQueryOptions<
   infinite: ResourceInfiniteConfig<R, N, TPageParam>;
 };
 
-export type GeneratedInfiniteQueryOptions<TPage, TPageParam, TSelected> = ReturnType<
-  typeof infiniteQueryOptions<TPage, Error, TSelected, QueryKey, TPageParam>
->;
+/**
+ * What `infiniteQueryOptions` returns for these types, written out. `ReturnType<typeof
+ * infiniteQueryOptions<…>>` cannot be used: newer `@tanstack/react-query` releases add overloads whose
+ * third type parameter is constrained to a `unique symbol`, so an instantiation expression with a
+ * data type there no longer compiles in the published declarations.
+ */
+export type GeneratedInfiniteQueryOptions<TPage, TPageParam, TSelected> =
+  UndefinedInitialDataInfiniteOptions<TPage, Error, TSelected, QueryKey, TPageParam> & {
+    queryKey: DataTag<QueryKey, InfiniteData<TPage>, Error>;
+  };
 
 /**
  * Hook-free native `infiniteQueryOptions` for a read: use with `useInfiniteQuery`,
