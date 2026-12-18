@@ -3,6 +3,7 @@ import { ConfigError, ResponseShapeError, ValidationError } from "../errors/inde
 import { extractPathParamNames, joinPath } from "../http/path.js";
 import { MockStore, normalizeMockSource, type BuiltinIntent } from "../mock/index.js";
 import { DEFAULT_MULTIPART, type MultipartRuntime } from "../http/multipart.js";
+import { warnOnce } from "../diagnostics.js";
 import { BUILTIN_CONVENTIONS, expandOperations, isBuiltinName } from "../operation/index.js";
 import type { BuiltinConventionName, OperationInput } from "../operation/index.js";
 import {
@@ -317,6 +318,16 @@ export function createResourceClient(
       continue;
     }
     const declared = definition as OperationDefinition;
+    if (
+      convention?.path.includes("/:id") &&
+      declared.path !== undefined &&
+      !/\/:id(?![\w-])/.test(declared.path)
+    ) {
+      warnOnce(
+        `builtin-name:${name}.${opName}`,
+        `${name}.${opName} reuses the builtin name "${opName}", so it keeps the builtin call shape (id, body, options?) even though its path has no :id. Rename the operation to give it its own signature.`,
+      );
+    }
     const method = declared.method ?? convention?.method ?? "GET";
     const relativePath = declared.path ?? convention?.path ?? "";
     const hasBody =
@@ -468,6 +479,11 @@ export function createResourceClient(
   }
 
   Object.defineProperty(out, OPERATION_METADATA, { value: Object.freeze(metadata) });
+  // Identity for integrations (the query-key collision warning). A registered symbol, so it is
+  // found across duplicated bundles; it is not a public export.
+  Object.defineProperty(out, Symbol.for("apixa.resource"), {
+    value: Object.freeze({ name, path: resourcePath }),
+  });
   if (Object.keys(generators).length > 0)
     registerIdempotencyGenerators(out, Object.freeze(generators));
   if (Object.keys(queryPreparers).length > 0)

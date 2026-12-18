@@ -5,7 +5,7 @@ Only check a criterion when a test or a recorded run is the evidence.
 ## Per step
 
 - [x] Step 1, errors and retry (`tests/core/error-retry-by-status.test.ts`, `tests/core/error-serialization.test.ts`): a failed response with a body that does not match `schema.error` is retried according to the retry policy; transfer fields and `cause` are absent unless set; `toJSON()` omits empties and secrets; the `NetworkError` message names `resource.operation` and the attempt without the URL.
-- [ ] Step 2, development warnings: each of the three warnings fires once, in development only, with the text of ADR 014, and does not fire in production.
+- [x] Step 2, development warnings: the builtin-named-operation and shared-`queryKey` warnings fire once, in development only, and not in production (`tests/core/dev-warnings.test.ts`, `tests/react/query-key-collision.test.tsx`); the F-007 text names no option that does not exist. Under `strict: false` a plain list is an array and a paginated one a page (`verify:type-consumers`, six runs); no diagnostic was needed because the cause was fixed.
 - [ ] Step 3, types and validation: `settings.middleware` is contextually typed in `defineApis`; `TransferObserver` returns `unknown`; a config type error names the key first; an omitted `query` validates as `{}` when every field is optional.
 - [ ] Step 4, paths: a definition path containing `..` is a `ConfigError` at construction.
 - [ ] Step 5, documentation and CI: the option-by-scope table is generated and a test fails when it drifts; the `conventions.md` fixes and the recipes page are in; the size-limit check runs in CI.

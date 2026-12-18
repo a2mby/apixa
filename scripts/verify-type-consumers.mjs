@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CORE_ONLY, REACT_TYPED } from "./lib/type-consumer-fixtures.mjs";
+import { CORE_ONLY, NON_STRICT_LISTS, REACT_TYPED } from "./lib/type-consumer-fixtures.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
@@ -34,7 +34,7 @@ const npm = (cwd, ...args) => {
   });
 };
 
-function tsconfig(directory, name, { moduleResolution, skipLibCheck, include }) {
+function tsconfig(directory, name, { moduleResolution, skipLibCheck, include, strict = true }) {
   writeFileSync(
     join(directory, name),
     JSON.stringify({
@@ -43,7 +43,7 @@ function tsconfig(directory, name, { moduleResolution, skipLibCheck, include }) 
         module: moduleResolution === "bundler" ? "ESNext" : "NodeNext",
         moduleResolution: moduleResolution === "bundler" ? "Bundler" : "NodeNext",
         lib: ["ES2022", "DOM"],
-        strict: true,
+        strict,
         noEmit: true,
         jsx: "react-jsx",
         skipLibCheck,
@@ -98,7 +98,12 @@ try {
   }
 
   // --- A. Core only ---------------------------------------------------------------------------
-  const coreDir = project("core-only", { apixa: `file:${tarball}` }, {}, { "main.ts": CORE_ONLY });
+  const coreDir = project(
+    "core-only",
+    { apixa: `file:${tarball}` },
+    {},
+    { "main.ts": CORE_ONLY, "non-strict.ts": NON_STRICT_LISTS },
+  );
   for (const name of ["react", "@tanstack/react-query"])
     assert.ok(
       !existsSync(join(coreDir, "node_modules", name)),
@@ -119,6 +124,23 @@ try {
           r.code === 0 ? "" : `\n${r.output}`,
         );
       }
+
+  // --- A2. Core only, strict: false (F-047) -----------------------------------------------------
+  for (const ts of TS_VERSIONS)
+    for (const moduleResolution of RESOLUTIONS) {
+      tsconfig(coreDir, "tsconfig.json", {
+        moduleResolution,
+        skipLibCheck: true,
+        include: ["non-strict.ts"],
+        strict: false,
+      });
+      const r = tsc(tools[ts], coreDir, "tsconfig.json");
+      record(
+        `core-only  strict:false  ts@${ts} ${moduleResolution}: lists keep their shape`,
+        r.code === 0,
+        r.code === 0 ? "" : `\n${r.output}`,
+      );
+    }
 
   // --- B + C. React 18 / 19, with and without TanStack ------------------------------------------
   for (const major of [18, 19]) {
