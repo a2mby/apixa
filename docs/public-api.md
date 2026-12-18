@@ -150,6 +150,17 @@ Implemented in step 1 of [v3.6.0](../versions/v3.6.0/).
 - `NetworkError.message` from an operation: `resource.operation: network request failed (attempt n/m):
 <reason>`. The URL is not part of it.
 
+## v3.6.0 step 2 (development warnings and `strict: false`; no new exports)
+
+- Warnings use `console.warn` once per cause, only when `process.env.NODE_ENV` exists and is not
+  `"production"`. There is no option to route or silence them.
+- Core warns when a custom operation takes a builtin name that carries `:id` in its convention
+  (`update`, `patch`, `getById`, `delete`, `exists`), sets its own `path` and that path has no `:id`.
+- `apixa/react` warns when two resources, identified by name and path, use one `queryKey` (and
+  `scope`) in the query options, hooks and prefetch helpers.
+- Types: without `strictNullChecks` a plain `getAll()` is an array and a configured pagination keeps its
+  page type. The packed-consumer check compiles a `strict: false` project for this.
+
 ## v1.8.0 behavior notes (hardening; one optional option, no new exports)
 
 No symbol or import path changed; the generated export snapshot is unchanged. One optional property was added

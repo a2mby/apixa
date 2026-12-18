@@ -363,3 +363,27 @@ export function App() {
   return null;
 }
 `;
+
+/**
+ * Compiled with `strict: false` (what `next build` writes into a new tsconfig). A plain list stays an
+ * array and a paginated one stays a page object, exactly as under `strict: true` (F-047).
+ */
+export const NON_STRICT_LISTS = `import { defineApi, type PageResult } from "apixa";
+const api = defineApi({
+  baseURL: "https://api.example.com",
+  resources: {
+    plain: { path: "/plain" },
+    nested: { path: "/orgs/:orgId/projects" },
+    paged: { path: "/paged", paginationConfig: "page" },
+  },
+});
+type Item = { id: string };
+type Kind<T> = NonNullable<T> extends readonly unknown[] ? "array" : NonNullable<T> extends { data: unknown } ? "page-object" : "other";
+const plain = api.plain.getAll();
+const nested = api.nested.getAll({ params: { orgId: "1" } });
+const paged = api.paged.getAll();
+export const a: Kind<Awaited<typeof plain>> = "array";
+export const b: Kind<Awaited<typeof nested>> = "array";
+export const c: Kind<Awaited<typeof paged>> = "page-object";
+export type Page = PageResult<Item>;
+`;

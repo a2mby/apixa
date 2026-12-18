@@ -7,3 +7,4 @@ export {
   BUILTIN_READ_NAMES,
 } from "./operations.js";
 export type { OperationInfo } from "./operations.js";
+export { checkQueryKeyOwner } from "./warn.js";

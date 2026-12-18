@@ -349,6 +349,17 @@ export type ListOf<R, Meta = unknown, Root extends RootTypes = RootTypes> = Enti
  * `total` / `nextCursor` are optional (the standard envelope and presets require them).
  */
 type PagMode = PaginationStrategy | "page?" | "offset?";
+/**
+ * Whether `M` is a pagination mode. `[undefined] extends [PagMode]` is true without
+ * `strictNullChecks`, so "not paginated" is tested for first; a plain list stays an array there too.
+ */
+type IsPagMode<M> = [M] extends [never]
+  ? true
+  : [M] extends [undefined]
+    ? false
+    : [M] extends [PagMode]
+      ? true
+      : false;
 
 /** Custom `fields` objects are strict for exactly the optional fields they declare. */
 type CustomMode<P, T extends PaginationStrategy> = P extends { parseList: unknown }
@@ -432,29 +443,30 @@ type ResultFor<Item, Mode> = Mode extends "page"
           ? OpenOffsetResult<Item>
           : never;
 
-type WrapPaginated<Res, Mode> = [Mode] extends [PagMode]
-  ? unknown extends Res
-    ? ResultFor<unknown, Mode>
-    : Res extends readonly (infer Item)[]
-      ? ResultFor<Item, Mode>
-      : Res
-  : Res;
+type WrapPaginated<Res, Mode> =
+  IsPagMode<Mode> extends true
+    ? unknown extends Res
+      ? ResultFor<unknown, Mode>
+      : Res extends readonly (infer Item)[]
+        ? ResultFor<Item, Mode>
+        : Res
+    : Res;
 
-type ApplyOpPagination<Op, Mode> = [Mode] extends [PagMode]
-  ? Omit<Op, "response" | "query"> & {
-      response: WrapPaginated<InferResponse<Op>, Mode>;
-      query: PaginationModeQuery<InferQuery<Op>, Mode>;
-    }
-  : Op;
+type ApplyOpPagination<Op, Mode> =
+  IsPagMode<Mode> extends true
+    ? Omit<Op, "response" | "query"> & {
+        response: WrapPaginated<InferResponse<Op>, Mode>;
+        query: PaginationModeQuery<InferQuery<Op>, Mode>;
+      }
+    : Op;
 
 /** Shared live/mock pagination contract (Part E26). */
-export type PaginatedListOf<R, Meta = unknown, Root extends RootTypes = RootTypes> = [
-  GetAllPagination<R>,
-] extends [PagMode]
-  ? ListOf<R, Meta, Root> extends readonly (infer Item)[]
-    ? ResultFor<Item, GetAllPagination<R>>
-    : never
-  : ListOf<R, Meta, Root>;
+export type PaginatedListOf<R, Meta = unknown, Root extends RootTypes = RootTypes> =
+  IsPagMode<GetAllPagination<R>> extends true
+    ? ListOf<R, Meta, Root> extends readonly (infer Item)[]
+      ? ResultFor<Item, GetAllPagination<R>>
+      : never
+    : ListOf<R, Meta, Root>;
 
 export type PaginationQueryOf<R, Meta = unknown> = PaginationModeQuery<
   QueryParams,
@@ -611,7 +623,7 @@ type ParsedBuiltinResult<Name, T, Mode> = Name extends "exists"
       : Name extends "findFirst" | "getBy"
         ? (T extends readonly (infer Item)[] ? ParsedEntity<Item> : ParsedEntity<T>) | null
         : Name extends "getAll" | "getMany"
-          ? [Mode] extends [PagMode]
+          ? IsPagMode<Mode> extends true
             ? WrapPaginated<Extract<T, readonly unknown[] | { data: readonly unknown[] }>, Mode>
             : Extract<T, readonly unknown[]>
           : Name extends "createMany"

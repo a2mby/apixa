@@ -15,6 +15,7 @@ import { prepareOperationQuery, SchemaValidationError } from "@apixa/core";
 import { createResourceKeys } from "./keys.js";
 import {
   assertNoFullResponse,
+  checkQueryKeyOwner,
   describeOperations,
   isPlainObject,
   type OperationInfo,
@@ -178,6 +179,7 @@ export function buildResourceQueryOptions(
     query === undefined ? undefined : listQueryOf(normalizeIdentity(staticArgs ?? [], info), info);
   if (keyParts !== undefined) guardKeyParts(keyParts, presignedUrlIn(staticArgs, info));
 
+  checkQueryKeyOwner(resource, queryKey, scope);
   const keys = createResourceKeys({ queryKey, scope });
   const identity = keyParts ?? normalizeIdentity(staticArgs ?? [], info);
   let generatedKey: QueryKey;
@@ -610,6 +612,7 @@ export function buildResourceInfiniteQueryOptions(
   }
   // Page arguments are a function. Do not call them just to look for a signed URL.
   if (keyParts !== undefined) guardKeyParts(keyParts);
+  checkQueryKeyOwner(resource, queryKey, scope);
   const keys = createResourceKeys({ queryKey, scope });
   const { query: pageQuery, args: pageArgs, initialPageParam, maxPages } = infinite;
 

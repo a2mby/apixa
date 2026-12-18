@@ -19,8 +19,18 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **Errors do not carry empty fields.** `advancedTransfer`, `transfer` and `cause` exist on an error
   only when set. They were own properties with the value `undefined`.
 
+- **Lists keep their type under `strict: false`.** With `strictNullChecks` off, a plain `getAll()`
+  was typed as a page object (`{ data }`) instead of an array. It is an array again, as with
+  `strict: true`; a resource with `paginationConfig` still returns its page type. Code that was
+  written against the wrong page type under `strict: false` needs its type fixed.
+
 ### Added
 
+- **Development warnings.** Printed once per cause with `console.warn`, only where
+  `process.env.NODE_ENV` exists and is not `"production"`; they change no behavior. A custom operation
+  named like a builtin (`update`, `patch`, `getById`, `delete`, `exists`) with its own path and no
+  `:id` keeps the builtin call shape `(id, body, options?)`, which the warning names. Two different
+  resources that use the same `queryKey` in `apixa/react` share one cache entry, which the warning names.
 - `ApiError.toJSON()`: the fields that hold a value plus the message. It leaves out the request, the
   response and transfer checkpoints, and reduces `cause` to its name and message, so
   `JSON.stringify(error)` is safe to log.
