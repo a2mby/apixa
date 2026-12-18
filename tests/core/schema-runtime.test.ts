@@ -357,18 +357,25 @@ describe("schema.query", () => {
     expect(url.searchParams.get("inStock")).toBe("false");
   });
 
-  it("validates a missing query as `undefined`: the schema decides (no silent `{}`)", async () => {
-    const strict = setup();
-    const error = await strict.api.products.getAll().catch((e: unknown) => e);
+  it("validates a missing query as given, then as `{}` when `undefined` is rejected (F-045)", async () => {
+    // Every field is optional: a call without `query` is valid in the types, so it is valid here too
+    // and the defaults of the schema apply.
+    const allOptional = setup();
+    await allOptional.api.products.getAll();
+    expect(new URL(allOptional.requests[0]!.url).searchParams.get("inStock")).toBe("false");
+    // A required field still rejects a missing query, before any dispatch, and names the field.
+    const required = setup({ schema: { query: z.object({ category: z.string() }) } });
+    const error = await required.api.products.getAll().catch((e: unknown) => e);
     expect(error).toMatchObject({ phase: "query" });
-    expect(strict.requests).toHaveLength(0);
-    // A schema that treats a missing query as "no filters" still gets its defaults applied.
+    expect(JSON.stringify((error as SchemaValidationError).issues[0]?.path)).toContain("category");
+    expect(required.requests).toHaveLength(0);
+    // A schema that treats a missing query as "no filters" itself keeps its own result.
     const lenient = setup({
       schema: { query: z.preprocess((value) => value ?? {}, Filters) },
     });
     await lenient.api.products.getAll();
     expect(new URL(lenient.requests[0]!.url).searchParams.get("inStock")).toBe("false");
-    // An optional schema accepts a missing query and sends nothing.
+    // An optional schema accepts a missing query as `undefined` and sends nothing.
     const optional = setup({ schema: { query: Filters.optional() } });
     await optional.api.products.getAll();
     expect(new URL(optional.requests[0]!.url).search).toBe("");

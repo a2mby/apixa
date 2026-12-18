@@ -110,7 +110,7 @@ export type TransferEvent =
 export type TransferPhase = TransferEvent["phase"];
 
 /** Called synchronously for each {@link TransferEvent}. Errors thrown here are ignored. */
-export type TransferObserver = (event: TransferEvent) => void | Promise<void>;
+export type TransferObserver = (event: TransferEvent) => unknown;
 
 /** Event shape a transport reports; the pipeline adds the attempt number and terminal events. */
 export type TransportTransferEvent =
