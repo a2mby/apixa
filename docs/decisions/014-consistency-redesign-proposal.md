@@ -241,13 +241,13 @@ Each change turns a reproduction in `probes/` from "flaw reproduces" to "flaw go
 
 ## Decisions for the owner (R-1, R-2 and R-4 approved on 2026-12-17; the others **proposed**)
 
-| #   | Decision                                                                                                           | Recommendation                                                            |
-| --- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| R-1 | Does R1 start only after steps 1 to 4, or may the Tier 1 items independent of the contract work be pulled forward? | **Approved 2026-12-17:** R1 starts now; roadmap steps 1 to 4 are merged. |
+| #   | Decision                                                                                                           | Recommendation                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| R-1 | Does R1 start only after steps 1 to 4, or may the Tier 1 items independent of the contract work be pulled forward? | **Approved 2026-12-17:** R1 starts now; roadmap steps 1 to 4 are merged.     |
 | R-2 | Is retry-by-status a 3.x fix with a changelog note, or edition-gated?                                              | **Approved 2026-12-17:** a 3.x fix with a changelog note, not edition-gated. |
-| R-3 | Is `edition` accepted as the mechanism for Tier 3, or should Tier 3 become individual options?                     | Accept `edition`, keep Tier 3 to the eight items listed.                  |
-| R-4 | Do the field-test probes move into `tests/` as the acceptance suite?                                               | **Approved 2026-12-17:** the probes become tests, one issue per tier. |
-| R-5 | Does #179's Core API description expose resolved semantics (entity vs result schema)?                              | Yes; add this to its design ADR.                                          |
+| R-3 | Is `edition` accepted as the mechanism for Tier 3, or should Tier 3 become individual options?                     | Accept `edition`, keep Tier 3 to the eight items listed.                     |
+| R-4 | Do the field-test probes move into `tests/` as the acceptance suite?                                               | **Approved 2026-12-17:** the probes become tests, one issue per tier.        |
+| R-5 | Does #179's Core API description expose resolved semantics (entity vs result schema)?                              | Yes; add this to its design ADR.                                             |
 
 ## Consequences
 

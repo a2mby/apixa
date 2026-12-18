@@ -152,7 +152,9 @@ describe("request execution", () => {
       expect(error).toBeInstanceOf(NetworkError);
       expect(isApiError(error)).toBe(true);
       if (error instanceof NetworkError) {
-        expect(error.message).toBe("failed to fetch");
+        expect(error.message).toBe(
+          "users.getAll: network request failed (attempt 1/1): failed to fetch",
+        );
         expect(error.code).toBe("NETWORK");
       }
       return true;

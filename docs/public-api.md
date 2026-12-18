@@ -137,6 +137,19 @@ above are the platforms' own engines, not deployed services).
   the 14 public entries. No symbol list changed in this migration.
 - The unscoped `apixa` package belongs to the project maintainer. No npm organization scope is needed.
 
+## v3.6.0 behavior notes (errors and retry; one new method, no new exports)
+
+Implemented in step 1 of [v3.6.0](../versions/v3.6.0/).
+
+- Retry: a failed response is retried or not by its status and the retry policy alone. A body that
+  fails `schema.error` still ends as the error-phase `SchemaValidationError` (its `status` is set), but
+  it no longer stops a retry. Changed class or `error.data` is Tier 3 and not part of this.
+- `ApiError.toJSON()` returns the fields that hold a value plus `message`. `request`, `response` and
+  transfer checkpoints are never included; `cause` is reduced to `{ name, message }`.
+- `advancedTransfer`, `transfer` and `cause` are present on an error only when set.
+- `NetworkError.message` from an operation: `resource.operation: network request failed (attempt n/m):
+<reason>`. The URL is not part of it.
+
 ## v1.8.0 behavior notes (hardening; one optional option, no new exports)
 
 No symbol or import path changed; the generated export snapshot is unchanged. One optional property was added

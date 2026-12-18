@@ -13,11 +13,11 @@ the docs already promise, and it is called out in the changelog (retry decided f
 
 ## Owner decisions this milestone rests on (2026-12-17)
 
-| Decision | Answer                                                                                                                                  |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| R-1      | R1 starts now. Roadmap steps 1 to 4 are merged, so the Tier 1 items are not pulled ahead of anything.                                   |
-| R-2      | Retry decided from the HTTP status before any body validation is a 3.x fix with a changelog note, not edition-gated.                    |
-| R-4      | The field-test probes become tests in this repository, one issue per tier, as the acceptance suite of each change.                      |
+| Decision | Answer                                                                                                               |
+| -------- | -------------------------------------------------------------------------------------------------------------------- |
+| R-1      | R1 starts now. Roadmap steps 1 to 4 are merged, so the Tier 1 items are not pulled ahead of anything.                |
+| R-2      | Retry decided from the HTTP status before any body validation is a 3.x fix with a changelog note, not edition-gated. |
+| R-4      | The field-test probes become tests in this repository, one issue per tier, as the acceptance suite of each change.   |
 
 R-3 (the `edition` mechanism), R-5, Tier 2 and Tier 3 stay **proposed** and are not part of this milestone.
 

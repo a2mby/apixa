@@ -4,6 +4,27 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 `3.0.0` is the first stable v3 release. The previous stable release is `2.0.0`. `3.0.0-rc.0` and
 `3.0.0-rc.1` were published prereleases during the v3 transition; their notes are kept below.
 
+## [Unreleased]
+
+### Changed
+
+- **Retry follows the HTTP status, not the error body.** A failed response whose body does not match
+  `schema.error` used to end as a `SchemaValidationError` after one attempt, even for a `502` or
+  `429`. It is now retried by the same policy as any other failed response (`retry.methods`,
+  `retry.statusCodes`, `shouldRetry`). The class and `error.data` are unchanged. If you relied on a
+  mismatched error body to stop retries, return `false` from `retry.shouldRetry` for that case.
+- **`NetworkError` names the operation.** The message is now
+  `items.getAll: network request failed (attempt 2/3): fetch failed`. It never contains the URL.
+  Match on `error.code === "NETWORK"` or `instanceof NetworkError`, not on the message text.
+- **Errors do not carry empty fields.** `advancedTransfer`, `transfer` and `cause` exist on an error
+  only when set. They were own properties with the value `undefined`.
+
+### Added
+
+- `ApiError.toJSON()`: the fields that hold a value plus the message. It leaves out the request, the
+  response and transfer checkpoints, and reduces `cause` to its name and message, so
+  `JSON.stringify(error)` is safe to log.
+
 ## [3.0.0] — Stable v3
 
 The first stable v3 release. Everything below is relative to `2.0.0`, the previous stable release,
