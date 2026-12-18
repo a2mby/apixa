@@ -1,4 +1,10 @@
-import { ConfigError, HttpError, NetworkError, TimeoutError } from "../errors/index.js";
+import {
+  ConfigError,
+  HttpError,
+  NetworkError,
+  SchemaValidationError,
+  TimeoutError,
+} from "../errors/index.js";
 import type { HttpMethod } from "../types/http.js";
 import type {
   ResolvedRetryConfig,
@@ -138,6 +144,18 @@ export function isRetryableStatus(status: number, statusCodes?: number[]): boole
 }
 
 /**
+ * A failed HTTP response, whether or not its body matched `schema.error`. A body that fails
+ * `schema.error` keeps its `SchemaValidationError` class (it carries the response `status`), but
+ * the retry decision reads the status alone, never the body.
+ */
+export function failedByStatus(error: unknown): error is HttpError | SchemaValidationError {
+  return (
+    error instanceof HttpError ||
+    (error instanceof SchemaValidationError && error.phase === "error")
+  );
+}
+
+/**
  * Default decision for transient failures: a network failure, a per-attempt timeout or a
  * retryable status. The total timeout and cancellation never reach here (the pipeline stops
  * first); non-transient errors (4xx, parse, validation, mock, config) are never retried.
@@ -150,7 +168,7 @@ export function defaultShouldRetry(
 ): boolean {
   if (attempt >= retry.count || !retry.methods.includes(method)) return false;
   if (error instanceof NetworkError || error instanceof TimeoutError) return true;
-  if (error instanceof HttpError) return isRetryableStatus(error.status ?? 0, retry.statusCodes);
+  if (failedByStatus(error)) return isRetryableStatus(error.status ?? 0, retry.statusCodes);
   return false;
 }
 

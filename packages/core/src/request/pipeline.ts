@@ -111,6 +111,7 @@ import {
   computeBackoffMs,
   decideRetry,
   delay,
+  failedByStatus,
   parseRetryAfter,
   resolveRetryConfig,
   resolveTimeout,
@@ -1772,11 +1773,11 @@ export async function runOperation(
       if (request) redactPresigned(request, signal);
       if (thrown instanceof ApiError && ownMockRefusals.has(thrown)) {
         // Apixa's own mock refusal: no destination in it, keep the explanation.
-        thrown.cause = undefined;
+        delete thrown.cause;
       } else if (thrown instanceof ApiError) {
         thrown.message = "Presigned request failed.";
         thrown.stack = "Presigned request failed.";
-        thrown.cause = undefined;
+        delete thrown.cause;
         thrown.data = undefined;
         thrown.response = undefined;
       } else thrown = new NetworkError("Presigned request failed.");
@@ -1957,6 +1958,21 @@ interface SendInput {
  * total deadline and caller cancellation stop attempts and backoff; a per-attempt deadline ends
  * one attempt and may be retried.
  */
+/**
+ * `items.getAll: network request failed (attempt 2/3): fetch failed`. It names the operation and the
+ * attempt and never the URL, which can carry credentials or tokens in its query.
+ */
+function describeNetworkFailure(
+  where: string,
+  attempt: number,
+  total: number,
+  detail: string,
+): string {
+  const prefix = `${where}: network request failed`;
+  if (detail.startsWith(prefix)) return detail;
+  return `${prefix} (attempt ${attempt}/${total}): ${detail}`;
+}
+
 async function sendWithRetry(input: SendInput) {
   const { client, op, request, options, signal, session, limits, limitState } = input;
   const retry =
@@ -2125,6 +2141,10 @@ async function sendWithRetry(input: SendInput) {
               }));
       failure.request ??= request;
       failure.attempt = attempt;
+      if (failure instanceof NetworkError && !request.delegated) {
+        const total = retry?.methods.includes(request.method) ? retry.count + 1 : 1;
+        failure.message = describeNetworkFailure(where, attempt + 1, total, failure.message);
+      }
     }
 
     const ctx = {
@@ -2155,7 +2175,7 @@ async function sendWithRetry(input: SendInput) {
         replayable &&
         (failure instanceof NetworkError ||
           failure instanceof TimeoutError ||
-          failure instanceof HttpError) &&
+          failedByStatus(failure)) &&
         retry.methods.includes(request.method) &&
         !signal.aborted &&
         decideRetry(retry, ctx, failure) &&
@@ -2165,7 +2185,7 @@ async function sendWithRetry(input: SendInput) {
     if (request.delegated) {
       failure.message = "Presigned request failed.";
       failure.stack = "Presigned request failed.";
-      failure.cause = undefined;
+      delete failure.cause;
       failure.data = undefined;
       failure.response = undefined;
       failure.request = redactPresigned({ ...request }, signal);

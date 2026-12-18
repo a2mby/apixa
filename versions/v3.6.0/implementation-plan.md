@@ -5,7 +5,7 @@ Five steps. **Each step is its own issue and pull request, started from `main` a
 
 ## Ordered steps
 
-1. [ ] **Errors and retry.** Re-check F-006 against `main` (per-status `schema.error` already skips validation for an undeclared status); make retry depend on the status alone; define transfer fields only when set; `toJSON()`; the `NetworkError` message. Changelog note for the retry change.
+1. [x] **Errors and retry** (tests: `tests/core/error-retry-by-status.test.ts`, `tests/core/error-serialization.test.ts`; issue #206). Re-check F-006 against `main` (per-status `schema.error` already skips validation for an undeclared status); make retry depend on the status alone; define transfer fields only when set; `toJSON()`; the `NetworkError` message. Changelog note for the retry change.
 2. [ ] **Development warnings.** Builtin-named custom operation, shared `queryKey`, `strict: false` as a `ConfigTypeError`. Warnings only in development, once per cause.
 3. [ ] **Types and validation.** Contextual `settings.middleware`, `TransferObserver` returns `unknown`, config type errors name the key first, omitted `query` validates as `{}`.
 4. [ ] **Paths.** Reject `..` in definition paths at construction, with a `ConfigError` that names the path.
