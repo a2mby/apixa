@@ -161,6 +161,15 @@ Implemented in step 1 of [v3.6.0](../versions/v3.6.0/).
 - Types: without `strictNullChecks` a plain `getAll()` is an array and a configured pagination keeps its
   page type. The packed-consumer check compiles a `strict: false` project for this.
 
+## v3.6.0 step 3 (types and validation; no new exports)
+
+- `TransferObserver` is `(event: TransferEvent) => unknown`.
+- `defineApis(configs, options)` types `options` as `Options | ApisCollectionOptions`, so inline
+  `settings.middleware` hooks get their parameter types; `validation.strict` is read as before.
+- `ConfigTypeError<M>` is `{ [`apixa config error: ${M}`]: M } & { "apixa config error": M }`.
+- Omitted `query`: validated as given, then as `{}` when the schema rejects `undefined`; the issues of
+  the second attempt are reported when both fail.
+
 ## v1.8.0 behavior notes (hardening; one optional option, no new exports)
 
 No symbol or import path changed; the generated export snapshot is unchanged. One optional property was added

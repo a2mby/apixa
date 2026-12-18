@@ -19,6 +19,18 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **Errors do not carry empty fields.** `advancedTransfer`, `transfer` and `cause` exist on an error
   only when set. They were own properties with the value `undefined`.
 
+- **An omitted `query` validates as `{}` when `undefined` is rejected.** A call without `query` was
+  valid in the types for an all-optional `schema.query` but threw `SchemaValidationError` ("expected
+  object, received undefined"). The value is now tried as given first, and only a rejection is retried
+  with `{}`, so an all-optional schema applies its defaults. A schema with a required field still
+  rejects, and its issues now name the field. A schema that handles `undefined` itself keeps its
+  result. Code that relied on the old rejection of a bare call needs a required field in the schema.
+- **`TransferObserver` returns `unknown`.** `onTransfer: (e) => events.push(e.phase)` type-checks.
+- **Inline `settings.middleware` callbacks in `defineApis` are typed** like those of
+  `defineApi({ middleware })`; they were implicit `any`.
+- **A config type error shows its reason first.** `ConfigTypeError<M>` has a property named
+  `apixa config error: M`, so the compiler message starts with the reason. The old
+  `"apixa config error"` property is still there.
 - **Lists keep their type under `strict: false`.** With `strictNullChecks` off, a plain `getAll()`
   was typed as a page object (`{ data }`) instead of an array. It is an array again, as with
   `strict: true`; a resource with `paginationConfig` still returns its page type. Code that was

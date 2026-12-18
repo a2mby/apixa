@@ -1,4 +1,4 @@
-import { ConfigError } from "../errors/index.js";
+import { ConfigError, SchemaValidationError } from "../errors/index.js";
 import type { QueryParams } from "../types/http.js";
 import type { StandardSchemaV1 } from "../types/standard-schema.js";
 import { validateAsync, validateSync, type SchemaSite } from "./validate.js";
@@ -59,6 +59,22 @@ function sameKeys(a: readonly string[] | undefined, b: readonly string[] | undef
 }
 
 /**
+ * An omitted query is valid in the types whenever every field is optional, so it validates as `{}`
+ * too: the value is tried as given first (a schema that accepts `undefined` keeps its result), and
+ * only a rejection of `undefined` is retried with `{}`. When `{}` fails as well, its issues are the
+ * ones reported, because they name the missing field rather than "expected object".
+ */
+function validateOmittedAsEmpty(schema: StandardSchemaV1, input: unknown, site: SchemaSite) {
+  if (input !== undefined) return validateSync(schema, input, site);
+  try {
+    return validateSync(schema, undefined, site);
+  } catch (error) {
+    if (!(error instanceof SchemaValidationError)) throw error;
+    return validateSync(schema, {}, site);
+  }
+}
+
+/**
  * Validate the caller's query synchronously and return the parsed value. `controlKeys` are the
  * SDK-owned pagination controls (`page`, `pageSize`, ...): they are not application filters, so
  * they bypass the schema and are merged back untouched (an object schema would otherwise strip
@@ -84,7 +100,7 @@ export function prepareQuery(
     }
     input = controls ? rest : query;
   }
-  const parsed = validateSync(schema, input, site);
+  const parsed = validateOmittedAsEmpty(schema, input, site);
   if (parsed !== undefined && !isRecord(parsed)) {
     throw new ConfigError(
       `${site.resource}.${site.operation}.schema.query: the schema must produce an object (or undefined), got ${parsed === null ? "null" : Array.isArray(parsed) ? "an array" : typeof parsed}.`,

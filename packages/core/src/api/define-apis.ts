@@ -60,7 +60,7 @@ export function defineApis<Defs extends { [K in keyof Defs]: object }>(): <
     > &
     ApisHandlerCapture<M, RP, OP> &
     ApisHandlerOverlay<M, RP, OP>,
-  options?: Options,
+  options?: Options | ApisCollectionOptions,
 ) => ApisClient<Defs, Configs, CollectionParse<Options>>;
 
 export function defineApis<
@@ -79,7 +79,7 @@ export function defineApis<
     > &
     ApisHandlerCapture<M, RP, OP> &
     ApisHandlerOverlay<M, RP, OP>,
-  options?: Options,
+  options?: Options | ApisCollectionOptions,
 ): ApisClient<{}, Configs, CollectionParse<Options>>;
 
 export function defineApis(configs?: unknown, options?: unknown): unknown {

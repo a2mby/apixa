@@ -1362,7 +1362,9 @@ export type StructuralApiInput = {
 export type StructuralApisInput = Record<string, StructuralApiInput>;
 
 /** Error marker. An object type (not a literal) so intersections never collapse to `never`. */
-export type ConfigTypeError<Message extends string> = { readonly "apixa config error": Message };
+export type ConfigTypeError<Message extends string> = {
+  readonly [K in `apixa config error: ${Message}`]: Message;
+} & { readonly "apixa config error": Message };
 
 type Exact<T, Shape> = {
   [
