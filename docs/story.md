@@ -2,6 +2,10 @@
 
 Project log. Newest entry first. Links and paths inside an entry stay as they were written, including paths that have since moved. Current guides are in [docs/README.md](./README.md).
 
+## 2026-12-19 — v3.6.0: every Tier 1 finding is a test, and the milestone boxes are met
+
+Two milestone boxes of v3.6.0 were open. Every one of the 15 Tier 1 findings of ADR 014 now has a test in `tests/` that names it. Three were missing. F-047 (list inference under `strict: false`) was proven only by the packed-consumer script, and now also compiles a probe against the source with and without `strictNullChecks`; it fails when the guard of step 2 is removed. F-051 checks that every exported error class has a row in the errors guide. F-052 checks that `docs/context.md` lists nothing implemented as planned and names the Current milestone of `versions/README.md`. It failed first, because section 11 still named v3.2.0 as active, and that section is fixed. The empty-array recipe test now names F-041. The other box is a recorded comparison: the public export snapshot has no diff since v3.6.0 opened, the option key sets have the same members, and the public types that changed are the three type fixes plus `ApiError.toJSON()`, which the scope asked for. What stays open is the owner's sign-off per step, and R-3, R-5, Tier 2, Tier 3, G-5, D3 and Q-8 to Q-10 stay proposed.
+
 ## 2026-12-19 — v3.6.0 step 4: a `..` segment in a definition path is a construction error
 
 A resource or operation `path` with a `..` segment used to be sent as written, so the URL parser resolved it out of the `baseURL` prefix (F-060). `defineApi()` and `defineApis()` now throw a `ConfigError` that names the key and the path. The percent-encoded forms count as well, because URL parsers treat `%2e%2e` as `..`, and so does a `\` separator; dots inside a longer segment (`/v1..2`) are still legal. The probe line of the field test is the test, and it failed on `main` first. Path parameter values stay with G-5 (#172). Step 5 merged first (#221), so with this all five steps of v3.6.0 are implemented; the two milestone boxes and the owner's sign-off stay open.

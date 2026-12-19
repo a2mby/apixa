@@ -248,7 +248,7 @@ describe("recipes", () => {
     await expect(api.contacts.merge([1, 2])).rejects.toBeInstanceOf(RpcError);
   });
 
-  it("Empty filter arrays: omitted by default, sent with query.emptyArrays", async () => {
+  it("Empty filter arrays (F-041): omitted by default, sent with query.emptyArrays", async () => {
     const { calls, transport } = backend(() => ({ body: [] }));
     const resources = { items: { path: "/items" } };
     await defineApi({ baseURL, transport, resources }).items.getAll({ query: { status: [] } });
