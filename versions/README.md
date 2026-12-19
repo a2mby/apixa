@@ -22,7 +22,7 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 **[v3.6.0](./v3.6.0/)** — ADR 014 R1, the 15 safe consistency fixes (retry decided by HTTP status, error shape, development warnings, types, a path check, docs and a size check); five steps, each its own pull request; steps 1 to 3 and 5 implemented, step 4 (paths) is #217; owner sign-off not inferred; not released.
 
-Previous: [v3.5.0](./v3.5.0/) — vendor extensions and both dialect identifiers in the contract reader and generator (GAP-19, GAP-21; [ADR 010](../docs/decisions/010-two-way-openapi-contracts.md) Q-1 and Q-4); closes the last two clauses of gate G-4; not released.
+Previous: [v3.5.0](./v3.5.0/) — vendor extensions and both dialect identifiers in the contract reader and generator (GAP-19, GAP-21; [ADR 010](../docs/decisions/010-two-way-openapi-contracts.md) Q-1 and Q-4); closes the last two clauses of gate G-4, which is met (job green on #199); not released.
 
 Previous: [v3.4.0](./v3.4.0/) — the interoperability gate G-4: a pinned CI job where the official OpenAPI validator, Redocly, YAML loaders and the Python and PHP/Laravel generators check what Apixa writes; merged.
 
@@ -44,9 +44,9 @@ an unchecked frozen box is not inferred as passed.
 | Version | Status                                                                                             | Topic                                                    |
 | ------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
 | v3.6.0  | Started; steps 1 to 3 and 5 implemented, step 4 is #217; owner sign-off not inferred; not released | ADR 014 R1: safe consistency fixes                       |
-| v3.5.0  | Started; extensions and dialects accepted, G-4 complete when its CI job is green; not released     | Reader and generator for GAP-19 and GAP-21               |
-| v3.4.0  | Started; gate G-4 runs in CI, clauses 4 and 5 wait for the reader; not released                    | Interoperability gate G-4                                |
-| v3.3.0  | Started; one public command (`apixa export`), not released; G-4 and G-5 not met                    | The public `apixa` bin                                   |
+| v3.5.0  | Started; extensions and dialects accepted, G-4 met (job green on #199); not released               | Reader and generator for GAP-19 and GAP-21               |
+| v3.4.0  | Started; gate G-4 runs in CI, clauses 4 and 5 closed by v3.5.0; not released                       | Interoperability gate G-4                                |
+| v3.3.0  | Started; one public command (`apixa export`), not released; G-4 met since v3.5.0, G-5 not met      | The public `apixa` bin                                   |
 | v3.2.0  | Started; internal package only, no public name; not released                                       | Two-way OpenAPI contracts: export, import, command layer |
 | v3.1.0  | Core changes merged (per-status errors, `describeApi`); owner sign-off not inferred; not released  | Core prerequisites for two-way OpenAPI contracts         |
 | v3.0.0  | Stable `3.0.0` published on npm `latest` (after `3.0.0-rc.0` / `3.0.0-rc.1`)                       | Coordinated Core architecture overhaul                   |
