@@ -9,7 +9,7 @@ Five steps. **Each step is its own issue and pull request, started from `main` a
 2. [x] **Development warnings** (issue #210; `tests/core/dev-warnings.test.ts`, `tests/react/query-key-collision.test.tsx`, the `strict: false` consumer in `scripts/verify-type-consumers.mjs`). Builtin-named custom operation and shared `queryKey` warn; `strict: false` is fixed at its root instead of reported through a `ConfigTypeError` (owner answer 2026-12-18). Warnings only in development, once per cause.
 3. [x] **Types and validation** (issue #212; `tests/core/step3-types-and-validation.test.ts`, `tests/core/schema-runtime.test.ts`). The omitted-query rule follows ADR 014 by the owner's answer of 2026-12-18 and replaces the earlier "the schema decides" rule. Contextual `settings.middleware`, `TransferObserver` returns `unknown`, config type errors name the key first, omitted `query` validates as `{}`.
 4. [ ] **Paths.** Reject `..` in definition paths at construction, with a `ConfigError` that names the path.
-5. [ ] **Documentation and CI.** Generated option-by-scope table and its test, the `conventions.md` fixes, the recipes page, the size-limit check.
+5. [x] **Documentation and CI** (issue #220; `tests/docs/option-scopes.test.ts`, `tests/docs/recipes.test.ts`, `pnpm check:size` in CI). Generated option-by-scope table and its test, the `conventions.md` fixes, the recipes page, the size-limit check. Started from `main` before step 4 (#217) was merged, against the order above; the two do not share code. `apixa/lite` has no budget because it does not exist (Tier 2).
 
 ## For every step
 

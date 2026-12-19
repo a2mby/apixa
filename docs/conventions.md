@@ -6,8 +6,9 @@ Shared rules for building Apixa Core, writing docs, and shipping version milesto
 
 - Package manager: **pnpm** (workspace at repo root).
 - Language: **TypeScript**, strict mode.
-- Node: `>=18`.
+- Node: `>=22` (the `engines` field of the published package).
 - Build Core with the existing package scripts (`build`, `typecheck`); do not introduce a second toolchain without a decision.
+- Bundle size has a budget: `pnpm check:size` (after `pnpm build`, and in CI) bundles small `apixa` and `apixa/react` apps from `dist/` and fails when one goes over its gzip budget in `scripts/size-budgets.json`. A pull request that adds bytes raises the budget with `--update` and says why.
 
 ## Core API design
 
@@ -213,13 +214,14 @@ pageSize }`, offset `{ data, total, offset, pageSize }`, cursor `{ data, nextCur
   `response.parse`, `response.validate`, `middleware.onResponse`, and `schema.response` (or the resource entity schema) run before the final contract is validated. A non-default `settings.response.order` is rejected on a paginated operation. Navigation helpers `nextPageInput` / `previousPageInput` /
   `paginationContextKey` build inputs without sending requests. Full semantics:
   [pagination guide](./guides/features/pagination.md).
-  Import the types from `apixa`: `Page<T>`, `CursorPage<T>`, `OffsetPage<T>` (mocking), `PageResult<T>`,
+  Import the types from `apixa`: `PageResult<T>`,
   `CursorResult<T>`, `OffsetResult<T>`, `PaginatedResult<T>`, `ResolvedPagination`, `PaginationMode`,
   `PaginationQueryOf`, `ResourcePagination`, `PaginationPreset`, `PaginationFields`, and
   `PaginationParams`.
   Per-preset state types name what `getAll` resolves to: `LaravelPagination<T>`,
   `LaravelPaginatorPagination<T>`, `LaravelCursorPagination<T>`, `StrapiPagination<T>`,
-  `PayloadPagination<T>` and `NestjsPagination<T>` (all structurally `Page<T>` / `CursorPage<T>`).
+  `PayloadPagination<T>` and `NestjsPagination<T>` (all structurally `PageResult<T>` / `CursorResult<T>`). The v2 `Page`, `CursorPage` and `OffsetPage`
+  were removed in v3 ([public-api.md](./public-api.md)).
 - `slice` applies native `Array.prototype.slice` semantics after a full list has been fetched; it
   does not limit backend work or network transfer. Combining `slice` with `pagination` is a `ConfigError`.
 

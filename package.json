@@ -102,6 +102,7 @@
     "verify:publish": "node scripts/verify-publish-readiness.mjs",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:api": "node scripts/verify-public-api.mjs",
+    "check:size": "node scripts/check-size.mjs",
     "verify": "pnpm ai:check && pnpm build && pnpm check:architecture && pnpm check:api && pnpm typecheck && pnpm test && pnpm verify:consumers && pnpm verify:browser && pnpm verify:edge",
     "format": "prettier --write .",
     "datasets:build": "node scripts/datasets/build-collection.mjs",

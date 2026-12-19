@@ -86,7 +86,7 @@ export const OPERATION_KEYS = new Set([
   "schema",
 ]);
 
-const RUN_KEYS = new Set(["kind", "run", "presigned"]);
+export const RUN_KEYS = new Set(["kind", "run", "presigned"]);
 
 const METHODS = new Set<HttpMethod>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 export function requiredKind(method: HttpMethod): "read" | "write" {

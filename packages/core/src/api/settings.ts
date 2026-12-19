@@ -28,7 +28,12 @@ export interface ResolvedScope {
 
 export type SettingsScope = "collection" | "api" | "resource";
 
-const SETTINGS_KEYS = new Set([
+/**
+ * The key sets below are the validator's single source; `docs/guides/features/options-by-scope.md`
+ * is rendered from them and a test fails when the two differ.
+ */
+export const APIS_OPTION_KEYS = new Set(["settings"]);
+export const SETTINGS_KEYS = new Set([
   "request",
   "retry",
   "response",
@@ -36,10 +41,12 @@ const SETTINGS_KEYS = new Set([
   "serialization",
   "middleware",
 ]);
-const REQUEST_KEYS = new Set(["timeout"]);
-const RESPONSE_KEYS = new Set(["order", "unwrap", "parse", "validate"]);
-const VALIDATION_KEYS = new Set(["strict"]);
-const SERIALIZATION_KEYS = new Set(["queryArrayFormat", "query", "querySerializer"]);
+export const REQUEST_KEYS = new Set(["timeout"]);
+export const RESPONSE_KEYS = new Set(["order", "unwrap", "parse", "validate"]);
+export const VALIDATION_KEYS = new Set(["strict"]);
+export const SERIALIZATION_KEYS = new Set(["queryArrayFormat", "query", "querySerializer"]);
+/** Settings categories that apply to a whole client, so a resource cannot set them. */
+export const CLIENT_WIDE_SETTINGS = new Set(["serialization"]);
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const DEFAULT_ORDER: readonly ResponseStage[] = RESPONSE_STAGES;
@@ -394,7 +401,7 @@ export function resolveApisOptions(options: unknown): ResolvedScope | undefined 
   }
   assertSafeKeys("defineApis() options", options);
   for (const key of Object.keys(options)) {
-    if (key !== "settings") {
+    if (!APIS_OPTION_KEYS.has(key)) {
       throw new ConfigError(
         `defineApis() options has unknown option "${key}". Supported: settings. An API named "${key}" belongs in the first argument.`,
       );
