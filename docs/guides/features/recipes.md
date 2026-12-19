@@ -12,6 +12,7 @@ every block on this page is also type-checked. Only the part that is specific to
 | [NestJS](#nestjs-nestjs-typeorm-paginate)             | `nestjs` preset                                                    |
 | [GitHub-style Link header](#github-style-link-header) | `parseList` reading the `Link` header, no totals                   |
 | [JSON-RPC](#json-rpc)                                 | function operations over one endpoint, errors inside a `200`       |
+| [Empty filter arrays](#filters-with-an-empty-array)   | `query.emptyArrays: "empty"`                                       |
 | [ASP.NET](#aspnet)                                    | `PascalCase` bodies, a custom page envelope through `fields`       |
 
 The presets and the `fields`, `params` and `parseList` options are described in
@@ -241,6 +242,22 @@ export const api = defineApi({
       },
     },
   },
+});
+```
+
+## Filters with an empty array
+
+By default an empty array in `query` is left out of the URL, so a filter UI that sends
+`{ status: [] }` asks for everything. When an empty selection must reach the backend, send it as an
+empty parameter (`?status=`):
+
+```ts
+import { defineApi } from "apixa";
+
+export const api = defineApi({
+  baseURL: "https://shop.example.com",
+  query: { emptyArrays: "empty" },
+  resources: { items: { path: "/items" } },
 });
 ```
 

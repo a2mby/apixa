@@ -248,6 +248,22 @@ describe("recipes", () => {
     await expect(api.contacts.merge([1, 2])).rejects.toBeInstanceOf(RpcError);
   });
 
+  it("Empty filter arrays: omitted by default, sent with query.emptyArrays", async () => {
+    const { calls, transport } = backend(() => ({ body: [] }));
+    const resources = { items: { path: "/items" } };
+    await defineApi({ baseURL, transport, resources }).items.getAll({ query: { status: [] } });
+    await defineApi({
+      baseURL,
+      transport,
+      query: { emptyArrays: "empty" },
+      resources,
+    }).items.getAll({
+      query: { status: [] },
+    });
+    expect(calls[0]?.url).toBe(`${baseURL}/items`);
+    expect(calls[1]?.url).toBe(`${baseURL}/items?status=`);
+  });
+
   it("ASP.NET: PascalCase on the wire with a custom page envelope", async () => {
     const { calls, transport } = backend((request) =>
       request.method === "GET"
