@@ -3,7 +3,7 @@
 Status: **accepted direction (owner answers of 2026-12-16); nothing implemented.** This record changes the order and the
 direction of the work that [ADR 009](./009-universal-api-contracts.md) started. It does not reopen the profile decisions of
 ADR 009. Where this record and ADR 009 differ, this record wins; the places are listed under "What this changes".
-Items marked **proposed** were recommended but not yet confirmed by the owner.
+Items marked **proposed** were recommended but not yet confirmed by the owner. On 2026-12-19 the owner approved D3 (the public commands start with `validate` and `generate`) and Q-9 (PRE-1 and PRE-2 fixed, PRE-3 pinned); both are [v3.7.0](../../versions/v3.7.0/).
 
 ## Context
 
@@ -83,8 +83,8 @@ that is checked when the exporter and generator are designed. A generated client
    - per-status error schemas (**Q-5**: add them, do not keep the single union);
    - a way for a built client to describe its definition (paths, operations, schemas, settings) as data;
    - a bounded, opt-in "all validation errors" option with a simple call shape (**Q-7**, below);
-   - the security prerequisites PRE-1 to PRE-3 (issues #171 to #173): **proposed** to fix PRE-1 and PRE-2 and pin PRE-3
-     with tests (**Q-9**).
+   - the security prerequisites PRE-1 to PRE-3 (issues #171 to #173): **approved 2026-12-19**: fix PRE-1 and PRE-2 and pin PRE-3
+     with tests (**Q-9**), step 1 of [v3.7.0](../../versions/v3.7.0/).
 4. **`readOnly` / `writeOnly` are supported (Q-6).** Request and response views are derived from one schema. Standard JSON
    Schema `input` and `output` are complementary to, not a replacement for, the two keywords. SCH-20 and `APX081` of the
    Phase 2 specification are replaced when the specification is revised. Open design points: nested and composed
@@ -118,23 +118,25 @@ that is checked when the exporter and generator are designed. A generated client
 
 ### Decision register
 
-| ID                     | Decision                                                                                                                                                                                                                                                | State                      |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Direction              | Both directions; export first; round trip is a gate                                                                                                                                                                                                     | Approved                   |
-| A1                     | The first milestone is at most `3.1.0`. Numbering across the Core, export and import milestones is open                                                                                                                                                 | Partly approved, see below |
-| A2, A3, A4, A5         | One issue per work package; plan order; keep the spike until G-3; one `packages/contract`                                                                                                                                                               | Approved                   |
-| A6                     | Plain `.yaml`, `.yml` accepted; `.apixa` dropped                                                                                                                                                                                                        | Approved                   |
-| Q-5                    | Per-status error schemas, Core change first                                                                                                                                                                                                             | Approved                   |
-| Q-6                    | Support `readOnly` / `writeOnly` as request and response views                                                                                                                                                                                          | Approved                   |
-| Q-7                    | Bounded, opt-in all-errors, simple call shape                                                                                                                                                                                                           | Approved, design open      |
-| Q-11                   | `openapi-typescript` behind a wrapper; fallbacks as above                                                                                                                                                                                               | Approved                   |
-| Q-12                   | Python and PHP/Laravel in G-4, client and server                                                                                                                                                                                                        | Approved                   |
-| D4                     | Apixa wraps existing generators; no generators of its own                                                                                                                                                                                               | Approved                   |
-| O-6 follow-up          | Defer the structural-only schema; keep it tracked                                                                                                                                                                                                       | Approved                   |
-| B1, B2                 | Names proposed at WP-7; optional peers, promotable                                                                                                                                                                                                      | Approved                   |
-| Q-8, Q-9, Q-10         | Recommended: revisit files after the first release; PRE-1/PRE-2 fixed, PRE-3 pinned; no 3.2 yet                                                                                                                                                         | **Proposed**               |
-| C1, C2                 | Recommended: an `rc` first; scheduled CI for pinned-version interoperability                                                                                                                                                                            | **Proposed**               |
-| D1, D2, D3, D5, H1, H2 | Recommended: pagination and envelope stay inert; export is now in scope; CLI starts with `validate` and `generate`; other roadmap items stay parked; consistency notes become issues after M1; new version folders start from a fresh branch off `main` | **Proposed**               |
+| ID                 | Decision                                                                                                                                                                                                     | State                      |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| Direction          | Both directions; export first; round trip is a gate                                                                                                                                                          | Approved                   |
+| A1                 | The first milestone is at most `3.1.0`. Numbering across the Core, export and import milestones is open                                                                                                      | Partly approved, see below |
+| A2, A3, A4, A5     | One issue per work package; plan order; keep the spike until G-3; one `packages/contract`                                                                                                                    | Approved                   |
+| A6                 | Plain `.yaml`, `.yml` accepted; `.apixa` dropped                                                                                                                                                             | Approved                   |
+| Q-5                | Per-status error schemas, Core change first                                                                                                                                                                  | Approved                   |
+| Q-6                | Support `readOnly` / `writeOnly` as request and response views                                                                                                                                               | Approved                   |
+| Q-7                | Bounded, opt-in all-errors, simple call shape                                                                                                                                                                | Approved, design open      |
+| Q-11               | `openapi-typescript` behind a wrapper; fallbacks as above                                                                                                                                                    | Approved                   |
+| Q-12               | Python and PHP/Laravel in G-4, client and server                                                                                                                                                             | Approved                   |
+| D4                 | Apixa wraps existing generators; no generators of its own                                                                                                                                                    | Approved                   |
+| O-6 follow-up      | Defer the structural-only schema; keep it tracked                                                                                                                                                            | Approved                   |
+| B1, B2             | Names proposed at WP-7; optional peers, promotable                                                                                                                                                           | Approved                   |
+| Q-9                | PRE-1 and PRE-2 fixed in Core, PRE-3 pinned with tests ([v3.7.0](../../versions/v3.7.0/) step 1)                                                                                                             | **Approved 2026-12-19**    |
+| Q-8, Q-10          | Recommended: revisit files after the first release; no 3.2 yet                                                                                                                                               | **Proposed**               |
+| C1, C2             | Recommended: an `rc` first; scheduled CI for pinned-version interoperability                                                                                                                                 | **Proposed**               |
+| D3                 | The public commands start with `validate` and `generate` ([v3.7.0](../../versions/v3.7.0/))                                                                                                                  | **Approved 2026-12-19**    |
+| D1, D2, D5, H1, H2 | Recommended: pagination and envelope stay inert; export is now in scope; other roadmap items stay parked; consistency notes become issues after M1; new version folders start from a fresh branch off `main` | **Proposed**               |
 
 ## Sequence (planned; headings only until a milestone starts)
 
