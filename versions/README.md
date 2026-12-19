@@ -20,7 +20,7 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 ## Current
 
-**[v3.6.0](./v3.6.0/)** — ADR 014 R1, the 15 safe consistency fixes (retry decided by HTTP status, error shape, development warnings, types, a path check, docs and a size check); five steps, each its own pull request; not released.
+**[v3.6.0](./v3.6.0/)** — ADR 014 R1, the 15 safe consistency fixes (retry decided by HTTP status, error shape, development warnings, types, a path check, docs and a size check); five steps, each its own pull request; all five implemented, owner sign-off not inferred; not released.
 
 Previous: [v3.5.0](./v3.5.0/) — vendor extensions and both dialect identifiers in the contract reader and generator (GAP-19, GAP-21; [ADR 010](../docs/decisions/010-two-way-openapi-contracts.md) Q-1 and Q-4); closes the last two clauses of gate G-4; not released.
 
@@ -43,7 +43,7 @@ an unchecked frozen box is not inferred as passed.
 
 | Version | Status                                                                                            | Topic                                                    |
 | ------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| v3.6.0  | Started; five steps, none implemented yet; not released                                           | ADR 014 R1: safe consistency fixes                       |
+| v3.6.0  | Started; all five steps implemented; owner sign-off not inferred; not released                    | ADR 014 R1: safe consistency fixes                       |
 | v3.5.0  | Started; extensions and dialects accepted, G-4 complete when its CI job is green; not released    | Reader and generator for GAP-19 and GAP-21               |
 | v3.4.0  | Started; gate G-4 runs in CI, clauses 4 and 5 wait for the reader; not released                   | Interoperability gate G-4                                |
 | v3.3.0  | Started; one public command (`apixa export`), not released; G-4 and G-5 not met                   | The public `apixa` bin                                   |

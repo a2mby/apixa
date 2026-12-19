@@ -221,7 +221,7 @@ packages/
 templates/                 # standalone starters: vanilla, react, nextjs, angular
 manual-testing/            # local, gitignored manual-testing backends and frontends
 docs/                      # living docs
-versions/                  # frozen milestone contracts (v0.1.0 ... v1.8.1)
+versions/                  # frozen milestone contracts (v0.1.0 ... the current one; see versions/README.md)
 .ai/, .agents/             # canonical AI rules, roles and skills
 scripts/, tests/, datasets/ # verification scripts, tests + internal fixtures, datasets
 ```
@@ -274,10 +274,10 @@ Each folder owns one concern; keep modules short. Avoid speculative abstractions
 - TanStack Query integration through `apixa/react` (v1.0.0 release candidate).
 - File uploads, downloads, progress, streaming, validation, mock storage, framework files and advanced transfers (v1.1.0–v1.7.0).
 - Security and lifecycle hardening (v1.8.0).
+- Schema validation of bodies, queries, responses and error bodies through Standard Schema (`schema`, v3.0.0; per-status error schemas in v3.1.0).
 
 ### Reliability and developer experience
 
-- Optional schema validation (planned).
 - Live pagination, filtering, sorting and search conventions beyond the current opt-in pagination envelope (planned).
 - Ranged/resumable downloads (planned; streamed downloads exist).
 
