@@ -43,6 +43,13 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
   `infiniteQueryOptions`, and newer TanStack overloads constrain its third type parameter to a
   `unique symbol`, which failed with TS2344 inside the package's own `.d.ts`. The type is written out
   and is mutually assignable with the old one.
+- **A `..` segment in a definition path is a `ConfigError`.** A resource or operation `path` such as
+  `/../../admin` was sent as written, so the URL parser resolved the request out of the `baseURL`
+  prefix (`http://x/api` + `/items/../../admin` reached `http://x/admin`). `defineApi()` and
+  `defineApis()` now throw when the client is built, naming the key and the path, for `..` and its
+  percent-encoded forms (`.%2e`, `%2e.`, `%2e%2e`, any case), with `/` or `\` as the separator. A
+  segment that only contains dots among other characters (`/v1..2`, `/..hidden`) is still accepted.
+  Path parameter values are not affected by this change.
 
 ### Added
 

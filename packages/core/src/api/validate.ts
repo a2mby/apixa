@@ -353,6 +353,22 @@ function validateTransforms(where: string, value: unknown): asserts value is Tra
   }
 }
 
+/** `..` and the percent-encoded forms a URL parser also resolves as a dot segment. */
+const DOT_DOT_SEGMENT = /^(?:\.|%2e){2}$/i;
+
+/**
+ * A definition path is developer-written, but a `..` segment in it lets the URL parser resolve the
+ * request out of the `baseURL` prefix (F-060). Path parameter values are a separate rule (#172).
+ */
+function assertNoDotDotSegments(label: string, path: string): void {
+  const pathname = path.split(/[?#]/, 1)[0] ?? "";
+  if (pathname.split(/[\\/]/).some((segment) => DOT_DOT_SEGMENT.test(segment))) {
+    throw new ConfigError(
+      `${label} must not contain ".." segments (got ${JSON.stringify(path)}); a definition path cannot leave its baseURL.`,
+    );
+  }
+}
+
 export function validateResource(
   name: string,
   value: unknown,
@@ -369,6 +385,7 @@ export function validateResource(
   if (typeof value.path !== "string" || !value.path.startsWith("/")) {
     throw new ConfigError(`${where}.path must be a string starting with "/" (e.g. "/${name}").`);
   }
+  assertNoDotDotSegments(`${where}.path`, value.path);
   if (value.idKey !== undefined && (typeof value.idKey !== "string" || value.idKey === "")) {
     throw new ConfigError(`${where}.idKey must be a non-empty string.`);
   }
@@ -507,6 +524,7 @@ function validateOperation(where: string, name: string, value: unknown): void {
   validateMethodKind(where, operationKind, method);
   if (value.path !== undefined && typeof value.path !== "string")
     throw new ConfigError(`${where}.path must be a string.`);
+  if (typeof value.path === "string") assertNoDotDotSegments(`${where}.path`, value.path);
   if (value.hasBody !== undefined && typeof value.hasBody !== "boolean")
     throw new ConfigError(`${where}.hasBody must be a boolean.`);
   validateIdempotency(where, value.idempotency, operationKind);
