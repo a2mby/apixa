@@ -5,13 +5,15 @@ import { describe, expect, it } from "vitest";
 
 /**
  * Field-test probe F-047 as a test: compiled with `strict: false` (what `next build` writes into a
- * new tsconfig), a plain list is still an array and a paginated one still a page object. The same
+ * new tsconfig), a plain list is still an array and a paginated one still a page object, called
+ * directly and through `useResource` and `useResourceQuery` (as the field-test probe does). The same
  * program runs against the packed package in `verify:type-consumers` (`NON_STRICT_LISTS`); this
  * one compiles against the source through the paths of `tests/tsconfig.json`.
  */
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const PROBE = `import { defineApi } from "apixa";
+import { useResource, useResourceQuery } from "apixa/react";
 const api = defineApi({
   baseURL: "https://api.example.com",
   resources: {
@@ -31,6 +33,24 @@ const paged = api.paged.getAll();
 export const a: Kind<Awaited<typeof plain>> = "array";
 export const b: Kind<Awaited<typeof nested>> = "array";
 export const c: Kind<Awaited<typeof paged>> = "page-object";
+
+// The field-test probe reads the same list through the React hooks.
+export function hooks(orgId: string) {
+  const viaFacade = useResource(api.nested, {
+    queryKey: ["p"],
+    query: { operation: "getAll", args: [{ params: { orgId } }] },
+  });
+  const viaQuery = useResourceQuery(api.nested, {
+    queryKey: ["p"],
+    operation: "getAll",
+    args: [{ params: { orgId } }],
+  });
+  const pagedQuery = useResourceQuery(api.paged, { queryKey: ["q"], operation: "getAll" });
+  const d: Kind<typeof viaFacade.data> = "array";
+  const e: Kind<typeof viaQuery.data> = "array";
+  const f: Kind<typeof pagedQuery.data> = "page-object";
+  return [d, e, f];
+}
 `;
 
 function diagnostics(strict: boolean): string[] {
