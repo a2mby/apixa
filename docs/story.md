@@ -2,6 +2,10 @@
 
 Project log. Newest entry first. Links and paths inside an entry stay as they were written, including paths that have since moved. Current guides are in [docs/README.md](./README.md).
 
+## 2026-12-19 — v3.6.0 step 4: a `..` segment in a definition path is a construction error
+
+A resource or operation `path` with a `..` segment used to be sent as written, so the URL parser resolved it out of the `baseURL` prefix (F-060). `defineApi()` and `defineApis()` now throw a `ConfigError` that names the key and the path. The percent-encoded forms count as well, because URL parsers treat `%2e%2e` as `..`, and so does a `\` separator; dots inside a longer segment (`/v1..2`) are still legal. The probe line of the field test is the test, and it failed on `main` first. Path parameter values stay with G-5 (#172). Step 5 merged first (#221), so with this all five steps of v3.6.0 are implemented; the two milestone boxes and the owner's sign-off stay open.
+
 ## 2026-12-19 — Gate G-4 is met
 
 The Phase 3 plan made G-4 conditional on one fact: the `Interoperability (G-4)` job passing on the pull request that merges v3.5.0. It passed on #199 (run 50113303093) and on all four runs on `main` since then (the job runs only on contract and Core changes and weekly), so the plan now records G-4 as met and cites both runs. The plan's status line also said the contract package had no `bin`. That was wrong after v3.3.0, so it now names `apixa export` as its one public door, which is still unreleased. G-1, G-2, G-3, G-5 and G-6 remain not met. G-5 waits on the owner's decision on PRE-1 to PRE-3 (Q-9), and G-6 needs the owner's approval of the public API and packaging. Nothing else changed.
