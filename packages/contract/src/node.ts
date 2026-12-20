@@ -7,3 +7,12 @@ export type { CliIo, ExitCode } from "./node/cli.js";
 export { nodeIo, loadModule } from "./node/io.js";
 export { runExportCommand, EXPORT_USAGE } from "./node/export-cli.js";
 export type { ExportCliIo, ExportExitCode } from "./node/export-cli.js";
+export {
+  runValidateCommand,
+  runGenerateCommand,
+  BACKENDS,
+  DEFAULT_GENERATOR_VERSION,
+  VALIDATE_USAGE,
+  GENERATE_USAGE,
+} from "./node/contract-cli.js";
+export type { ContractCliIo, ContractExitCode } from "./node/contract-cli.js";

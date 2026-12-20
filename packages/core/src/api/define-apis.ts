@@ -11,7 +11,7 @@ import type {
 } from "../types/inference.js";
 import { buildClient } from "./client.js";
 import { resolveApisOptions } from "./settings.js";
-import { isPlainObject } from "./validate.js";
+import { assertSafeName, isPlainObject } from "./validate.js";
 
 type CollectionParse<Options> = Options extends { settings: { response: { parse: infer P } } }
   ? [P] extends [undefined]
@@ -28,6 +28,7 @@ function build(configs: unknown, options?: unknown): unknown {
   const collection = resolveApisOptions(options);
   const out: Record<string, unknown> = {};
   for (const [name, config] of Object.entries(configs)) {
+    assertSafeName(`defineApis.${name}`, name);
     try {
       out[name] = buildClient(config, collection);
     } catch (error) {

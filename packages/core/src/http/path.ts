@@ -3,6 +3,9 @@ import type { PathParams } from "../types/http.js";
 
 const PARAM = /:([A-Za-z0-9_]+)/g;
 
+/** `.`, `..` and their percent-encoded forms: a URL parser (or a server that decodes) resolves them. */
+const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
+
 /** Fill `:name` segments (URL-encoded). The scheme/port part of an absolute URL is left alone. */
 export function interpolatePath(path: string, params?: PathParams): string {
   const absolute = /^(https?:\/\/[^/]+)(.*)$/i.exec(path);
@@ -15,7 +18,14 @@ export function interpolatePath(path: string, params?: PathParams): string {
       if (value === undefined || value === null || value === "") {
         throw new ValidationError(`Missing path parameter "${key}" for ${path}`);
       }
-      return encodeURIComponent(String(value));
+      const text = String(value);
+      // G-5, PRE-2: encoding cannot help, `%2e%2e` is a dot segment too, so the value is refused.
+      if (DOT_SEGMENT.test(text)) {
+        throw new ValidationError(
+          `Path parameter "${key}" for ${path} must not be "." or ".." (got ${JSON.stringify(text)}); a dot segment would change the request path.`,
+        );
+      }
+      return encodeURIComponent(text);
     })
   );
 }

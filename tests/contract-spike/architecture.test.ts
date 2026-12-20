@@ -73,22 +73,22 @@ describe("Test E: universal semantics, standards reuse, no Core dependency", () 
     expect(core["dependencies"]).toBeUndefined();
     expect(core["peerDependencies"]).toBeUndefined();
     expect(root["dependencies"]).toBeUndefined();
-    // `yaml` is the one tool the published `apixa` may name, and only as an optional peer: `apixa export --format yaml`
-    // loads it on demand (v3.3.0). The generator's tools (ajv, openapi-typescript) stay out of the root package.
+    // `yaml` (for `apixa export --format yaml`, v3.3.0) and the generator's tools (for `apixa generate`, v3.7.0) are the
+    // only tools the published `apixa` may name, and only as optional peers, never as dependencies.
+    const tools = ["yaml", "ajv", "ajv-formats", "esbuild", "openapi-typescript", "typescript"];
     const peers = (root["peerDependencies"] ?? {}) as Record<string, string>;
     const peerMeta = (root["peerDependenciesMeta"] ?? {}) as Record<string, { optional?: boolean }>;
-    expect(peerMeta["yaml"]?.optional).toBe(true);
-    expect(
-      Object.keys(peers).filter((name) => /^(ajv|ajv-formats|openapi-typescript)$/.test(name)),
-    ).toEqual([]);
-    const withoutYaml = {
+    for (const tool of tools) expect(peerMeta[tool]?.optional, tool).toBe(true);
+    const withoutTools = {
       ...root,
       peerDependencies: { ...peers },
       peerDependenciesMeta: { ...peerMeta },
     };
-    delete (withoutYaml.peerDependencies as Record<string, string>)["yaml"];
-    delete (withoutYaml.peerDependenciesMeta as Record<string, unknown>)["yaml"];
-    expect(JSON.stringify(withoutYaml)).not.toMatch(/"(ajv|ajv-formats|yaml|openapi-typescript)"/);
+    for (const tool of tools) {
+      delete (withoutTools.peerDependencies as Record<string, string>)[tool];
+      delete (withoutTools.peerDependenciesMeta as Record<string, unknown>)[tool];
+    }
+    expect(JSON.stringify(withoutTools)).not.toMatch(/"(ajv|ajv-formats|yaml|openapi-typescript)"/);
   });
 
   it("nothing in the product (packages/, src/) references the spike", () => {

@@ -41,6 +41,12 @@ export default defineConfig({
     "zod",
     /^zod\//,
     "yaml",
+    // The generator's optional peers: loaded by `apixa generate` alone, from the consumer's own install.
+    /^ajv(\/|$)/,
+    /^ajv-formats(\/|$)/,
+    /^esbuild(\/|$)/,
+    /^openapi-typescript(\/|$)/,
+    /^typescript(\/|$)/,
   ],
   esbuildOptions(options) {
     options.chunkNames = "chunks/[name]-[hash]";

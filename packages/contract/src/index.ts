@@ -15,7 +15,7 @@ export {
   KNOWN_FORMATS,
 } from "./reader/profile.js";
 export { effectiveParameters, inspectStructure, isVendorExtension } from "./reader/checks.js";
-export { splitContract, DIALECT_IDS } from "./reader/extensions.js";
+export { splitContract, foreignView, DIALECT_IDS } from "./reader/extensions.js";
 export type { CarriedDialect, CarriedExtension, SplitContract } from "./reader/extensions.js";
 export { planContract, emitApiModule } from "./generate/plan.js";
 export type { ContractPlan, PlanOptions } from "./generate/plan.js";

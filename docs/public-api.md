@@ -14,7 +14,10 @@ names are for development; the public distribution imports none of those names. 
 
 ## Command line
 
-`apixa` publishes one `bin`, `apixa`, with one command (v3.3.0, **implemented**, not yet released):
+`apixa` publishes one `bin`, `apixa`, with three commands: `export` (v3.3.0), `validate` and `generate` (v3.7.0). All
+three are **implemented** and not yet released.
+
+### `apixa export`
 
 ```text
 apixa export <file> [-o <path|->] [--format json|yaml] [--export <name>] [--overlay <file>] [--accept-wire-hazards]
@@ -53,9 +56,58 @@ the document with a warning that names it: declare `schema.body` (or `schema.res
 parameter of a real API, a server URL on `example.com` and pagination or file uploads are described in
 [the exporter's diagnostics](./contracts/diagnostics.md).
 
-This is not a library export: nothing new is importable from `apixa`. `validate`, `generate` and the external generators stay
-internal ([ADR 010](./decisions/010-two-way-openapi-contracts.md), D3 still proposed). The gate G-5 of the
-[Phase 3 plan](./contracts/phase-3-plan.md) is not met; G-4 runs in CI ([v3.4.0](../versions/v3.4.0/), [v3.5.0](../versions/v3.5.0/)).
+### `apixa validate` and `apixa generate`
+
+```text
+apixa validate <contract>...
+apixa generate <contract> [-o <dir>] [--name <identifier>] [--allow-unbounded] [-b laravel|express|fastapi] [--generator-version <x.y.z>]
+```
+
+A contract is OpenAPI 3.1 in the Apixa profile, as `.yaml`, `.yml` or `.json`; the format comes from the extension and is
+never guessed from the contents (YAML needs the optional peer `yaml`). `validate` prints each file's diagnostics with their
+code and JSON pointer, then `<file>: valid`, and exits 1 when any file has an error.
+
+`generate` writes to `<dir>` (default `./generated`, never the contract's own folder):
+
+| File                                                    | What it is                                                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `<name>.api.ts`                                         | the `defineApi()` client, importing `apixa` only                                                         |
+| `<name>.types.ts`, `validators.mjs`, `validators.d.mts` | the contract's types (`openapi-typescript`) and its validators (Ajv standalone code, bundled, no `eval`) |
+| `standard-schema-adapter.ts`                            | turns each validator into a Standard Schema; imports nothing                                             |
+| `<name>.openapi.json`                                   | the contract without `x-apixa`, other vendor extensions and dialect identifiers, for other tools         |
+
+`<name>` comes from the file name (`store.apixa.yaml` gives `store`) or `--name`. A contract the profile rejects writes
+nothing. `generate` needs the optional peers `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript` and `typescript`
+(`npm install -D ajv ajv-formats esbuild openapi-typescript typescript`); a missing one is named and the command exits 1.
+`import "apixa"`, `export` and `validate` load none of them.
+
+`-b <backend>` also generates a backend from `<name>.openapi.json` into `<dir>/<backend>/`. Apixa writes no backend code
+itself: it runs OpenAPI Generator, which the user installs
+(`npm install -g @openapitools/openapi-generator-cli`, Java 11 or later), and keeps what that tool writes.
+
+| `-b`      | OpenAPI Generator       | Status in OpenAPI Generator 7.28.0                                                                                                              |
+| --------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `laravel` | `php-laravel`           | stable. A status range such as `2XX` becomes a PHP identifier that does not parse; the command warns                                            |
+| `express` | `nodejs-express-server` | beta: the command prints a one-line notice                                                                                                      |
+| `fastapi` | `python-fastapi`        | beta: the command prints a one-line notice. A status range such as `2XX` becomes a Python dictionary key that does not parse; the command warns |
+
+The generator version is pinned to 7.28.0 and set with `openapi-generator-cli version-manager set` before every run;
+`--generator-version x.y.z` overrides it for one run (an exact version only). `-b django` and any other name exit 2 with the
+supported list: OpenAPI Generator has no Django server generator. The interoperability gate G-4 generates and checks the
+Express and FastAPI projects (`node --check`, `python -m compileall`) beside the Laravel one.
+
+Setting the pin makes OpenAPI Generator's npm wrapper write `openapitools.json` in the current directory; commit it or
+ignore it. `-b` starts `openapi-generator-cli` directly, without a shell, so on Windows, where npm installs it as a `.cmd`
+shim that Node does not start without a shell, it reports that the program could not be run: use WSL there. The client
+itself (`generate` without `-b`) works on every platform.
+
+Exit codes for all three commands: 0 done, 1 the contract or a tool failed, 2 the command line is wrong.
+
+### What is not public
+
+The commands are not a library export: nothing new is importable from `apixa`, and there is no programmatic
+`generateClient`. The external PHP and Python client generators stay internal. The gates G-4 and G-5 of the
+[Phase 3 plan](./contracts/phase-3-plan.md) are met; G-1 to G-3 and G-6 are not.
 
 ## Entry points
 

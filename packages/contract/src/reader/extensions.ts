@@ -69,3 +69,26 @@ export function splitContract(
   }
   return { view, extensions, dialects };
 }
+
+const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"] as const;
+const isApixaKey = (key: string): boolean => key === "x-apixa" || key.startsWith("x-apixa-");
+
+/**
+ * The document other tools read (`apixa generate` writes it as `<name>.openapi.json` and hands it to a backend generator):
+ * the split view without Apixa's own `x-apixa` blocks either, which the profile allows only on the document and on
+ * operations. A schema property that happens to be named `x-apixa` is data and is kept. Call it on a contract the
+ * profile accepts.
+ */
+export function foreignView(doc: unknown): unknown {
+  const view = splitContract(doc).view;
+  const strip = (holder: unknown) => {
+    if (!isObj(holder)) return;
+    for (const key of Object.keys(holder)) if (isApixaKey(key)) delete holder[key];
+  };
+  strip(view);
+  const paths = isObj(view) ? view.paths : undefined;
+  if (isObj(paths))
+    for (const item of Object.values(paths))
+      if (isObj(item)) for (const method of METHODS) strip(item[method]);
+  return view;
+}

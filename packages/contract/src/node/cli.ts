@@ -1,9 +1,8 @@
 import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { errorsOf, formatDiagnostic, type Diagnostic } from "../diagnostics.js";
-import { runExportCommand } from "./export-cli.js";
-import { formatOf, loadContractBytes } from "../load.js";
 import { validateProfile } from "../reader/profile.js";
-import { generateClient } from "./generate.js";
+import { readContract, runGenerateCommand, runValidateCommand } from "./contract-cli.js";
+import { runExportCommand } from "./export-cli.js";
 
 /** Everything the command layer touches outside memory, so each command runs against a fake in tests. */
 export interface CliIo {
@@ -28,7 +27,7 @@ export type ExitCode = 0 | 1 | 2;
 const USAGE = [
   "usage:",
   "  validate <contract.yaml|.yml|.json>...",
-  "  generate <contract> --out <dir> [--name <identifier>] [--allow-unbounded]",
+  "  generate <contract> [-o <dir>] [--name <identifier>] [--allow-unbounded] [-b <backend>] [--generator-version <x.y.z>]",
   "  export <module> [-o <contract.yaml|.json|->] [--format json|yaml] [--export <name>] [--overlay <file>] [--accept-wire-hazards]",
   "  external <generator> <contract> --out <dir> --generator-version <x.y.z>",
 ].join("\n");
@@ -82,72 +81,6 @@ function print(io: CliIo, diagnostics: readonly Diagnostic[]): void {
     (d.severity === "error" ? io.err : io.out)(`${formatDiagnostic(d)}\n`);
 }
 
-async function readContract(io: CliIo, path: string) {
-  const format = formatOf(path);
-  if (!format) {
-    io.err(
-      `${path}: a contract must be .yaml, .yml or .json (the format is never guessed from the contents)\n`,
-    );
-    return undefined;
-  }
-  let bytes: Uint8Array;
-  try {
-    bytes = await io.readFile(path);
-  } catch (cause) {
-    io.err(`${path}: ${cause instanceof Error ? cause.message : String(cause)}\n`);
-    return undefined;
-  }
-  const loaded = await loadContractBytes(bytes, format);
-  print(
-    io,
-    loaded.diagnostics.map((d) => ({ ...d, message: `${path}: ${d.message}` })),
-  );
-  return errorsOf(loaded.diagnostics).length > 0 ? undefined : loaded.data;
-}
-
-async function validate(io: CliIo, files: string[]): Promise<ExitCode> {
-  if (files.length === 0) return (io.err(`${USAGE}\n`), 2);
-  let failed = false;
-  for (const file of files) {
-    const data = await readContract(io, file);
-    if (!data) {
-      failed = true;
-      continue;
-    }
-    const diagnostics = validateProfile(data, { builtins: BUILTIN_CONVENTIONS, secure: true });
-    print(io, diagnostics);
-    if (errorsOf(diagnostics).length > 0) failed = true;
-    else io.out(`${file}: valid\n`);
-  }
-  return failed ? 1 : 0;
-}
-
-async function generate(
-  io: CliIo,
-  [file]: string[],
-  options: Map<string, string | true>,
-): Promise<ExitCode> {
-  const out = options.get("--out");
-  if (!file || typeof out !== "string") return (io.err(`${USAGE}\n`), 2);
-  const data = await readContract(io, file);
-  if (!data) return 1;
-  const given = options.get("--name");
-  const name =
-    typeof given === "string"
-      ? given
-      : (file.split("/").pop() ?? "api").replace(/\.(apixa\.)?(ya?ml|json)$/i, "").toLowerCase();
-  const { files, diagnostics } = await generateClient(data, {
-    name,
-    allowUnbounded: options.has("--allow-unbounded"),
-  });
-  print(io, diagnostics);
-  if (errorsOf(diagnostics).length > 0 || files.size === 0) return 1;
-  await io.mkdir(out);
-  for (const [fileName, text] of files) await io.writeFile(`${out}/${fileName}`, text);
-  io.out(`generated ${files.size} files in ${out}\n`);
-  return 0;
-}
-
 async function external(
   io: CliIo,
   [generator, file]: string[],
@@ -184,15 +117,18 @@ async function external(
   return code === 0 ? 0 : 1;
 }
 
-/** Runs one command. Internal: the published `apixa` bin runs only `export` (see `runExportCommand`). */
+/**
+ * Runs one command. `validate`, `generate` and `export` are the same modules the published `apixa` bin runs;
+ * `external` (the PHP and Python client generators) stays internal.
+ */
 export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCode> {
   const [command, ...rest] = argv;
   const { positional, options } = flags(rest);
   switch (command) {
     case "validate":
-      return validate(io, positional);
+      return runValidateCommand(rest, io);
     case "generate":
-      return generate(io, positional, options);
+      return runGenerateCommand(rest, io);
     case "export":
       return runExportCommand(rest, io);
     case "external":

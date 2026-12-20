@@ -3,7 +3,7 @@
 Status: **accepted direction (owner answers of 2026-12-16); nothing implemented.** This record changes the order and the
 direction of the work that [ADR 009](./009-universal-api-contracts.md) started. It does not reopen the profile decisions of
 ADR 009. Where this record and ADR 009 differ, this record wins; the places are listed under "What this changes".
-Items marked **proposed** were recommended but not yet confirmed by the owner. On 2026-12-19 the owner approved D3 (the public commands start with `validate` and `generate`) and Q-9 (PRE-1 and PRE-2 fixed, PRE-3 pinned); both are [v3.7.0](../../versions/v3.7.0/).
+Items marked **proposed** were recommended but not yet confirmed by the owner. On 2026-12-19 the owner approved D3 (the public commands start with `validate` and `generate`) and Q-9 (PRE-1 and PRE-2 fixed, PRE-3 pinned); both are implemented in [v3.7.0](../../versions/v3.7.0/) (`apixa validate`, `apixa generate` with `-b laravel|express|fastapi`, and gate G-5).
 
 ## Context
 

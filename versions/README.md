@@ -20,7 +20,7 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 ## Current
 
-**[v3.7.0](./v3.7.0/)** — roadmap step 8: gate G-5 (PRE-1 to PRE-3), then `apixa validate` and `apixa generate` as public commands, with `-b laravel|express|fastapi` running a pinned OpenAPI Generator; no Django; five steps, each its own pull request; nothing implemented yet; not released.
+**[v3.7.0](./v3.7.0/)** — roadmap step 8: gate G-5 (PRE-1 to PRE-3), then `apixa validate` and `apixa generate` as public commands, with `-b laravel|express|fastapi` running a pinned OpenAPI Generator; no Django; all five steps implemented in one pull request (owner, 2026-12-20); G-5 met; owner sign-off not inferred; not released.
 
 Previous: [v3.6.0](./v3.6.0/) — ADR 014 R1, the 15 safe consistency fixes (retry decided by HTTP status, error shape, development warnings, types, a path check, docs and a size check); all five steps implemented and every Tier 1 finding is a test; owner sign-off not inferred; not released.
 
@@ -43,7 +43,7 @@ an unchecked frozen box is not inferred as passed.
 
 | Version | Status                                                                                              | Topic                                                     |
 | ------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| v3.7.0  | Opened; nothing implemented; not released                                                           | Public `validate` and `generate`, backend generators, G-5 |
+| v3.7.0  | All five steps implemented in one pull request; G-5 met; not released                               | Public `validate` and `generate`, backend generators, G-5 |
 | v3.6.0  | Started; all five steps implemented, milestone boxes met; owner sign-off not inferred; not released | ADR 014 R1: safe consistency fixes                        |
 | v3.5.0  | Started; extensions and dialects accepted, G-4 met (job green on #199); not released                | Reader and generator for GAP-19 and GAP-21                |
 | v3.4.0  | Started; gate G-4 runs in CI, clauses 4 and 5 closed by v3.5.0; not released                        | Interoperability gate G-4                                 |
