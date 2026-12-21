@@ -617,6 +617,122 @@ async function generators(corpus) {
     }
   }
 }
+// ---- backends (v3.7.0): `apixa generate -b express|fastapi`, the public command, on exported documents -------------------
+async function backends(corpus) {
+  section(
+    `7. apixa generate -b express and -b fastapi (OpenAPI Generator ${PINS.generator}, beta) run on Apixa documents`,
+  );
+  const node = await import(pathToFileURL(join(root, "packages/contract/dist/node.js")));
+  check(
+    node.DEFAULT_GENERATOR_VERSION === PINS.generator,
+    `the command's default pin (${node.DEFAULT_GENERATOR_VERSION}) is the pin this gate runs (${PINS.generator})`,
+  );
+  const path = `${join(work, "node_modules/.bin")}:${process.env.PATH}`;
+  const logs = [];
+  const io = {
+    ...node.nodeIo(),
+    out: () => {},
+    err: (t) => logs.push(t),
+    exec: async (command, args) => {
+      const result = run(command, args, { cwd: work, env: { ...process.env, PATH: path } });
+      logs.push(result.all);
+      return { code: result.code ?? 1 };
+    },
+  };
+  // `ranges.json` uses status ranges; python-fastapi 7.28.0 writes `2XX` as a bare dictionary key and the module does not
+  // compile, the same limit as php-laravel. It is pinned as an EXPECTED failure and the command warns about it.
+  const documents = [
+    { document: corpus.find((f) => f.endsWith("users.json")) },
+    { document: join(root, "docs/contracts/examples/store.apixa.json") },
+    { document: corpus.find((f) => f.endsWith("ranges.json")), fastapiFails: true },
+  ];
+  // The Python generators also note that a map of undefined type becomes `typing.Any`; informational, allowed.
+  const known = [
+    /OpenAPI 3\.1 support is still in beta/,
+    /ModelUtils - Failed to get the schema name: null/,
+    /AbstractPythonCodegen - Codegen property is null \(e\.g\. map\/dict of undefined type\)\. Default to typing\.Any\./,
+  ];
+  for (const { document, fastapiFails } of documents) {
+    const data = readData(document);
+    const operationIds = Object.values(data.paths)
+      .flatMap((item) => Object.values(item))
+      .map((op) => op?.operationId)
+      .filter(Boolean);
+    const normalize = (s) => s.replace(/[^a-z0-9]/gi, "").toLowerCase();
+    for (const backend of ["express", "fastapi"]) {
+      const generator = node.BACKENDS[backend].generator;
+      const label = `${basename(document)} -> -b ${backend}`;
+      const dir = join(work, "backends", basename(document, ".json"));
+      logs.length = 0;
+      const code = await node.runGenerateCommand(
+        [
+          document,
+          "-o",
+          dir,
+          "--name",
+          "contract",
+          "-b",
+          backend,
+          "--generator-version",
+          PINS.generator,
+        ],
+        io,
+      );
+      check(code === 0, `${label}: apixa generate exits 0`, logs.join("").slice(-600));
+      check(
+        logs.join("").includes(`${backend}: OpenAPI Generator marks ${generator} as beta`),
+        `${label}: the beta notice is printed`,
+      );
+      const openapi = readFileSync(join(dir, "contract.openapi.json"), "utf8");
+      check(!openapi.includes('"x-apixa"'), `${label}: the tool read a document without x-apixa`);
+      const warnings = logs
+        .join("\n")
+        .split("\n")
+        .filter((l) => /\[main\] (WARN|ERROR)/.test(l) && !known.some((k) => k.test(l)));
+      check(
+        warnings.length === 0,
+        `${label}: the generator logs no warning or error`,
+        warnings.join("\n"),
+      );
+      const out = join(dir, backend);
+      const extension = backend === "express" ? /\.js$/ : /\.py$/;
+      const sources = existsSync(out) ? readdirDeep(out).filter((f) => extension.test(f)) : [];
+      check(sources.length > 0, `${label}: sources were written (${sources.length})`);
+      const text = normalize(sources.map((f) => readFileSync(f, "utf8")).join("\n"));
+      const missing = operationIds.filter((id) => !text.includes(normalize(id)));
+      check(
+        operationIds.length > 0 && missing.length === 0,
+        `${label}: every operationId (${operationIds.length}) is in the generated code`,
+        `missing: ${missing.join(", ")}`,
+      );
+      if (backend === "express") {
+        const bad = sources.filter((f) => run(process.execPath, ["--check", f]).code !== 0);
+        check(
+          bad.length === 0,
+          `${label}: every JavaScript file passes node --check`,
+          bad.map((f) => relative(work, f)).join("\n"),
+        );
+      } else {
+        const c = run(bin("python"), ["-m", "compileall", "-q", out]);
+        if (fastapiFails) {
+          if (c.code === 0)
+            fail(
+              `${label}: python-fastapi now handles status ranges. Turn this pin into an enforcing check`,
+            );
+          else {
+            check(
+              logs.join("").includes("python-fastapi 7.28.0 writes a status range"),
+              `${label}: the command warned about the status range before running the generator`,
+            );
+            ok(
+              `EXPECTED (generator limit): ${label}: a module written from a status range does not compile`,
+            );
+          }
+        } else check(c.code === 0, `${label}: the Python compiles`, c.all);
+      }
+    }
+  }
+}
 function readdirDeep(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? readdirDeep(join(dir, e.name)) : [join(dir, e.name)],
@@ -655,7 +771,10 @@ try {
   await dialects();
   if (skipGenerators)
     log("\n== 6. Generators SKIPPED (--skip-generators): this run is not the gate");
-  else await generators(groups.exported);
+  else {
+    await generators(groups.exported);
+    await backends(groups.exported);
+  }
 } catch (error) {
   fail(`the run stopped: ${error.stack ?? error}`);
 } finally {
@@ -673,5 +792,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 log(
-  "interoperability gate G-4: every check passed (the one EXPECTED line is a pinned limit of a third-party generator)",
+  "interoperability gate G-4: every check passed (the EXPECTED lines are pinned limits of third-party generators: php-laravel and python-fastapi with status ranges)",
 );

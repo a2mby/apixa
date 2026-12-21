@@ -1,6 +1,6 @@
 # Apixa — Project Context and Development Direction
 
-> **Current milestone:** [v3.6.0](../versions/v3.6.0/) — ADR 014 R1, the safe consistency fixes ([ADR 014](./decisions/014-consistency-redesign-proposal.md)); the contract work is [v3.5.0](../versions/v3.5.0/) (vendor extensions and dialect identifiers, [ADR 010](./decisions/010-two-way-openapi-contracts.md)); the interoperability gate G-4 is [v3.4.0](../versions/v3.4.0/) and the public `apixa export <file>` command is [v3.3.0](../versions/v3.3.0/) and the private contract package it runs is [v3.2.0](../versions/v3.2.0/). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
+> **Current milestone:** [v3.7.0](../versions/v3.7.0/) — the public `apixa validate` and `apixa generate` commands, backend route generators through a pinned OpenAPI Generator, and gate G-5 (roadmap step 8, [ADR 010](./decisions/010-two-way-openapi-contracts.md)); all five steps implemented in one pull request, not released. The safe consistency fixes of ADR 014 R1 are [v3.6.0](../versions/v3.6.0/) ([ADR 014](./decisions/014-consistency-redesign-proposal.md)); the contract work is [v3.5.0](../versions/v3.5.0/) (vendor extensions and dialect identifiers, [ADR 010](./decisions/010-two-way-openapi-contracts.md)); the interoperability gate G-4 is [v3.4.0](../versions/v3.4.0/) and the public `apixa export <file>` command is [v3.3.0](../versions/v3.3.0/) and the private contract package it runs is [v3.2.0](../versions/v3.2.0/). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
 > This file is the living project context. Version folders freeze a milestone; update this file when direction changes.
 
 ## 1. Project Identity
@@ -314,12 +314,13 @@ This roadmap describes possible future capabilities. Do not implement them all a
 
 ## 11. Immediate Objective
 
-The active milestone is [v3.6.0](../versions/v3.6.0/): ADR 014 R1, the Tier 1 consistency fixes that
-need no opt-in (retry decided by HTTP status, error shape and messages, development warnings, type fixes,
-a path check, docs and a size budget). It adds no public option or entry point. The contract work it sits
-beside is [v3.2.0](../versions/v3.2.0/) to [v3.5.0](../versions/v3.5.0/): the private `@apixa/contract`
-package, its one public command `apixa export`, and the interoperability gate G-4. Follow the active
-milestone's scope and acceptance criteria; R2, R3 and the public `generate` command stay proposed.
+The active milestone is [v3.7.0](../versions/v3.7.0/): the Core security prerequisites of gate G-5, then
+`apixa validate` and `apixa generate` as public commands, with `-b laravel|express|fastapi` running a pinned
+OpenAPI Generator for the backend's route layer; all five steps are implemented in one pull request (owner,
+2026-12-20). It builds on the private `@apixa/contract` package of
+[v3.2.0](../versions/v3.2.0/) to [v3.5.0](../versions/v3.5.0/) and the `apixa export` bin. The safe consistency
+fixes of ADR 014 R1 are [v3.6.0](../versions/v3.6.0/); R2 and R3 are approved and start as their own milestones.
+Follow the active milestone's scope and acceptance criteria.
 The v3.0.0 overhaul is stable and published; the v1.9.0 work was carried into it and not released
 separately.
 

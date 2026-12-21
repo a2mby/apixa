@@ -50,9 +50,37 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
   percent-encoded forms (`.%2e`, `%2e.`, `%2e%2e`, any case), with `/` or `\` as the separator. A
   segment that only contains dots among other characters (`/v1..2`, `/..hidden`) is still accepted.
   Path parameter values are not affected by this change.
+- **A resource, operation or API named `__proto__`, `constructor` or `prototype` is a
+  `ConfigError`.** A `__proto__` resource read from JSON replaced the client's prototype and vanished
+  from its keys. `defineApi()` and `defineApis()` now refuse the three names when the client is built,
+  the same names Core already refused as option keys. Rename the resource or operation (#171).
+- **A path-parameter value of `.` or `..` is a `ValidationError`.** `getById("..")` was sent as
+  `/users/..`, which the URL parser resolves to the parent path. The value, and its percent-encoded
+  forms (`%2e`, `%2e%2e`, `.%2E`, any case), is now refused before any request is sent, mocked or
+  live. Encoding cannot help: `%2e%2e` is a dot segment too. A value that only contains dots among
+  other characters (`...`, `v1.2`, `a%2e%2eb`) is encoded and sent as before (#172). Tests now pin
+  that a literal `{id}`, `:id` or `%2e%2e` inside a value is encoded, never interpreted (#173).
+- **Generated clients import `apixa`.** The client module and adapter that the contract generator
+  writes imported the private `@apixa/core`; they import the published `apixa` (the adapter imports
+  nothing).
 
 ### Added
 
+- **`apixa validate` and `apixa generate`.** Two more commands of the `apixa` bin, beside `export`.
+  `apixa validate <contract>...` checks `.yaml`, `.yml` or `.json` OpenAPI contracts against the Apixa
+  profile. `apixa generate <contract> [-o <dir>] [--name <identifier>]` writes a typed client
+  (`<name>.api.ts` with its types and validators) and `<name>.openapi.json`, the contract without
+  `x-apixa` and other extensions, to `./generated` by default. `generate` needs the optional peers
+  `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript` and `typescript`; a missing one is named, and
+  `import "apixa"`, `export` and `validate` load none of them. Exit codes: 0 done, 1 the contract or a
+  tool failed, 2 the command line is wrong.
+- **`apixa generate -b laravel|express|fastapi`.** Also generates a backend from `<name>.openapi.json`
+  into `<dir>/<backend>/` by running OpenAPI Generator (`php-laravel`, `nodejs-express-server`,
+  `python-fastapi`), pinned to 7.28.0 (`--generator-version x.y.z` overrides it). Express and FastAPI
+  are beta in OpenAPI Generator and print a notice. `php-laravel` and `python-fastapi` 7.28.0 cannot
+  handle a response status range such as `2XX`; the command warns when the contract has one. Apixa does not install OpenAPI Generator or Java:
+  a missing one is reported with the install command. `-b django` is refused: no reliable generator
+  exists.
 - **Development warnings.** Printed once per cause with `console.warn`, only where
   `process.env.NODE_ENV` exists and is not `"production"`; they change no behavior. A custom operation
   named like a builtin (`update`, `patch`, `getById`, `delete`, `exists`) with its own path and no

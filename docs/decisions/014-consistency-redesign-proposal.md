@@ -1,6 +1,6 @@
 # 014 — Consistency redesign: one meaning per word, one error family, one call shape
 
-Status: **proposed (owner answers of 2026-12-16: additive only, within 3.x); R1 approved on 2026-12-17 and started in [`versions/v3.6.0/`](../../versions/v3.6.0/) (decisions R-1, R-2 and R-4); R2, R3, R-3 and R-5 stay proposed.** It was
+Status: **proposed (owner answers of 2026-12-16: additive only, within 3.x); R1 approved on 2026-12-17 and started in [`versions/v3.6.0/`](../../versions/v3.6.0/) (decisions R-1, R-2 and R-4); R2 and R3 approved on 2026-12-19 with R-3 (`edition` is the mechanism), not started and without version folders; R-5 stays proposed.** It was
 sequenced **after** the two-way OpenAPI contract work of [ADR 010](./010-two-way-openapi-contracts.md), which is merged: see
 [`docs/roadmap.md`](../roadmap.md) steps 5 to 7. Nothing here changes what ADR 010 or [`versions/v3.1.0/`](../../versions/v3.1.0/)
 decided. Items that need an owner ruling are listed under "Decisions for the owner". Implementation steps start only after the
@@ -239,15 +239,15 @@ Each change turns a reproduction in `probes/` from "flaw reproduces" to "flaw go
 - **`apixa/lite` must stay a re-export of the same engine** with fewer registered capabilities, not a fork. Its "under 20 KB gzip" size is a target, not a measurement.
 - **Not covered:** GraphQL documents, WebSocket operations and OpenAPI import beyond ADR 010. They are separate roadmap items.
 
-## Decisions for the owner (R-1, R-2 and R-4 approved on 2026-12-17; the others **proposed**)
+## Decisions for the owner (R-1, R-2 and R-4 approved on 2026-12-17; R-3 on 2026-12-19; R-5 **proposed**)
 
-| #   | Decision                                                                                                           | Recommendation                                                               |
-| --- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| R-1 | Does R1 start only after steps 1 to 4, or may the Tier 1 items independent of the contract work be pulled forward? | **Approved 2026-12-17:** R1 starts now; roadmap steps 1 to 4 are merged.     |
-| R-2 | Is retry-by-status a 3.x fix with a changelog note, or edition-gated?                                              | **Approved 2026-12-17:** a 3.x fix with a changelog note, not edition-gated. |
-| R-3 | Is `edition` accepted as the mechanism for Tier 3, or should Tier 3 become individual options?                     | Accept `edition`, keep Tier 3 to the eight items listed.                     |
-| R-4 | Do the field-test probes move into `tests/` as the acceptance suite?                                               | **Approved 2026-12-17:** the probes become tests, one issue per tier.        |
-| R-5 | Does #179's Core API description expose resolved semantics (entity vs result schema)?                              | Yes; add this to its design ADR.                                             |
+| #   | Decision                                                                                                           | Recommendation                                                                                   |
+| --- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| R-1 | Does R1 start only after steps 1 to 4, or may the Tier 1 items independent of the contract work be pulled forward? | **Approved 2026-12-17:** R1 starts now; roadmap steps 1 to 4 are merged.                         |
+| R-2 | Is retry-by-status a 3.x fix with a changelog note, or edition-gated?                                              | **Approved 2026-12-17:** a 3.x fix with a changelog note, not edition-gated.                     |
+| R-3 | Is `edition` accepted as the mechanism for Tier 3, or should Tier 3 become individual options?                     | **Approved 2026-12-19** with R2 and R3: accept `edition`, keep Tier 3 to the eight items listed. |
+| R-4 | Do the field-test probes move into `tests/` as the acceptance suite?                                               | **Approved 2026-12-17:** the probes become tests, one issue per tier.                            |
+| R-5 | Does #179's Core API description expose resolved semantics (entity vs result schema)?                              | Yes; add this to its design ADR.                                                                 |
 
 ## Consequences
 

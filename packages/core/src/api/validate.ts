@@ -231,14 +231,12 @@ export function validateQueryOptions(where: string, value: unknown): void {
   }
 }
 
-const UNSAFE_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
-
 export function parseUnwrapPath(path: string): string[] | null {
   const trimmed = path.startsWith("$.") ? path.slice(2) : path;
   if (!trimmed || trimmed.startsWith(".") || trimmed.endsWith(".")) return null;
   const segments = trimmed.split(".");
   for (const segment of segments) {
-    if (!segment || UNSAFE_SEGMENTS.has(segment)) return null;
+    if (!segment || UNSAFE_NAMES.has(segment)) return null;
   }
   return segments;
 }
@@ -369,11 +367,27 @@ function assertNoDotDotSegments(label: string, path: string): void {
   }
 }
 
+/**
+ * Names Core refuses wherever a configuration key becomes an object property: as option keys, and
+ * as resource, operation and `defineApis()` names (G-5, PRE-1). A `__proto__` resource read from
+ * JSON would otherwise replace the client's prototype.
+ */
+export const UNSAFE_NAMES: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
+export function assertSafeName(where: string, name: string): void {
+  if (UNSAFE_NAMES.has(name)) {
+    throw new ConfigError(
+      `${where}: the name ${JSON.stringify(name)} is not allowed (${[...UNSAFE_NAMES].join(", ")} are reserved by JavaScript objects); rename it.`,
+    );
+  }
+}
+
 export function validateResource(
   name: string,
   value: unknown,
 ): asserts value is Record<string, unknown> & { path: string } {
   const where = `resources.${name}`;
+  assertSafeName(where, name);
   if (!isPlainObject(value))
     throw new ConfigError(`${where} must be a resource object like { path: "/${name}" }.`);
   if (Object.hasOwn(value, "pagination")) {
@@ -433,7 +447,9 @@ export function validateResource(
     } else if (isPlainObject(operations)) {
       if (Object.hasOwn(operations, "preset")) validateSelection(operations.preset);
       for (const [op, definition] of Object.entries(operations)) {
-        if (op !== "preset") validateOperation(`${where}.operations.${op}`, op, definition);
+        if (op === "preset") continue;
+        assertSafeName(`${where}.operations.${op}`, op);
+        validateOperation(`${where}.operations.${op}`, op, definition);
       }
     } else {
       throw new ConfigError(`${where}.operations must be a preset, builtin list, or object.`);
@@ -697,7 +713,6 @@ function validateOperationFileConfig(where: string, value: Record<string, unknow
   }
 }
 const MULTIPART_KEYS = new Set(["jsonFields", "nulls", "arrays"]);
-const UNSAFE_FIELD_NAMES = new Set(["__proto__", "constructor", "prototype"]);
 
 function validateFileFields(where: string, value: unknown): void {
   if (value === undefined) return;
@@ -730,7 +745,7 @@ function validateFileFields(where: string, value: unknown): void {
   if (new Set(names).size !== names.length) {
     throw new ConfigError(`${at} lists a field more than once.`);
   }
-  const unsafe = names.find((n) => UNSAFE_FIELD_NAMES.has(n));
+  const unsafe = names.find((n) => UNSAFE_NAMES.has(n));
   if (unsafe !== undefined) throw new ConfigError(`${at} must not contain "${unsafe}".`);
 }
 

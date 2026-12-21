@@ -1,6 +1,7 @@
 /**
  * Dependency-free adapter: an Ajv-shaped validate function (runtime-compiled OR standalone-generated)
- * -> Standard Schema V1. Imports nothing but the Standard Schema TYPE shapes from Core (types-only, erased).
+ * -> Standard Schema V1. Imports nothing: `apixa generate` copies this file next to the generated client, so it declares the
+ * Standard Schema V1 shapes itself (https://standardschema.dev, the same structure Apixa's `schema` options accept).
  *
  * Contract:
  *  - `validate(value)` returns `{ value }` with the SAME reference (never a copy, never mutated by the
@@ -9,7 +10,27 @@
  *  - The underlying validator MUST NOT mutate: do not enable Ajv `coerceTypes`, `useDefaults`,
  *    `removeAdditional`. `mutationGuard` offers defence (see below).
  */
-import type { StandardSchemaIssue, StandardSchemaResult, StandardSchemaV1 } from "@apixa/core";
+/** Standard Schema V1, structurally (https://standardschema.dev). */
+export interface StandardSchemaV1<Input = unknown, Output = Input> {
+  readonly "~standard": {
+    readonly version: 1;
+    readonly vendor: string;
+    readonly validate: (
+      value: unknown,
+      options?: { readonly libraryOptions?: Record<string, unknown> | undefined } | undefined,
+    ) => StandardSchemaResult<Output> | Promise<StandardSchemaResult<Output>>;
+    readonly types?: { readonly input: Input; readonly output: Output } | undefined;
+  };
+}
+
+export type StandardSchemaResult<Output> =
+  | { readonly value: Output; readonly issues?: undefined }
+  | { readonly issues: ReadonlyArray<StandardSchemaIssue> };
+
+export interface StandardSchemaIssue {
+  readonly message: string;
+  readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined;
+}
 
 /** Subset of Ajv's ErrorObject that the adapter reads. */
 export interface AjvLikeError {

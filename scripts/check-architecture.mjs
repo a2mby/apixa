@@ -108,6 +108,9 @@ const FRAMEWORK_PACKAGES =
 /** Non-source repo-root directory that Mocking may reach by relative path (JSON fixtures). */
 const DATA_ROOT = join(root, "datasets") + "/";
 
+/** The generator's optional peers: only `apixa generate` loads them, through a dynamic import. */
+const GENERATOR_PEERS = /^(ajv|ajv-formats|esbuild|openapi-typescript|typescript)(\/|$)/;
+
 const isBuiltin = (spec) => spec.startsWith("node:") || builtinModules.includes(spec.split("/")[0]);
 const packageOf = (spec) =>
   spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0];
@@ -640,6 +643,7 @@ for (const [name, dir] of builtDirs) {
       if (
         name === "apixa" &&
         !isBuiltin(spec) &&
+        !GENERATOR_PEERS.test(spec) &&
         !/^(react|react-dom|@tanstack\/react-query|zod|yaml)(\/|$)/.test(spec)
       ) {
         fail("facade-dist", `${rel(file)} imports an undeclared external ${spec}`);
@@ -770,6 +774,8 @@ for (const [subpath, target] of Object.entries(manifests.apixa.exports)) {
           );
         if (subpath !== "./mocking/node" && isBuiltin(spec))
           fail("node-leak", `${rel(file)} leaks ${spec} into ${subpath}`);
+        if (GENERATOR_PEERS.test(spec))
+          fail("facade-dist", `${rel(file)} leaks the generator peer ${spec} into ${subpath}`);
       }
       if (
         subpath === "./react/advanced" &&
@@ -804,6 +810,58 @@ for (const symbol of [
       "duplicate-core",
       `${symbol} must have exactly one implementation; found ${sites.length}: ${sites.join(", ")}`,
     );
+}
+
+// --- Rule: the bin loads the generator only when `generate` runs (v3.7.0) --------------------------------
+// `apixa export` and `apixa validate` must run with none of the generator's optional peers installed, so neither the
+// source closure of the bin nor the static closure of the built `dist/cli.js` may import them; `generate` reaches the
+// generator through a dynamic import alone.
+{
+  const start = join(root, "packages/contract/src/bin.ts");
+  const seen = new Set();
+  const queue = [start];
+  while (queue.length) {
+    const file = queue.pop();
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    for (const { spec, kind } of readImports(file)) {
+      if (kind !== "static") continue;
+      if (spec.startsWith(".")) queue.push(resolve(dirname(file), spec.replace(/\.js$/, ".ts")));
+      else if (GENERATOR_PEERS.test(spec))
+        fail("bin-peers", `${rel(file)} statically imports ${spec}, reachable from the apixa bin`);
+    }
+  }
+  const generator = join(root, "packages/contract/src/node/generate.ts");
+  if (seen.has(generator))
+    fail(
+      "bin-peers",
+      "packages/contract/src/node/generate.ts is statically reachable from the bin",
+    );
+}
+if (existsSync(join(root, "dist/cli.js"))) {
+  const seen = new Set();
+  const queue = [join(root, "dist/cli.js")];
+  while (queue.length) {
+    const file = queue.pop();
+    if (seen.has(file) || !existsSync(file)) continue;
+    seen.add(file);
+    const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
+    for (const node of source.statements) {
+      if (
+        !(ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) ||
+        !node.moduleSpecifier ||
+        !ts.isStringLiteral(node.moduleSpecifier)
+      )
+        continue;
+      const spec = node.moduleSpecifier.text;
+      if (spec.startsWith(".")) queue.push(resolve(dirname(file), spec));
+      else if (GENERATOR_PEERS.test(spec))
+        fail(
+          "bin-peers",
+          `${rel(file)} statically imports ${spec}, loaded by the packed apixa bin`,
+        );
+    }
+  }
 }
 
 // --- Report ---------------------------------------------------------------------------------------------

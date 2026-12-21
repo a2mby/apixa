@@ -41,6 +41,16 @@ describe.each(["store", "edge"] as const)("generateClient: %s", (name) => {
     }
   });
 
+  it("imports only the published package: no file names a private @apixa/ package", async () => {
+    const { files } = await generateClient(read(name), { name });
+    for (const [file, text] of files) expect(text, file).not.toContain("@apixa/");
+    const api = files.get(`${name}.api.ts`)!;
+    const specifiers = [...api.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
+    expect(specifiers.filter((s) => !s!.startsWith("./"))).toEqual(["apixa", "apixa"]);
+    // The adapter is copied beside the client and must stand alone.
+    expect(files.get("standard-schema-adapter.ts")).not.toMatch(/^\s*import\b/m);
+  });
+
   it("is deterministic: two runs give byte-identical files", async () => {
     const a = await generateClient(read(name), { name });
     const b = await generateClient(read(name), { name });

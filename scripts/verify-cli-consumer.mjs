@@ -1,4 +1,4 @@
-// Packed-consumer verification for the `apixa` command (`apixa export <file>`).
+// Packed-consumer verification for the `apixa` command: `export`, `validate` and `generate` (with `-b`).
 //
 // The package is packed exactly as npm would publish it and installed into a clean project that also installs Zod. A real
 // `api.ts` (TypeScript, loaded by Node's own type stripping) is exported by the real bin. This is the only check that
@@ -7,7 +7,16 @@
 // Nothing is published. The temporary project is removed at the end.
 import assert from "node:assert/strict";
 import { spawnSync, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,8 +35,12 @@ function run(command, args, cwd) {
   });
 }
 /** Runs the installed bin and returns its exit code and streams. Never throws on a non-zero exit. */
-function apixa(cwd, args) {
-  const result = spawnSync(join(cwd, "node_modules/.bin/apixa"), args, { cwd, encoding: "utf8" });
+function apixa(cwd, args, env = process.env) {
+  const result = spawnSync(join(cwd, "node_modules/.bin/apixa"), args, {
+    cwd,
+    encoding: "utf8",
+    env,
+  });
   console.log(`\n$ apixa ${args.join(" ")}  -> exit ${result.status}`);
   return { code: result.status, out: result.stdout, err: result.stderr };
 }
@@ -141,6 +154,160 @@ try {
   assert.match(readFileSync(join(project, "openapi.yaml"), "utf8"), /^openapi: 3\.1\.0/m);
 
   console.log("\napixa export: packed bin verified");
+
+  // ---- 5. apixa validate, with no generator peer installed (v3.7.0) -------------------------------------------------
+  // The exported document is the contract: export -> validate -> generate is the two-way round trip from the tarball.
+  writeFileSync(
+    join(project, "store.json"),
+    readFileSync(join(root, "tests/contract-spike/fixtures/store.apixa.json")),
+  );
+  const valid = apixa(project, ["validate", "openapi.json", "store.json", "openapi.yaml"]);
+  assert.equal(valid.code, 0, valid.err);
+  for (const file of ["openapi.json", "store.json", "openapi.yaml"])
+    assert.match(valid.out, new RegExp(`${file.replace(".", "\\.")}: valid`));
+  writeFileSync(join(project, "bad.json"), JSON.stringify({ openapi: "3.2.0" }));
+  assert.equal(apixa(project, ["validate", "bad.json"]).code, 1, "a rejected contract exits 1");
+  assert.equal(apixa(project, ["validate"]).code, 2, "no file is a usage error");
+  assert.equal(apixa(project, ["validate", "--help"]).code, 0);
+
+  // ---- 6. apixa generate names a missing optional peer and writes nothing ------------------------------------------
+  for (const absent of ["ajv", "esbuild", "openapi-typescript"])
+    assert.ok(!existsSync(join(project, "node_modules", absent)), `${absent} is not installed yet`);
+  const noPeers = apixa(project, ["generate", "store.json"]);
+  assert.equal(noPeers.code, 1, noPeers.err);
+  assert.match(noPeers.err, /optional peer "(ajv|ajv-formats|esbuild|openapi-typescript)"/);
+  assert.match(noPeers.err, /npm install -D ajv ajv-formats esbuild openapi-typescript typescript/);
+  assert.ok(!existsSync(join(project, "generated")), "nothing is written without the peers");
+  assert.equal(apixa(project, ["generate", "store.json", "-b", "django"]).code, 2);
+  assert.equal(apixa(project, ["generate", "store.json", "-b", "rails"]).code, 2);
+  assert.equal(apixa(project, ["export", "api.ts"]).code, 0, "export still runs without the peers");
+
+  // ---- 7. With the peers: the client imports `apixa` alone and type-checks --------------------------------------------
+  run(
+    "npm",
+    [
+      "install",
+      "--no-save",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "ajv@8.20.0",
+      "ajv-formats@3.0.1",
+      "esbuild@0.25.12",
+      "openapi-typescript@7.13.0",
+      "typescript@5.9.3",
+    ],
+    project,
+  );
+  const generated = apixa(project, ["generate", "store.json"]);
+  assert.equal(generated.code, 0, generated.err);
+  const out = join(project, "generated");
+  const files = readdirSync(out).sort();
+  assert.deepEqual(files, [
+    "standard-schema-adapter.ts",
+    "store.api.ts",
+    "store.openapi.json",
+    "store.types.ts",
+    "validators.d.mts",
+    "validators.mjs",
+  ]);
+  for (const file of files)
+    assert.ok(
+      !readFileSync(join(out, file), "utf8").includes("@apixa/"),
+      `${file} names no private package`,
+    );
+  assert.ok(
+    !readFileSync(join(out, "store.openapi.json"), "utf8").includes('"x-apixa"'),
+    "the OpenAPI file for other tools has no x-apixa",
+  );
+  const roundTrip = apixa(project, [
+    "generate",
+    "openapi.json",
+    "-o",
+    "src/client",
+    "--name",
+    "users",
+  ]);
+  assert.equal(roundTrip.code, 0, roundTrip.err);
+  writeFileSync(
+    join(project, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        target: "ES2022",
+        module: "ESNext",
+        moduleResolution: "Bundler",
+        strict: true,
+        noEmit: true,
+        skipLibCheck: false,
+        types: [],
+      },
+      files: ["generated/store.api.ts", "src/client/users.api.ts"],
+    }),
+  );
+  run(process.execPath, [join(project, "node_modules/typescript/bin/tsc"), "-p", "."], project);
+  console.log("generated clients type-check against the installed apixa alone");
+
+  // ---- 8. -b runs a pinned OpenAPI Generator (a fake one on PATH records what it was given) ----------------------------
+  const fakeBin = join(temporary, "fake-bin");
+  mkdirSync(fakeBin);
+  const record = join(temporary, "generator-calls.jsonl");
+  writeFileSync(
+    join(fakeBin, "openapi-generator-cli"),
+    // `#!/usr/bin/env node`: the path of the running Node may contain a space, which a `#!` line cannot hold.
+    `#!/usr/bin/env node\nconst fs = require("node:fs");\nconst args = process.argv.slice(2);\n` +
+      `fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify(args) + "\\n");\n` +
+      `const o = args.indexOf("-o");\nif (o >= 0) { fs.mkdirSync(args[o + 1], { recursive: true }); fs.writeFileSync(args[o + 1] + "/README.md", "fake"); }\n`,
+  );
+  chmodSync(join(fakeBin, "openapi-generator-cli"), 0o755);
+  const basePath = `${dirname(process.execPath)}:/usr/bin:/bin`;
+  const withGenerator = { ...process.env, PATH: `${fakeBin}:${basePath}` };
+  for (const [backend, generator, beta] of [
+    ["laravel", "php-laravel", false],
+    ["express", "nodejs-express-server", true],
+    ["fastapi", "python-fastapi", true],
+  ]) {
+    rmSync(record, { force: true });
+    const result = apixa(
+      project,
+      ["generate", "store.json", "-o", "server", "-b", backend],
+      withGenerator,
+    );
+    assert.equal(result.code, 0, result.err);
+    const calls = readFileSync(record, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(calls, [
+      ["version-manager", "set", "7.28.0"],
+      ["generate", "-i", "server/store.openapi.json", "-g", generator, "-o", `server/${backend}`],
+    ]);
+    assert.ok(existsSync(join(project, "server", backend, "README.md")));
+    assert.equal(
+      result.err.includes(`OpenAPI Generator marks ${generator} as beta`),
+      beta,
+      `${backend}: the beta notice is printed only for a beta generator`,
+    );
+  }
+  rmSync(record, { force: true });
+  const overridden = apixa(
+    project,
+    ["generate", "store.json", "-o", "server", "-b", "laravel", "--generator-version", "7.29.0"],
+    withGenerator,
+  );
+  assert.equal(overridden.code, 0, overridden.err);
+  assert.deepEqual(JSON.parse(readFileSync(record, "utf8").split("\n")[0]), [
+    "version-manager",
+    "set",
+    "7.29.0",
+  ]);
+  const noGenerator = apixa(project, ["generate", "store.json", "-o", "server", "-b", "laravel"], {
+    ...process.env,
+    PATH: basePath,
+  });
+  assert.equal(noGenerator.code, 1, "a missing OpenAPI Generator exits 1");
+  assert.match(noGenerator.err, /npm install -g @openapitools\/openapi-generator-cli/);
+
+  console.log("\napixa validate and apixa generate: packed bin verified");
 } finally {
   rmSync(temporary, { recursive: true, force: true });
 }

@@ -108,6 +108,7 @@ describe("generate", () => {
     expect([...world.written.keys()].sort()).toEqual([
       "out/store/standard-schema-adapter.ts",
       "out/store/store.api.ts",
+      "out/store/store.openapi.json",
       "out/store/store.types.ts",
       "out/store/validators.d.mts",
       "out/store/validators.mjs",
@@ -124,8 +125,14 @@ describe("generate", () => {
     expect(world.made).toEqual([]);
   });
 
-  it("is a usage error without --out", async () => {
-    expect(await runCli(["generate", "store.yaml"], fakeIo({}).io)).toBe(2);
+  it("writes to ./generated without --out", async () => {
+    const world = fakeIo({ "store.yaml": fixture("store", "yaml") });
+    expect(await runCli(["generate", "store.yaml"], world.io)).toBe(0);
+    expect(world.made).toEqual(["generated"]);
+  });
+
+  it("is a usage error without a contract", async () => {
+    expect(await runCli(["generate"], fakeIo({}).io)).toBe(2);
   });
 });
 

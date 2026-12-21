@@ -66,13 +66,14 @@ temporary directory, builds a corpus and checks it. The corpus is the three exam
 round-trip contract and documents **exported by the built `apixa` bin** from the clients in `scripts/interop/clients/`,
 in JSON and YAML. Nothing is a dependency of the repository.
 
-| Tool (pinned)                                                      | What it checks                                                                                                                                                                        |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `openapi-spec-validator` 0.9.0 (Python 3.12)                       | every document, with and without `x-apixa`; a negative control (`nope` as a response status) is rejected and the message names it                                                     |
-| Redocly CLI 2.95.0 (`lint --extends minimal`, `bundle`)            | the same; a bundle keeps a vendor extension at eight locations with its value                                                                                                         |
-| PyYAML 6.0.5 (YAML 1.1), `ruamel.yaml` 0.19.1 (YAML 1.2), `yaml` 2 | the same data as the JSON twin, compared without coercion (`True` is not `1`, a date is not a string)                                                                                 |
-| `openapi-typescript` (the repository's own)                        | a document with vendor extensions and each dialect identifier                                                                                                                         |
-| OpenAPI Generator 7.28.0, through Apixa's `external` command       | a Python client, a PHP client and a PHP Laravel server from an exported document and the store example: the code compiles or imports, `php -l` passes, every `operationId` is present |
+| Tool (pinned)                                                      | What it checks                                                                                                                                                                                                                                                                      |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openapi-spec-validator` 0.9.0 (Python 3.12)                       | every document, with and without `x-apixa`; a negative control (`nope` as a response status) is rejected and the message names it                                                                                                                                                   |
+| Redocly CLI 2.95.0 (`lint --extends minimal`, `bundle`)            | the same; a bundle keeps a vendor extension at eight locations with its value                                                                                                                                                                                                       |
+| PyYAML 6.0.5 (YAML 1.1), `ruamel.yaml` 0.19.1 (YAML 1.2), `yaml` 2 | the same data as the JSON twin, compared without coercion (`True` is not `1`, a date is not a string)                                                                                                                                                                               |
+| `openapi-typescript` (the repository's own)                        | a document with vendor extensions and each dialect identifier                                                                                                                                                                                                                       |
+| OpenAPI Generator 7.28.0, through Apixa's `external` command       | a Python client, a PHP client and a PHP Laravel server from an exported document and the store example: the code compiles or imports, `php -l` passes, every `operationId` is present                                                                                               |
+| OpenAPI Generator 7.28.0, through `apixa generate -b` (v3.7.0)     | an Express and a FastAPI server (both beta) from exported documents and the store example: the beta notice is printed, the tool reads no `x-apixa`, `node --check` and `python -m compileall` pass, every `operationId` is present, and the command's default pin equals the gate's |
 
 What the gate found, and what it does not yet pass:
 
@@ -90,7 +91,10 @@ What the gate found, and what it does not yet pass:
 - **A limit of a generator, pinned.** OpenAPI Generator 7.28.0 `php-laravel` writes a status range (`2XX`, `4XX`) into a
   PHP identifier, and the file does not parse. Apixa exports `2XX` as the success status unless the overlay says
   otherwise (`operations.<resource>.<operation>.status`), so give concrete statuses to a document you generate PHP
-  Laravel stubs from. The Python and PHP clients read ranges.
+  Laravel stubs from. The Python and PHP clients read ranges. The `python-fastapi` server generator (`apixa generate -b
+fastapi`, v3.7.0) has the same limit: `2XX` becomes a bare Python dictionary key and the module does not compile. It
+  is pinned the same way, and `apixa generate` warns for both before running the generator. The FastAPI generator also
+  notes that a map of undefined type becomes `typing.Any`; the gate allows that line.
 - **Generator warnings.** The generator prints an "OpenAPI 3.1 support is still in beta" notice for every document and, for the Python
   generator, a note about anonymous inline schemas. The gate allows those two lines and fails on any other warning.
 

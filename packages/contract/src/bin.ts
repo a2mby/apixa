@@ -1,17 +1,42 @@
-// The `apixa` command. One command today: `apixa export <file>`. This module runs when it is loaded, so it is only ever
-// the entry of the published bin and is never imported by other code. It imports the export command alone, never the
-// generator, which needs optional peers (ajv, esbuild, openapi-typescript) that `apixa export` does not.
+// The `apixa` command: `export`, `validate` and `generate`. This module runs when it is loaded, so it is only ever the
+// entry of the published bin and is never imported by other code. It imports no generator: `generate` loads the
+// generator and its optional peers (ajv, ajv-formats, esbuild, openapi-typescript, typescript) when it runs, so
+// `apixa export` and `apixa validate` work without them.
+import {
+  GENERATE_USAGE,
+  runGenerateCommand,
+  runValidateCommand,
+  VALIDATE_USAGE,
+} from "./node/contract-cli.js";
 import { EXPORT_USAGE, runExportCommand } from "./node/export-cli.js";
 import { nodeIo } from "./node/io.js";
 
 const [command, ...rest] = process.argv.slice(2);
 const io = nodeIo();
 
+const HELP = [
+  "usage: apixa <command>",
+  "",
+  "commands:",
+  "  export     write a defineApi() client as an OpenAPI 3.1 document",
+  "  validate   check OpenAPI contracts against the Apixa profile",
+  "  generate   write a typed apixa client (and, with -b, a backend) from an OpenAPI contract",
+  "",
+  "Run apixa <command> --help for its options.",
+  "",
+  EXPORT_USAGE,
+  "",
+  VALIDATE_USAGE,
+  "",
+  GENERATE_USAGE,
+].join("\n");
+
 async function main(): Promise<number> {
   if (command === "export") return runExportCommand(rest, io);
+  if (command === "validate") return runValidateCommand(rest, io);
+  if (command === "generate") return runGenerateCommand(rest, io);
   const help = command === undefined || command === "-h" || command === "--help";
-  const text = `usage: apixa <command>\n\ncommands:\n  export   write a defineApi() client as an OpenAPI 3.1 document\n\n${EXPORT_USAGE}\n`;
-  (help ? io.out : io.err)(help ? text : `unknown command ${command}\n\n${text}`);
+  (help ? io.out : io.err)(help ? `${HELP}\n` : `unknown command ${command}\n\n${HELP}\n`);
   return help ? 0 : 2;
 }
 
