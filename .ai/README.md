@@ -28,7 +28,6 @@ GEMINI.md                         generated @AGENTS.md import
 .gemini/commands/*.toml            generated workflow and same-session role wrappers
 .opencode/commands/*.md            generated workflow wrappers
 .opencode/agents/*.md              generated native subagents
-scripts/sync-agent-rules.sh        compatibility launcher for the new repository-local sync
 tests/ai/                        migration, filesystem and consistency tests
 ```
 
@@ -156,7 +155,7 @@ pnpm test        # AI tests followed by the existing Vitest suite
 pnpm verify      # AI consistency check plus all existing project checks
 ```
 
-`scripts/sync-agent-rules.sh` remains a compatibility launcher and accepts `--check`. It no longer installs files under `~/.codex/prompts`. Old user-level `apixa-*` prompts previously installed by that script are not removed or refreshed by sync, and some of them still carry the retired merge workflows. Delete `~/.codex/prompts/apixa-*.md` and use `$name` skills instead.
+Sync never installs files under `~/.codex/prompts`. Old user-level `apixa-*` prompts installed by the removed `scripts/sync-agent-rules.sh` are not removed or refreshed by sync, and some of them still carry the retired merge workflows. Delete `~/.codex/prompts/apixa-*.md` and use `$name` skills instead.
 
 Sync reports created, updated, unchanged, skipped native files, and removed obsolete owned files. The complete output plan is validated before writes. Paths cannot escape the repo. Canonical directories, supporting files, output files and all their in-repo parents must not be symlinks, including broken links. The one-time migration checked the exact three old link targets before unlinking them, after retaining originals and verifying the copied contents. Future sync refuses unexpected links rather than following or deleting them. Missing output directories are created; missing canonical sources fail.
 
