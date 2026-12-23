@@ -25,7 +25,8 @@ refused although the specification accepts them. Gates G-1, G-2 and G-3 had only
 
 ## Principles
 
-- The specification is approved. The code moves to the text, never the reverse.
+- The specification is approved, so the code moves to the text. Four rules changed with the code and need the owner's
+  confirmation: SCH-4, SCH-10, NAM-4 and Appendix A (see the implementation plan).
 - Existing diagnostics are reused; a new code exists only where none fits.
 - No new package, no new runtime dependency, no change to what `import "apixa"` loads.
 - A gate is met only with a recorded run.

@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BUILTIN_CONVENTIONS } from "@apixa/core";
-import { validateProfile } from "@apixa/contract";
+import { foreignView, validateProfile } from "@apixa/contract";
 import { generateClient } from "@apixa/contract/node";
 
 const minimal = (): any =>
@@ -89,6 +89,8 @@ describe("a contract never makes Apixa fetch anything", () => {
       edit(doc);
       const { files } = await generateClient(doc, { name: "probe" });
       if (name in DATA) expect(files.size).toBeGreaterThan(0);
+      // `<name>.openapi.json`, which `-b` hands to OpenAPI Generator
+      if (name in DATA) expect(JSON.stringify(foreignView(doc))).not.toContain(url());
       expect(requests.splice(0)).toEqual([]);
     },
   );

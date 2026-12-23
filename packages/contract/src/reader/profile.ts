@@ -22,8 +22,7 @@ import {
 import type { Diagnostic } from "../diagnostics.js";
 import { pointerFromDisplay } from "./pointer.js";
 import { DIALECT_IDS, splitContract } from "./extensions.js";
-import { patternProblem, typingProblems } from "./typing.js";
-export { patternProblem } from "./typing.js";
+import { typingProblems } from "./typing.js";
 
 type Obj = Record<string, any>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -301,6 +300,23 @@ export function normalizeMediaType(key: string): string | undefined {
     .map((s) => s.trim());
   if (params.some((p) => p !== "charset=utf-8")) return undefined;
   return type;
+}
+
+/** Static ReDoS heuristic. Best effort, NOT a proof: nested quantifiers and overlong patterns are refused. */
+export function patternProblem(pattern: string): string | undefined {
+  if (pattern.length > 256) return `longer than 256 characters (${pattern.length})`;
+  try {
+    new RegExp(pattern, "u");
+  } catch (error) {
+    return `not a valid ECMAScript regular expression with the u flag (${(error as Error).message})`;
+  }
+  if (
+    /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*]|\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\{\d*,\d*\}/.test(
+      pattern,
+    )
+  )
+    return "nested quantifier (a quantified group containing a quantifier), the classic catastrophic-backtracking shape";
+  return undefined;
 }
 
 const SCHEMA_SUBSCHEMA_KEYS = [

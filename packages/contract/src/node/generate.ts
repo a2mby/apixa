@@ -5,8 +5,7 @@ import { fileURLToPath } from "node:url";
 import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { diagnostic, errorsOf, type Diagnostic } from "../diagnostics.js";
 import { emitApiModule, planContract, schemaSet, validatorTypes } from "../generate/plan.js";
-import { resolvePointer } from "../reader/checks.js";
-import { splitContract } from "../reader/extensions.js";
+import { selfContained, splitContract } from "../reader/extensions.js";
 
 export interface GenerateOptions {
   /** A lower-case identifier: `store` gives `StoreApi`, `storeConfig` and `store`. */
@@ -22,24 +21,6 @@ export interface GeneratedFiles {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
-
-/**
- * A copy with nothing that leads out of the contract. The reader refuses every outside reference, so what is left is
- * example data and `externalValue`, which `openapi-typescript` would still follow: it would read the file or fetch the
- * URL. `#/` is required literally, because the tool reads any other spelling (`#%2F…`) as a file name.
- */
-function selfContained(node: unknown, root: unknown = node): unknown {
-  if (Array.isArray(node)) return node.map((item) => selfContained(item, root));
-  if (typeof node !== "object" || node === null) return node;
-  const { $ref } = node as { $ref?: unknown };
-  if (typeof $ref === "string" && !($ref.startsWith("#/") && resolvePointer(root, $ref).found))
-    return {};
-  return Object.fromEntries(
-    Object.entries(node)
-      .filter(([key, value]) => !(key === "externalValue" && typeof value === "string"))
-      .map(([key, value]) => [key, selfContained(value, root)]),
-  );
-}
 
 /**
  * The adapter source is emitted next to the client, so a generated client depends only on `apixa`. It is read from the
@@ -155,6 +136,8 @@ export async function generateClient(
       strict: true,
       strictTypes: true,
       strictTuples: true,
+      // Valid JSON Schema (both schemas apply), and the check would run the contract's patterns here.
+      allowMatchingProperties: true,
       strictRequired: false,
       allowUnionTypes: true,
       multipleOfPrecision: 8,

@@ -391,7 +391,7 @@ Decision **O-4**, approved 2026-12-16. Each layer owns one range; the codes outs
 
 ### APX085 — error — S
 
-- **Rejected:** a schema in which a keyword can never apply or is silently ignored: `properties`, `items`, `minLength`, `minimum`, `format` and the like without a `type` they apply to; a `type` its parent excludes; `prefixItems` with _n_ schemas without `minItems: n` and `maxItems: n` (or `items: false`); `if` without `then` or `else`; `minContains` without `contains`; a property that a `patternProperties` expression also matches.
+- **Rejected:** a schema in which a keyword can never apply or is silently ignored: `properties`, `items`, `minLength`, `minimum`, `format` and the like without a `type` they apply to; a `type` its parent excludes; `prefixItems` with _n_ schemas without `minItems: n` and `maxItems: n` (or `items: false`); `if` without `then` or `else`; `minContains` without `contains`.
 - **Why:** `{ minLength: 3 }` accepts every number, so the contract says something nobody checks. Ajv's strict mode refuses the same schemas.
 - **Location:** the schema path followed by the keyword.
 - **Fix:** add `type`, or the bound the message names. A schema with only `enum`, `const` or `$ref` needs no `type`.

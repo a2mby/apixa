@@ -15,6 +15,15 @@ Six steps, one pull request (owner's assignment, #229).
        acceptance fixture and its runtime and type tests.
 6. [x] **Documentation.** `docs/contracts/`, `docs/public-api.md`, roadmap, story, changelog, pointers.
 
+## Specification text changed, for the owner to confirm
+
+| Rule       | Change                                                                                                                |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| SCH-10     | An untyped schema is reported by the reader as `APX085`; the text reserved an `APX2xx` generator code                 |
+| Appendix A | `contractExtensions` and `contractDialects` added to the list that Q-18 froze: the sidecar declares both since v3.5.0 |
+| NAM-4      | `<name>Names` joins the names derived from the contract name                                                          |
+| SCH-4      | A `discriminator.mapping` value follows the reference rule, and a pointer into data is not a schema reference         |
+
 ## Design decisions locked here
 
 - **`APX085` for an untyped schema.** The specification reserved `APX2xx` for it because it expected the generator to report it.
@@ -22,6 +31,8 @@ Six steps, one pull request (owner's assignment, #229).
 - **The reader mirrors Ajv strict mode without loading it**, so `validate` still needs no optional peer. A test compares both.
 - **`<name>Names`** is written only when a name was changed, so a contract whose names are identifiers generates what it did.
 - **A resource path with `//` is not reported.** The rule is a SHOULD, and an operation can never use such a path.
+- **A property that also matches a pattern is accepted.** It is valid JSON Schema, and checking it means running the contract's
+  regular expressions, which can take exponential time. The generator turns Ajv's check off as well.
 - **References that lead out of the contract are errors; example data is not.** `openapi-typescript` follows both, so the
   generator hands it a copy without the second kind.
 

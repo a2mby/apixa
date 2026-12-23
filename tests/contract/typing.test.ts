@@ -43,6 +43,12 @@ const VALID: Record<string, object> = {
   "contains with bounds": { type: "array", contains: T, minContains: 0, maxContains: 2 },
   "a numeric format": { type: "integer", format: "int32" },
   "$ref with siblings": { type: "object", properties: { a: { $ref: OTHER, description: "d" } } },
+  "a property that matches a pattern": {
+    type: "object",
+    propertyNames: { maxLength: 5 },
+    properties: { ab: T },
+    patternProperties: { "^a": T },
+  },
 };
 const INVALID: Record<string, object> = {
   "properties without type": { properties: { a: T } },
@@ -66,12 +72,6 @@ const INVALID: Record<string, object> = {
   "minContains alone": { type: "array", minContains: 1 },
   "contains turned off": { type: "array", contains: T, minContains: 0 },
   "minContains above maxContains": { type: "array", contains: T, minContains: 3, maxContains: 1 },
-  "a property that matches a pattern": {
-    type: "object",
-    propertyNames: { maxLength: 5 },
-    properties: { ab: T },
-    patternProperties: { "^a": T },
-  },
 };
 
 const ajvAccepts = (schema: object): boolean => {
@@ -79,6 +79,7 @@ const ajvAccepts = (schema: object): boolean => {
     strict: true,
     strictTypes: true,
     strictTuples: true,
+    allowMatchingProperties: true, // as the generator does
     strictRequired: false,
     allowUnionTypes: true,
     logger: false,
@@ -110,16 +111,15 @@ describe("SCH-10: the reader and Ajv strict mode agree", () => {
     expect(ajvAccepts(schema)).toBe(false);
     expect(readerCodes(schema)).toContain("APX085");
   });
-  it("never runs a pattern that the ReDoS guard refuses", () => {
+  it("never runs a pattern of the contract, so validating cannot backtrack", () => {
     const started = performance.now();
-    expect(
-      readerCodes({
-        type: "object",
-        propertyNames: { maxLength: 50 },
-        properties: { [`${"a".repeat(40)}!`]: { type: "boolean" } },
-        patternProperties: { "^(a+)+$": { type: "boolean" } },
-      }),
-    ).toEqual(["APX083"]);
+    // the ReDoS heuristic does not know this shape; running it against the name below takes hours
+    readerCodes({
+      type: "object",
+      propertyNames: { maxLength: 50 },
+      properties: { [`${"a".repeat(45)}!`]: { type: "boolean" } },
+      patternProperties: { "^(a|a)*$": { type: "boolean" } },
+    });
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });

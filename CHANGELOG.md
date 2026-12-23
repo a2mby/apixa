@@ -68,11 +68,14 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
   `info.title` or `info.version`, a value of the wrong type (`required: "yes"`), a response without
   `description`, a field beside an object `$ref`, `builtin` together with `name`, a body on `delete`, a
   missing `x-apixa.profile`, an unknown OAuth flow, an invalid `envelope` or `pagination` value, a nullable
-  query parameter, and any broken rule in a component that no operation uses. `apixa export` checks its
-  document with the same reader, so it refuses a nullable query parameter too (`APX308`).
+  query parameter, a reference that leads into data instead of to a schema or component (`APX006`), an
+  unknown field in `contact`, `license`, a server variable or an OAuth flow, and any broken rule in a
+  component that no operation uses. `apixa export` checks its document with the same reader, so it now
+  refuses a nullable query parameter and a tuple with a rest element too (`APX308`).
 - **Generating never reads a file or a URL that a contract names.** `openapi-typescript` followed an external
   `$ref` in example data or in an overridden path parameter, an `externalValue` and a
-  `discriminator.mapping`. A reference is now refused, and example data is not followed.
+  `discriminator.mapping`. A reference is now refused, and example data that points outside is left
+  out of what the tools read, `<name>.openapi.json` included.
 - **Generated clients import `apixa`.** The client module and adapter that the contract generator
   writes imported the private `@apixa/core`; they import the published `apixa` (the adapter imports
   nothing).

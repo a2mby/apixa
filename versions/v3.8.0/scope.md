@@ -14,11 +14,11 @@
 
 ## Out of scope
 
-| Area                                                              | Reason                                                                                     |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| R2 (Tier 2) and R3 (`edition`)                                    | Approved, their own milestones                                                             |
-| ADR 013 all-errors mode                                           | D-1 to D-4 are not decided                                                                 |
-| `readOnly` and `writeOnly` views, files (Q-8), OpenAPI 3.2 (Q-10) | No approved design                                                                         |
-| Another type tool than `openapi-typescript`                       | Its replacement is decided only if TypeScript 7 support is required for running `generate` |
-| Removing the Phase 1 spike                                        | Evidence that other documents cite; the owner decides                                      |
-| Publishing, tagging, a version bump                               | Release is the owner's act                                                                 |
+| Area                                                              | Reason                                                                                                              |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| R2 (Tier 2) and R3 (`edition`)                                    | Approved, their own milestones                                                                                      |
+| ADR 013 all-errors mode                                           | D-1 to D-4 are not decided                                                                                          |
+| `readOnly` and `writeOnly` views, files (Q-8), OpenAPI 3.2 (Q-10) | No approved design                                                                                                  |
+| Another type tool than `openapi-typescript`                       | WP-6 stays unfinished: `generate` does not run beside TypeScript 7, and a fallback tool is a separate piece of work |
+| Removing the Phase 1 spike                                        | Evidence that other documents cite; the owner decides                                                               |
+| Publishing, tagging, a version bump                               | Release is the owner's act                                                                                          |
