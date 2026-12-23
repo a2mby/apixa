@@ -13,6 +13,13 @@ coverage
 /.vscode
 /.idea
 
+# Local design-tool cache
+/.impeccable/
+
+# Sync-conflict copies such as `README 2.md` (macOS/iCloud)
+* [2-9]
+* [2-9].*
+
 # Local manual-testing environments (backends, frontends, experiments) are never tracked in git.
 manual-testing/
 

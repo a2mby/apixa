@@ -1,6 +1,6 @@
 # Scripts
 
-Build, verification, dataset, and AI-sync scripts for the Apixa repository.
+Build, verification, and dataset scripts for the Apixa repository.
 
 No script builds or tests the starters under [`templates/`](../templates/README.md); each is a
 standalone npm project. Local playground apps live in `manual-testing/` (gitignored).
@@ -12,7 +12,6 @@ scripts/
   lib/        JavaScript helpers imported by the verification scripts
   datasets/   dataset collection builder (`pnpm datasets:build`)
   *.mjs       build, architecture, API, consumer, browser, and Edge verification scripts
-  *.sh        repository sync helpers (`sync-agent-rules.sh`)
 ```
 
 ## Verification scripts
