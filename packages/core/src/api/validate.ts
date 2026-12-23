@@ -403,6 +403,7 @@ export function validateResource(
   if (value.idKey !== undefined && (typeof value.idKey !== "string" || value.idKey === "")) {
     throw new ConfigError(`${where}.idKey must be a non-empty string.`);
   }
+  if (value.idKey !== undefined) assertSafeName(`${where}.idKey`, value.idKey);
   validatePagination(where, value.paginationConfig, "paginationConfig");
   if (value.slice !== undefined) {
     const getAllOverride = isPlainObject(value.operations)

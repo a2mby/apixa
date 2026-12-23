@@ -16,6 +16,7 @@ import {
   RESERVED_WORDS,
   errorsOf,
   formatDiagnostic,
+  mangle,
   normalizeMediaType,
   operationName,
   toCorePath,
@@ -65,6 +66,7 @@ export interface PlannedOperation {
   security: Record<string, string[]>[];
 }
 export interface PlannedResource {
+  /** The generated (mangled) name. */
   name: string;
   path: string;
   idKey?: string;
@@ -79,11 +81,12 @@ export interface DerivedSchema {
   schema: Obj;
   type: string;
 }
+type Names = Record<string, string>;
 export interface ContractPlan {
   name: string;
   baseURL: string;
   resources: PlannedResource[];
-  /** Component schema names, in document order. */
+  /** Component schema names as the contract writes them, in document order; the generated name is `mangle(name)`. */
   components: string[];
   derived: DerivedSchema[];
   /** export name -> TypeScript type expression (openapi-typescript names). */
@@ -98,11 +101,16 @@ export interface ContractPlan {
   info: { title: string; version: string };
   /** Vendor extensions of the contract, verbatim, by the pointer of the object that holds them (EXT-3). Never read. */
   extensions: readonly CarriedExtension[];
+  /** For every name that mangling changed: generated name -> contract name (NAM-7). An operation is `resource.name`. */
+  names: { schemas: Names; resources: Names; operations: Names };
   /** The dialect identifiers the contract named, by pointer (SCH-1). Removed before any validator is compiled (SCH-23). */
   dialects: readonly CarriedDialect[];
 }
 
 /* ------------------------------------------------------------------------------------------------ */
+
+/** The generated name of a contract name the profile accepted. */
+const mangled = (name: string): string => mangle(name)!;
 
 export const schemaId = (name: string): string => `apixa-contract:/schemas/${name}`;
 const DATA_KEYWORDS = new Set(["enum", "const", "default", "examples", "example"]);
@@ -127,11 +135,15 @@ export function rewriteRefs<T>(node: T, inNameMap = false): T {
   return out as T;
 }
 
-/** Name of a component when a schema is exactly `{ $ref: "#/components/schemas/Name" }`. */
-export const componentName = (schema: unknown): string | undefined =>
-  isObj(schema) && Object.keys(schema).length === 1
-    ? /^#\/components\/schemas\/([^/]+)$/.exec(String(schema.$ref ?? ""))?.[1]
-    : undefined;
+/** Generated name of a component when a schema is exactly `{ $ref: "#/components/schemas/Name" }`. */
+export const componentName = (schema: unknown): string | undefined => {
+  if (!isObj(schema) || Object.keys(schema).length !== 1) return undefined;
+  const name = /^#\/components\/schemas\/([^/]+)$/.exec(String(schema.$ref ?? ""))?.[1];
+  return name === undefined ? undefined : mangle(decodeURIComponent(name));
+};
+/** The pairs of a list of contract names that mangling changed: generated name -> contract name. */
+const changed = (names: string[]): Names =>
+  Object.fromEntries(names.map((n) => [mangled(n), n]).filter(([id, n]) => id !== n));
 
 const canonical = (v: unknown): string =>
   JSON.stringify(v, (_k, x) =>
@@ -191,17 +203,36 @@ export function planContract(
 
   const apiName = `${pascal(options.name)}Api`;
   const configName = `${options.name}Config`;
-  const taken = new Set<string>([...GENERATED_IDENTIFIERS, apiName, configName, options.name]);
   const components = Object.keys(doc.components?.schemas ?? {});
+  const resourceHints = (doc["x-apixa"]?.resources ?? {}) as Obj;
+  const operations = listOperations(doc);
+  const names: ContractPlan["names"] = {
+    schemas: changed(components),
+    resources: changed(Object.keys(resourceHints)),
+    operations: {},
+  };
+  for (const { op } of operations) {
+    const hint = op["x-apixa"] as Obj;
+    const original = hint.builtin ?? hint.name ?? op.operationId;
+    const name = operationName(hint, op.operationId);
+    if (name !== original) names.operations[`${mangled(hint.resource)}.${name}`] = original;
+  }
+  // Names of the module that come from the contract name; `<name>Names` is declared only when a name was mangled.
+  const taken = new Set<string>([
+    apiName,
+    configName,
+    options.name,
+    ...(hasNames(names) ? [`${options.name}Names`] : []),
+  ]);
   for (const c of components)
-    if (taken.has(c))
+    if (taken.has(mangled(c)))
       bad(
         "APX025",
         `$.components.schemas.${c}`,
         `component name ${JSON.stringify(c)} collides with an identifier of the generated module (${apiName}, ${configName}, ${options.name}, ...)`,
       );
-  for (const r of Object.keys(doc["x-apixa"]?.resources ?? {}))
-    if (taken.has(r) && r !== options.name)
+  for (const r of Object.keys(resourceHints))
+    if (taken.has(mangled(r)) && mangled(r) !== options.name)
       bad(
         "APX025",
         `$.x-apixa.resources.${r}`,
@@ -209,8 +240,8 @@ export function planContract(
       );
 
   const typeOf: Record<string, string> = {};
-  const exportNames = new Set(components);
-  for (const c of components) typeOf[c] = `components["schemas"]["${c}"]`;
+  const exportNames = new Set(components.map(mangled));
+  for (const c of components) typeOf[mangled(c)] = `components["schemas"][${JSON.stringify(c)}]`;
   const derived: DerivedSchema[] = [];
   const derive = (name: string, schema: Obj, type: string, at: string): string => {
     if (exportNames.has(name)) {
@@ -229,18 +260,17 @@ export function planContract(
   const exportFor = (schema: Obj, derivedName: string, type: string, at: string) =>
     componentName(schema) ?? derive(derivedName, schema, type, at);
 
-  const resourceHints = (doc["x-apixa"]?.resources ?? {}) as Obj;
   const byResource = new Map<string, PlannedResource>();
   const warnings = diagnostics.filter((d) => d.severity === "warning");
 
-  for (const { method, path, op, item } of listOperations(doc)) {
+  for (const { method, path, op, item } of operations) {
     const at = `$.paths.${path}.${method}`;
     const hint = (op["x-apixa"] ?? {}) as Obj;
     const resourceName = String(hint.resource);
     let resource = byResource.get(resourceName);
     if (!resource) {
       resource = {
-        name: resourceName,
+        name: mangled(resourceName),
         path: resourceHints[resourceName].path,
         ...(resourceHints[resourceName].idKey !== undefined
           ? { idKey: resourceHints[resourceName].idKey }
@@ -256,6 +286,8 @@ export function planContract(
       byResource.set(resourceName, resource);
     }
     const id = String(op.operationId);
+    const typed = `operations[${JSON.stringify(id)}]`;
+    const base = mangled(id);
     const { params } = effectiveParameters(doc, item, op);
     const M = method.toUpperCase();
 
@@ -264,7 +296,7 @@ export function planContract(
       method: M,
       path,
       rel: toCorePath(path.slice(resource.path.length)),
-      resource: resourceName,
+      resource: resource.name,
       name: operationName(hint, id),
       ...(hint.builtin !== undefined ? { builtin: hint.builtin } : {}),
       idempotent: params.some(
@@ -281,13 +313,13 @@ export function planContract(
       const required = query.filter((p) => p.required === true).map((p) => p.name);
       planned.query = {
         export: derive(
-          `${id}_query`,
+          `${base}_query`,
           {
             type: "object",
             properties: Object.fromEntries(query.map((p) => [p.name, p.schema])),
             ...(required.length ? { required } : {}),
           },
-          `NonNullable<operations["${id}"]["parameters"]["query"]>`,
+          `NonNullable<${typed}["parameters"]["query"]>`,
           at,
         ),
         // Core validates a MISSING query as `undefined`: only a query with no required parameter may be absent.
@@ -302,8 +334,8 @@ export function planContract(
       planned.body = {
         export: exportFor(
           schema,
-          `${id}_body`,
-          `${optional ? `NonNullable<operations["${id}"]["requestBody"]>` : `operations["${id}"]["requestBody"]`}["content"][${JSON.stringify(media)}]`,
+          `${base}_body`,
+          `${optional ? `NonNullable<${typed}["requestBody"]>` : `${typed}["requestBody"]`}["content"][${JSON.stringify(media)}]`,
           at,
         ),
         optional,
@@ -322,8 +354,8 @@ export function planContract(
       planned.response = {
         export: exportFor(
           schema,
-          `${id}_response`,
-          `operations["${id}"]["responses"][${statusIndex(status)}]["content"][${JSON.stringify(media)}]`,
+          `${base}_response`,
+          `${typed}["responses"][${statusIndex(status)}]["content"][${JSON.stringify(media)}]`,
           at,
         ),
         schema,
@@ -336,7 +368,7 @@ export function planContract(
 
   // One `schema.error` status map per operation (RSP-9 to RSP-12): an entry per DECLARED error status, never a union.
   // A status the contract does not declare has no entry, so Core leaves it a plain HttpError (RSP-11).
-  const opsById = new Map(listOperations(doc).map((x) => [String(x.op.operationId), x.op as Obj]));
+  const opsById = new Map(operations.map((x) => [String(x.op.operationId), x.op as Obj]));
   let emptyBody: string | undefined;
   for (const resource of byResource.values()) {
     for (const o of resource.operations) {
@@ -369,8 +401,8 @@ export function planContract(
           key: status,
           export: exportFor(
             schema,
-            `${o.operationId}_error_${status}`,
-            `operations["${o.operationId}"]["responses"][${statusIndex(status)}]["content"][${JSON.stringify(media)}]`,
+            `${mangled(o.operationId)}_error_${status}`,
+            `operations[${JSON.stringify(o.operationId)}]["responses"][${statusIndex(status)}]["content"][${JSON.stringify(media)}]`,
             `$.paths.${o.path}.${o.method.toLowerCase()}.responses.${status}`,
           ),
           order: rank,
@@ -412,7 +444,7 @@ export function planContract(
       warnings,
       facts: Object.fromEntries(
         Object.entries(resourceHints).map(([name, h]) => [
-          name,
+          mangled(name),
           Object.fromEntries(
             ["path", "idKey", "envelope", "pagination"]
               .filter((k) => (h as Obj)[k] !== undefined)
@@ -428,10 +460,23 @@ export function planContract(
       })),
       info: { title: doc.info?.title ?? "", version: doc.info?.version ?? "" },
       extensions: split.extensions,
+      names,
       dialects: split.dialects,
     },
   };
 }
+
+const hasNames = (names: ContractPlan["names"]): boolean =>
+  Object.values(names).some((group) => Object.keys(group).length > 0);
+
+/**
+ * What `apixa validate` reports: every rule `apixa generate` applies before its tools run, the planner's included, so a
+ * contract that validates is one that generates. The name of the client is an option of `generate`, not a fact of the
+ * contract, so a fixed one is used and a collision with it cannot come from the contract.
+ */
+export const validateContract = (doc: unknown, options: ProfileOptions): Diagnostic[] =>
+  planContract(doc, { ...options, name: "apixaContract", adapterImport: "", typesImport: "" })
+    .diagnostics;
 
 /**
  * Core's resource-level `schema.response` is applied to a builtin per EntitySchemaMode (resource-client.ts,
@@ -488,7 +533,7 @@ export function schemaSet(
   const exportsMap: Record<string, string> = {};
   for (const name of plan.components) {
     schemas.push({ ...rewriteRefs(doc.components.schemas[name]), $id: schemaId(name) });
-    exportsMap[name] = schemaId(name);
+    exportsMap[mangled(name)] = schemaId(name);
   }
   for (const d of plan.derived) {
     if (!used.has(d.name)) continue;
@@ -502,7 +547,7 @@ export function schemaSet(
 export function validatorTypes(plan: ContractPlan): [string, string][] {
   const used = new Set(plan.usages.map(([n]) => n));
   return [
-    ...plan.components.map((c): [string, string] => [c, plan.typeOf[c]!]),
+    ...plan.components.map(mangled).map((c): [string, string] => [c, plan.typeOf[c]!]),
     ...plan.derived.filter((d) => used.has(d.name)).map((d): [string, string] => [d.name, d.type]),
   ];
 }
@@ -529,7 +574,7 @@ export function emitApiModule(
     apiName,
     `${plan.name}Config`,
     plan.name,
-    ...plan.components,
+    ...plan.components.map(mangled),
   ]);
   const varOf = (name: string, presence: Presence): string => {
     const key = `${name}|${presence}`;
@@ -552,7 +597,8 @@ export function emitApiModule(
   w(`import type { components } from ${JSON.stringify(options.typesImport)};`);
   w();
   w('type S = components["schemas"];');
-  for (const name of plan.components) w(`export type ${name} = S["${name}"];`);
+  for (const name of plan.components)
+    w(`export type ${mangled(name)} = S[${JSON.stringify(name)}];`);
   w();
   for (const [name, presence] of plan.usages)
     w(
@@ -638,6 +684,13 @@ export function emitApiModule(
   w("/** Every `servers` entry; the first one is `baseURL`. */");
   w(`export const contractServers = ${JSON.stringify(plan.servers)} as const;`);
   w();
+  if (hasNames(plan.names)) {
+    w(
+      "/** Names that are not TypeScript identifiers in the contract: generated name -> contract name. */",
+    );
+    w(`export const ${plan.name}Names = ${JSON.stringify(plan.names)} as const;`);
+    w();
+  }
   if (plan.extensions.length > 0) {
     w(
       "/** Vendor extensions of the contract, verbatim, by the JSON Pointer of the object that holds them. Never read by this module. */",

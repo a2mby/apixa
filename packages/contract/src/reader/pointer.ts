@@ -22,7 +22,7 @@ function parameterName(doc: unknown, parameter: unknown): string | undefined {
  * ambiguous alone (a member name may hold dots, and a parameter is shown by its name, not its index), so it is read
  * against the document: at each level the longest member name that the rest of the path continues with wins, and a
  * parameter name is looked up in the operation's `parameters`, then in the path item's. A path that leaves the document
- * keeps its remaining text as one segment per dot, which is only a fallback for a member that does not exist.
+ * names an absent member: the pointer is the nearest existing ancestor, the object that should have held it (ERR-6).
  */
 export function pointerFromDisplay(doc: unknown, path: string): string {
   if (!path.startsWith("$")) return toPointer([path]);
@@ -86,10 +86,7 @@ export function pointerFromDisplay(doc: unknown, path: string): string {
           key = candidate;
       }
     }
-    if (key === undefined) {
-      const m = /^[^.[]*/.exec(rest)!;
-      key = m[0];
-    }
+    if (key === undefined) return toPointer(segments);
     segments.push(key);
     trail.push(node);
     node = isObject(node) ? node[key] : undefined;

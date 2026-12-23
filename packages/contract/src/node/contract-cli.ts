@@ -2,7 +2,7 @@ import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { errorsOf, formatDiagnostic, type Diagnostic } from "../diagnostics.js";
 import { formatOf, loadContractBytes } from "../load.js";
 import { foreignView } from "../reader/extensions.js";
-import { validateProfile } from "../reader/profile.js";
+import { validateContract } from "../generate/plan.js";
 
 /**
  * What `apixa validate` and `apixa generate` touch outside memory. `exec` runs one program with an argument list and no
@@ -175,7 +175,7 @@ export async function runValidateCommand(
       failed = true;
       continue;
     }
-    const diagnostics = validateProfile(data, { builtins: BUILTIN_CONVENTIONS, secure: true });
+    const diagnostics = validateContract(data, { builtins: BUILTIN_CONVENTIONS, secure: true });
     print(io, diagnostics);
     if (errorsOf(diagnostics).length > 0) failed = true;
     else io.out(`${file}: valid\n`);

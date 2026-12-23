@@ -6,6 +6,7 @@ export type { ProfileCode, ProfileOptions } from "./reader/profile.js";
 export { pointerFromDisplay } from "./reader/pointer.js";
 export {
   patternProblem,
+  mangle,
   operationName,
   normalizeMediaType,
   toCorePath,
@@ -17,7 +18,7 @@ export {
 export { effectiveParameters, inspectStructure, isVendorExtension } from "./reader/checks.js";
 export { splitContract, foreignView, DIALECT_IDS } from "./reader/extensions.js";
 export type { CarriedDialect, CarriedExtension, SplitContract } from "./reader/extensions.js";
-export { planContract, emitApiModule } from "./generate/plan.js";
+export { planContract, validateContract, emitApiModule } from "./generate/plan.js";
 export type { ContractPlan, PlanOptions } from "./generate/plan.js";
 export {
   ENTITY_SCHEMA_MODE,

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BUILTIN_CONVENTIONS } from "@apixa/core";
-import { planContract } from "@apixa/contract";
+import { planContract, validateContract } from "@apixa/contract";
 import {
   PROFILE_RULES,
   errorsOf,
@@ -204,8 +204,8 @@ const CASES: [ProfileCode, string, () => any][] = [
   ],
   [
     "APX020",
-    "an operationId that is not an identifier",
-    withOp((o) => (o.operationId = "list-users")),
+    "an operationId with a character no contract name has",
+    withOp((o) => (o.operationId = "list users")),
   ],
   ["APX021", "a missing resource hint", withOp((o) => delete o["x-apixa"].resource)],
   ["APX021", "an unknown resource", withOp((o) => (o["x-apixa"].resource = "ghosts"))],
@@ -230,13 +230,13 @@ const CASES: [ProfileCode, string, () => any][] = [
   ["APX022", "an unknown builtin", withOp((o) => (o["x-apixa"].builtin = "frobnicate"))],
   [
     "APX023",
-    "a component named like a reserved word",
-    store((d) => (d.components.schemas.default = { type: "string" })),
+    "a component name with a space",
+    store((d) => (d.components.schemas["User Name"] = { type: "string" })),
   ],
   [
     "APX023",
-    "a component named like a generated identifier",
-    store((d) => (d.components.schemas.V = { type: "string" })),
+    "a component name that becomes a word Core refuses",
+    store((d) => (d.components.schemas["_-proto__"] = { type: "string" })),
   ],
   [
     "APX003",
@@ -250,10 +250,31 @@ const CASES: [ProfileCode, string, () => any][] = [
   ],
   [
     "APX023",
-    "a resource named like a reserved word",
-    store((d) => (d["x-apixa"].resources.class = { path: "/classes" })),
+    "a resource named preset, a key of Core's own operations object",
+    store((d) => (d["x-apixa"].resources.preset = { path: "/presets" })),
   ],
   ["APX023", "an unsafe operation name", withOp((o) => (o["x-apixa"].name = "constructor"))],
+  [
+    "APX025",
+    "two component names that are one TypeScript name",
+    store((d) => (d.components.schemas["Api-Error"] = d.components.schemas.Api_Error = {})),
+  ],
+  [
+    "APX085",
+    "object keywords on a schema that states no type (Ajv strict mode refuses it)",
+    store((d) => delete d.components.schemas.User.type),
+  ],
+  [
+    "APX085",
+    "a tuple with no bounds",
+    store(
+      (d) =>
+        (d.components.schemas.Pair = {
+          type: "array",
+          prefixItems: [{ type: "integer" }, { type: "integer" }],
+        }),
+    ),
+  ],
   [
     "APX024",
     "two operations with one generated name",
@@ -601,9 +622,36 @@ describe("every unsupported or unsafe construct is reported, never silently igno
 
   it("every ERROR code of the profile has at least one case (the table cannot silently shrink)", () => {
     const covered = new Set<string>(CASES.map(([code]) => code));
-    const plan: string[] = ["APX025", "APX093"]; // raised while planning: contract-plan.test.ts
+    const plan: string[] = ["APX093"]; // raised while planning: plan.test.ts
     for (const [code, [severity]] of Object.entries(PROFILE_RULES))
       if (severity === "error" && !plan.includes(code)) expect(covered, code).toContain(code);
+  });
+
+  it("a contract with any node replaced or removed is reported or read, and never throws", () => {
+    const base = JSON.parse(
+      readFileSync(new URL("./fixtures/acceptance.apixa.json", import.meta.url), "utf8"),
+    );
+    const nodes: (string | number)[][] = [];
+    const walk = (node: any, at: (string | number)[]) => {
+      if (node === null || typeof node !== "object") return;
+      for (const key of Object.keys(node)) {
+        nodes.push([...at, key]);
+        walk(node[key], [...at, key]);
+      }
+    };
+    walk(base, []);
+    expect(nodes.length).toBeGreaterThan(300);
+    for (const at of nodes)
+      for (const value of [undefined, null, [], {}, 5, "x", { $ref: "#/%zz" }]) {
+        const doc = structuredClone(base);
+        const holder = at.slice(0, -1).reduce((node, key) => node[key], doc);
+        const last = at[at.length - 1]!;
+        if (value !== undefined) holder[last] = value;
+        else if (Array.isArray(holder)) holder.splice(Number(last), 1);
+        else delete holder[last];
+        const name = `${at.join("/")} = ${JSON.stringify(value)}`;
+        expect(() => validateContract(doc, options), name).not.toThrow();
+      }
   });
 
   it("the cases are real: removing the mutation returns the clean baseline", () => {

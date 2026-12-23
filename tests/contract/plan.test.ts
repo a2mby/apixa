@@ -520,11 +520,14 @@ describe("Bugbot (re-review) #2: generated top-level names are all reserved", ()
     expect(plan).toBeUndefined();
     expect(errorsOf(diagnostics).map((d) => d.code)).toContain("APX025");
   });
-  it("a component named like a generated export is rejected", () => {
+  it("a component named like a generated export is mangled, so the module never declares a name twice (NAM-3)", () => {
     for (const name of ["contractServers", "operationMeta"]) {
       const d = structuredClone(read("store"));
       d.components.schemas[name] = { type: "string", maxLength: 3 };
-      expect(errorsOf(planContract(d, opts("store")).diagnostics).length, name).toBeGreaterThan(0);
+      const { plan } = planContract(d, opts("store"));
+      const text = emitApiModule(plan!, opts("store"));
+      expect(text).toContain(`export type ${name}_ = S["${name}"];`);
+      expect(text).not.toMatch(new RegExp(`export type ${name}\\b`));
     }
   });
   it("every fixed top-level name the module emits is in GENERATED_IDENTIFIERS", () => {
@@ -573,7 +576,10 @@ describe("Phase 1 finalization: more regression coverage", () => {
     ["minItems", { minItems: 1 }],
     ["uniqueItems", { uniqueItems: true, maxItems: 50 }],
     ["contains", { contains: { $ref: "#/components/schemas/User" } }],
-    ["prefixItems", { prefixItems: [{ $ref: "#/components/schemas/User" }] }],
+    [
+      "prefixItems",
+      { prefixItems: [{ $ref: "#/components/schemas/User" }], minItems: 1, items: false },
+    ],
   ])("a list builtin with array-level `%s` keeps its OWN response validator", (_name, extra) => {
     expect(operation(constrained(extra), "users", "getAll").response?.export).toBe(
       "listUsers_response",
@@ -605,7 +611,7 @@ describe("Phase 1 finalization: more regression coverage", () => {
     });
     expect(operation(plan, "users", "getById").response?.export).toBe("getUser_response");
   });
-  it("every identifier the module declares is reserved: contract names, components, derived validators", () => {
+  it("every identifier the module declares is reserved for contract names and mangled everywhere else", () => {
     for (const name of [
       "operationMeta",
       "securitySchemes",
@@ -623,16 +629,13 @@ describe("Phase 1 finalization: more regression coverage", () => {
       ).toContain("APX025");
       const d = structuredClone(read("store"));
       d.components.schemas[name] = { type: "string", maxLength: 3 };
-      expect(
-        errorsOf(planContract(d, opts("store")).diagnostics).length,
-        `component ${name}`,
-      ).toBeGreaterThan(0);
-      const r = structuredClone(read("store"));
-      r["x-apixa"].resources[name] = { path: "/zzz" };
-      expect(
-        errorsOf(planContract(r, opts("store")).diagnostics).length,
-        `resource ${name}`,
-      ).toBeGreaterThan(0);
+      d["x-apixa"].resources[name] = { path: "/zzz" };
+      const { plan } = planContract(d, opts("store"));
+      expect(plan!.names, name).toEqual({
+        schemas: { [`${name}_`]: name },
+        resources: { [`${name}_`]: name },
+        operations: {},
+      });
     }
   });
   it("two different names that normalize to one constant stay distinct, stable and valid", () => {

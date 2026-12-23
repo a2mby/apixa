@@ -79,7 +79,12 @@ export function collectRefs(
 }
 export function resolvePointer(doc: unknown, ref: string): { found: boolean; value?: unknown } {
   if (!ref.startsWith("#")) return { found: false };
-  const frag = decodeURIComponent(ref.slice(1));
+  let frag: string;
+  try {
+    frag = decodeURIComponent(ref.slice(1));
+  } catch {
+    return { found: false }; // a malformed percent escape names nothing
+  }
   if (frag === "") return { found: true, value: doc };
   if (!frag.startsWith("/")) return { found: false };
   let cur: unknown = doc;
@@ -111,7 +116,7 @@ export function findDanglingRefs(doc: unknown): string[] {
 const METHODS = ["get", "put", "post", "delete", "patch", "head", "options"];
 export function listOperations(doc: any): { method: string; path: string; op: any; item: any }[] {
   return Object.entries(doc.paths ?? {}).flatMap(([path, item]: [string, any]) =>
-    METHODS.filter((m) => item[m]).map((m) => ({ method: m, path, op: item[m], item })),
+    METHODS.filter((m) => isObj(item?.[m])).map((m) => ({ method: m, path, op: item[m], item })),
   );
 }
 export function checkOperationIds(doc: any): string[] {
@@ -131,129 +136,203 @@ export function checkOperationIds(doc: any): string[] {
   return out;
 }
 
-/* ---- 5. closed-world structure: only contract keys; no execution vocabulary ---- */
+/* ---- 5. closed-world structure: only contract keys, each with its OpenAPI type; no execution vocabulary ---- */
+/**
+ * The type of a field (DOC-5): never coerced. `!` marks a required field. `any` is a field that a later rule reads with
+ * its own code (`$.openapi` is `APX001`, a parameter's `in` is `APX030`, ...) or whose value is user data.
+ */
+type FieldType =
+  "any" | "string" | "string!" | "boolean" | "array" | "strings" | "object" | "object!";
+type Shape = Readonly<Record<string, FieldType>>;
+const OPERATIONS = Object.fromEntries(METHODS.map((m) => [m, "object"])) as Shape;
 const K = {
-  doc: [
-    "openapi",
-    "jsonSchemaDialect",
-    "info",
-    "servers",
-    "tags",
-    "security",
-    "paths",
-    "components",
-    "x-apixa",
-  ],
-  info: ["title", "version", "summary", "description", "license", "contact", "termsOfService"],
-  server: ["url", "description", "variables"],
-  tag: ["name", "description"],
-  pathItem: ["summary", "description", "parameters", ...METHODS],
-  operation: [
-    "operationId",
-    "tags",
-    "summary",
-    "description",
-    "deprecated",
-    "parameters",
-    "requestBody",
-    "responses",
-    "security",
-    "x-apixa",
-  ],
-  parameter: [
-    "name",
-    "in",
-    "description",
-    "required",
-    "deprecated",
-    "schema",
-    "style",
-    "explode",
-    "example",
-    "examples",
-    "$ref",
-  ],
-  requestBody: ["description", "required", "content", "$ref"],
-  media: ["schema", "example", "examples"],
-  response: ["description", "headers", "content", "$ref"],
-  header: ["description", "required", "schema", "example", "examples", "$ref"],
-  scheme: [
-    "type",
-    "description",
-    "name",
-    "in",
-    "scheme",
-    "bearerFormat",
-    "flows",
-    "openIdConnectUrl",
-  ],
-  components: ["schemas", "parameters", "responses", "requestBodies", "headers", "securitySchemes"],
-  apixa: ["profile", "resources"],
-  resource: ["path", "idKey", "envelope", "pagination"],
-  opHint: ["resource", "builtin", "name"],
-  envelope: ["unwrap"],
-  pagination: ["strategy", "params", "fields", "pageBase", "maxPageSize"],
-  pagParams: ["page", "pageSize", "cursor", "offset"],
-  pagFields: ["data", "total", "nextCursor"],
+  doc: {
+    openapi: "any",
+    jsonSchemaDialect: "any",
+    info: "any",
+    servers: "array",
+    tags: "array",
+    security: "any",
+    paths: "any",
+    components: "object",
+    "x-apixa": "any",
+  },
+  info: {
+    title: "string!",
+    version: "string!",
+    summary: "string",
+    description: "string",
+    license: "object",
+    contact: "object",
+    termsOfService: "string",
+  },
+  contact: { name: "string", url: "string", email: "string" },
+  license: { name: "string", identifier: "string", url: "string" },
+  server: { url: "string!", description: "string", variables: "object" },
+  serverVariable: { default: "string", enum: "strings", description: "string" },
+  tag: { name: "string!", description: "string" },
+  pathItem: { summary: "string", description: "string", parameters: "array", ...OPERATIONS },
+  operation: {
+    operationId: "any",
+    tags: "strings",
+    summary: "string",
+    description: "string",
+    deprecated: "boolean",
+    parameters: "array",
+    requestBody: "object",
+    responses: "object!",
+    security: "any",
+    "x-apixa": "any",
+  },
+  parameter: {
+    name: "string!",
+    in: "any",
+    description: "string",
+    required: "boolean",
+    deprecated: "boolean",
+    schema: "any",
+    style: "any",
+    explode: "boolean",
+    example: "any",
+    examples: "object",
+    $ref: "any",
+  },
+  requestBody: { description: "string", required: "boolean", content: "object", $ref: "any" },
+  media: { schema: "any", example: "any", examples: "object" },
+  response: { description: "string!", headers: "object", content: "object", $ref: "any" },
+  header: {
+    description: "string",
+    required: "boolean",
+    schema: "any",
+    example: "any",
+    examples: "object",
+    $ref: "any",
+  },
+  scheme: {
+    type: "any",
+    description: "string",
+    name: "any",
+    in: "any",
+    scheme: "any",
+    bearerFormat: "string",
+    flows: "any",
+    openIdConnectUrl: "any",
+  },
+  flow: { authorizationUrl: "any", tokenUrl: "any", refreshUrl: "any", scopes: "any" },
+  components: {
+    schemas: "object",
+    parameters: "object",
+    responses: "object",
+    requestBodies: "object",
+    headers: "object",
+    securitySchemes: "object",
+  },
+  apixa: { profile: "any", resources: "any" },
+  resource: { path: "any", idKey: "any", envelope: "any", pagination: "any" },
+  opHint: { resource: "any", builtin: "any", name: "any" },
+  envelope: { unwrap: "any" },
+  pagination: {
+    strategy: "any",
+    params: "any",
+    fields: "any",
+    pageBase: "any",
+    maxPageSize: "any",
+  },
+  pagParams: { page: "any", pageSize: "any", cursor: "any", offset: "any" },
+  pagFields: { data: "any", total: "any", nextCursor: "any" },
+} satisfies Record<string, Shape>;
+
+const isStrings = (v: unknown): boolean =>
+  Array.isArray(v) && v.every((x) => typeof x === "string");
+const FIELD_CHECKS: Record<string, [expected: string, holds: (v: unknown) => boolean]> = {
+  string: ["a string", (v) => typeof v === "string"],
+  boolean: ["a boolean", (v) => typeof v === "boolean"],
+  array: ["an array", Array.isArray],
+  strings: ["an array of strings", isStrings],
+  object: ["an object", isObj],
 };
-const SCHEMA_KEYWORDS = new Set([
-  "$schema",
-  "$ref",
-  "$defs",
-  "$comment",
-  "type",
-  "enum",
-  "const",
-  "multipleOf",
-  "maximum",
-  "exclusiveMaximum",
-  "minimum",
-  "exclusiveMinimum",
-  "maxLength",
-  "minLength",
-  "pattern",
-  "maxItems",
-  "minItems",
-  "uniqueItems",
-  "maxContains",
-  "minContains",
-  "maxProperties",
-  "minProperties",
-  "required",
-  "dependentRequired",
-  "properties",
-  "patternProperties",
-  "additionalProperties",
-  "propertyNames",
-  "unevaluatedProperties",
-  "items",
-  "prefixItems",
-  "contains",
-  "unevaluatedItems",
-  "allOf",
-  "anyOf",
-  "oneOf",
-  "not",
-  "if",
-  "then",
-  "else",
-  "dependentSchemas",
-  "format",
-  "contentEncoding",
-  "contentMediaType",
-  "contentSchema",
-  "title",
-  "description",
-  "default",
-  "deprecated",
-  "readOnly",
-  "writeOnly",
-  "examples",
-  "example",
-  "discriminator",
-  "xml",
-  "externalDocs",
-]);
+const kindOf = (v: unknown): string =>
+  v === null ? "null" : Array.isArray(v) ? "an array" : isObj(v) ? "an object" : JSON.stringify(v);
+/** Every schema keyword of the profile, with the type its value has in JSON Schema 2020-12 (DOC-5, SCH-3). */
+const JSON_TYPES = ["null", "boolean", "object", "array", "number", "string", "integer"];
+const unique = (v: unknown[]): boolean => new Set(v).size === v.length;
+const isTypeName = (v: unknown): boolean => typeof v === "string" && JSON_TYPES.includes(v);
+type ValueCheck = [expected: string, holds: (v: any) => boolean];
+const ANY: ValueCheck = ["any value", () => true];
+const TEXT: ValueCheck = ["a string", (v) => typeof v === "string"];
+const FLAG: ValueCheck = ["a boolean", (v) => typeof v === "boolean"];
+const NUMBER: ValueCheck = ["a number", (v) => typeof v === "number"];
+const COUNT: ValueCheck = ["a non-negative integer", (v) => Number.isInteger(v) && v >= 0];
+const OBJECT: ValueCheck = ["an object", isObj];
+const NAMES: ValueCheck = ["an array of unique strings", (v) => isStrings(v) && unique(v)];
+const SCHEMAS: ValueCheck = ["a non-empty array", (v) => Array.isArray(v) && v.length > 0];
+const SCHEMA_KEYWORDS: ReadonlyMap<string, ValueCheck> = new Map(
+  Object.entries({
+    $schema: ANY, // APX080
+    $ref: ANY, // APX006
+    $defs: OBJECT,
+    $comment: TEXT,
+    type: [
+      "a JSON type name or a non-empty array of unique ones",
+      (v) =>
+        isTypeName(v) || (Array.isArray(v) && v.length > 0 && v.every(isTypeName) && unique(v)),
+    ],
+    enum: SCHEMAS,
+    const: ANY,
+    multipleOf: ["a number above 0", (v) => typeof v === "number" && v > 0],
+    maximum: NUMBER,
+    exclusiveMaximum: NUMBER,
+    minimum: NUMBER,
+    exclusiveMinimum: NUMBER,
+    maxLength: COUNT,
+    minLength: COUNT,
+    pattern: TEXT,
+    maxItems: COUNT,
+    minItems: COUNT,
+    uniqueItems: FLAG,
+    maxContains: COUNT,
+    minContains: COUNT,
+    maxProperties: COUNT,
+    minProperties: COUNT,
+    required: NAMES,
+    dependentRequired: [
+      "an object of arrays of unique strings",
+      (v) => isObj(v) && Object.values(v).every(NAMES[1]),
+    ],
+    properties: OBJECT,
+    patternProperties: OBJECT,
+    additionalProperties: ANY,
+    propertyNames: ANY,
+    unevaluatedProperties: ANY,
+    items: ANY,
+    prefixItems: SCHEMAS,
+    contains: ANY,
+    unevaluatedItems: ANY,
+    allOf: SCHEMAS,
+    anyOf: SCHEMAS,
+    oneOf: SCHEMAS,
+    not: ANY,
+    if: ANY,
+    then: ANY,
+    else: ANY,
+    dependentSchemas: OBJECT,
+    format: TEXT,
+    contentEncoding: TEXT,
+    contentMediaType: TEXT,
+    contentSchema: ANY,
+    title: TEXT,
+    description: TEXT,
+    default: ANY,
+    deprecated: FLAG,
+    readOnly: FLAG,
+    writeOnly: FLAG,
+    examples: ["an array", Array.isArray],
+    example: ANY,
+    discriminator: OBJECT,
+    xml: OBJECT,
+    externalDocs: OBJECT,
+  } satisfies Record<string, ValueCheck>),
+);
 type Seg = (string | number)[];
 
 /** A vendor extension (`x-...`) found at an extension location: where it is held and what it is called. */
@@ -272,6 +351,8 @@ export interface Structure {
   readonly errors: string[];
   readonly extensions: VendorExtension[];
   readonly dialects: DialectUse[];
+  /** A field that holds other objects has the wrong JSON type: the rules that walk the document cannot run. */
+  readonly malformed: boolean;
 }
 
 /** `x-` then not `x-apixa` and not `x-apixa-...` (the prefix is reserved for the profile, EXT-4, Q-15). */
@@ -288,6 +369,7 @@ export function inspectStructure(doc: unknown): Structure {
   const errors: string[] = [];
   const extensions: VendorExtension[] = [];
   const dialects: DialectUse[] = [];
+  let malformed = false;
   const exec = new Set(EXECUTION_VOCABULARY);
   const executionKeys = (value: unknown, at: string) => {
     // Inside a vendor extension the value is opaque, but execution policy never hides there (DOC-4, Q-13).
@@ -302,15 +384,39 @@ export function inspectStructure(doc: unknown): Structure {
     extensions.push({ segments: [...seg, k] });
     executionKeys(o[k], `${at}.${k}`);
   };
-  const keys = (o: unknown, allowed: string[], at: string, seg: Seg, extensionLocation = false) => {
+  /** The declared fields of `shape` have their type and the required ones are present (DOC-5). */
+  const types = (o: Obj, shape: Shape, at: string) => {
+    for (const [k, type] of Object.entries(shape)) {
+      const required = type.endsWith("!");
+      if (!Object.hasOwn(o, k)) {
+        if (required) errors.push(`${at}.${k}: ${k} is required`);
+        continue;
+      }
+      const check = FIELD_CHECKS[required ? type.slice(0, -1) : type];
+      if (!check || check[1](o[k])) continue;
+      if (/^(array|object)/.test(type)) malformed = true;
+      errors.push(
+        `${at}.${k}: ${k} must be ${check[0]} (got ${kindOf(o[k])}); a value is never coerced`,
+      );
+    }
+  };
+  const keys = (o: unknown, shape: Shape, at: string, seg: Seg, extensionLocation = false) => {
     if (!isObj(o)) {
       errors.push(`${at}: expected object`);
       return false;
     }
+    if (shape.$ref !== undefined && o.$ref !== undefined) {
+      for (const k of Object.keys(o))
+        if (k !== "$ref")
+          errors.push(
+            `${at}.${k}: a $ref object takes no other field, ${k} would be ignored (PAR-6)`,
+          );
+      return true;
+    }
+    types(o, shape, at);
     for (const k of Object.keys(o)) {
-      if (allowed.includes(k)) continue;
-      // a Reference Object takes no siblings, extensions included (PAR-6)
-      if (extensionLocation && isVendorExtension(k) && o.$ref === undefined) {
+      if (Object.hasOwn(shape, k)) continue;
+      if (extensionLocation && isVendorExtension(k)) {
         record(o, k, at, seg);
         continue;
       }
@@ -320,11 +426,12 @@ export function inspectStructure(doc: unknown): Structure {
     }
     return true;
   };
-  /** An object the profile does not read (contact, license, a server variable, OAuth flows, schema annotations): only the reserved names are refused. */
-  const carried = (o: unknown, at: string) => {
+  /** An annotation object of a schema (`xml`, `externalDocs`, `discriminator`), which the profile does not read: its extensions are recorded and the reserved names are refused. */
+  const carried = (o: unknown, at: string, seg: Seg) => {
     if (!isObj(o)) return;
     for (const k of Object.keys(o))
       if (isReserved(k)) errors.push(`${at}.${k}: unknown key not allowed in a contract`);
+      else if (isVendorExtension(k)) record(o, k, at, seg);
   };
   const map = (
     o: unknown,
@@ -357,7 +464,13 @@ export function inspectStructure(doc: unknown): Structure {
           );
         continue;
       }
-      if (["externalDocs", "xml", "discriminator"].includes(k)) carried(v, `${at}.${k}`);
+      const [expected, holds] = SCHEMA_KEYWORDS.get(k)!;
+      if (!holds(v)) {
+        errors.push(`${at}.${k}: ${k} must be ${expected} (got ${kindOf(v)})`);
+        continue;
+      }
+      if (["externalDocs", "xml", "discriminator"].includes(k))
+        carried(v, `${at}.${k}`, [...seg, k]);
       if (NAME_MAPS.has(k)) map(v, `${at}.${k}`, [...seg, k], (x, a, g) => schema(x, a, g, false));
       else if (
         [
@@ -375,8 +488,8 @@ export function inspectStructure(doc: unknown): Structure {
         ].includes(k)
       )
         schema(v, `${at}.${k}`, [...seg, k], false);
-      else if (["allOf", "anyOf", "oneOf", "prefixItems"].includes(k) && Array.isArray(v))
-        v.forEach((x, i) => schema(x, `${at}.${k}[${i}]`, [...seg, k, i], false));
+      else if (["allOf", "anyOf", "oneOf", "prefixItems"].includes(k))
+        (v as unknown[]).forEach((x, i) => schema(x, `${at}.${k}[${i}]`, [...seg, k, i], false));
     }
   };
   const content = (c: unknown, at: string, seg: Seg) =>
@@ -402,7 +515,7 @@ export function inspectStructure(doc: unknown): Structure {
       content((b as Obj).content, `${at}.content`, [...seg, "content"]);
   };
   const d = doc as Obj;
-  if (!keys(d, K.doc, "$", [], true)) return { errors, extensions, dialects };
+  if (!keys(d, K.doc, "$", [], true)) return { errors, extensions, dialects, malformed: true };
   if (d.jsonSchemaDialect !== undefined)
     dialects.push({
       segments: ["jsonSchemaDialect"],
@@ -411,46 +524,53 @@ export function inspectStructure(doc: unknown): Structure {
       root: true,
     });
   if (keys(d.info, K.info, "$.info", ["info"], true)) {
-    carried((d.info as Obj).contact, "$.info.contact");
-    carried((d.info as Obj).license, "$.info.license");
+    const { contact, license } = d.info as Obj;
+    if (isObj(contact)) keys(contact, K.contact, "$.info.contact", ["info", "contact"], true);
+    if (isObj(license)) keys(license, K.license, "$.info.license", ["info", "license"], true);
   }
-  (d.servers as unknown[] | undefined)?.forEach((s, i) => {
-    if (keys(s, K.server, `$.servers[${i}]`, ["servers", i], true) && isObj((s as Obj).variables))
-      map((s as Obj).variables, `$.servers[${i}].variables`, ["servers", i, "variables"], (v, a) =>
-        carried(v, a),
+  // A field of the wrong type is already reported by `keys`: it is read as absent here.
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  list(d.servers).forEach((s, i) => {
+    if (keys(s, K.server, `$.servers[${i}]`, ["servers", i], true))
+      map(
+        (s as Obj).variables,
+        `$.servers[${i}].variables`,
+        ["servers", i, "variables"],
+        (v, a, g) => keys(v, K.serverVariable, a, g, true),
       );
   });
-  (d.tags as unknown[] | undefined)?.forEach((t, i) =>
-    keys(t, K.tag, `$.tags[${i}]`, ["tags", i], true),
-  );
+  list(d.tags).forEach((t, i) => keys(t, K.tag, `$.tags[${i}]`, ["tags", i], true));
   map(
     d.paths,
     "$.paths",
     ["paths"],
     (item, at, seg) => {
       if (!keys(item, K.pathItem, at, seg, true)) return;
-      (((item as Obj).parameters as unknown[]) ?? []).forEach((p, i) =>
+      list((item as Obj).parameters).forEach((p, i) =>
         param(p, `${at}.parameters[${i}]`, [...seg, "parameters", i]),
       );
       for (const m of METHODS) {
         const op = (item as Obj)[m];
-        if (!op) continue;
+        if (!isObj(op)) continue;
         const a = `${at}.${m}`;
         const g = [...seg, m];
-        if (!keys(op, K.operation, a, g, true)) continue;
-        const o = op as Obj;
-        ((o.parameters as unknown[]) ?? []).forEach((p, i) =>
+        keys(op, K.operation, a, g, true);
+        const o = op;
+        list(o.parameters).forEach((p, i) =>
           param(p, `${a}.parameters[${i}]`, [...g, "parameters", i]),
         );
         if (o.requestBody) body(o.requestBody, `${a}.requestBody`, [...g, "requestBody"]);
+        if (isObj(o.responses) && !Object.keys(o.responses).some((k) => !k.startsWith("x-")))
+          errors.push(`${a}.responses: an operation needs at least one response`);
         map(o.responses, `${a}.responses`, [...g, "responses"], response, true);
-        if (o["x-apixa"]) keys(o["x-apixa"], K.opHint, `${a}.x-apixa`, [...g, "x-apixa"]);
+        if (o["x-apixa"] !== undefined)
+          keys(o["x-apixa"], K.opHint, `${a}.x-apixa`, [...g, "x-apixa"]);
       }
     },
     true,
   );
-  if (d.components) {
-    const c = d.components as Obj;
+  if (isObj(d.components)) {
+    const c = d.components;
     if (keys(c, K.components, "$.components", ["components"], true)) {
       const at = (name: string) => [`$.components.${name}`, ["components", name]] as const;
       map(c.schemas, at("schemas")[0], [...at("schemas")[1]], (s, a, g) => schema(s, a, g, true));
@@ -460,34 +580,40 @@ export function inspectStructure(doc: unknown): Structure {
       map(c.headers, at("headers")[0], [...at("headers")[1]], header);
       map(c.securitySchemes, at("securitySchemes")[0], [...at("securitySchemes")[1]], (s, a, g) => {
         if (!keys(s, K.scheme, a, g, true)) return;
-        const flows = (s as Obj).flows;
-        carried(flows, `${a}.flows`);
-        if (isObj(flows)) map(flows, `${a}.flows`, [...g, "flows"], (f, fa) => carried(f, fa));
+        map(
+          (s as Obj).flows,
+          `${a}.flows`,
+          [...g, "flows"],
+          (f, fa, fg) => keys(f, K.flow, fa, fg, true),
+          true,
+        );
       });
     }
   }
-  if (d["x-apixa"] && keys(d["x-apixa"], K.apixa, "$.x-apixa", ["x-apixa"]))
+  if (isObj(d["x-apixa"]) && keys(d["x-apixa"], K.apixa, "$.x-apixa", ["x-apixa"]))
     map(
       (d["x-apixa"] as Obj).resources,
       "$.x-apixa.resources",
       ["x-apixa", "resources"],
       (r, a, g) => {
-        if (!keys(r, K.resource, a, g)) return;
-        const x = r as Obj;
-        if (x.envelope) keys(x.envelope, K.envelope, `${a}.envelope`, [...g, "envelope"]);
+        // A definition, envelope or pagination that is not an object is reported by the resource rules (APX071).
+        if (!isObj(r)) return;
+        keys(r, K.resource, a, g);
+        const x = r;
+        if (isObj(x.envelope)) keys(x.envelope, K.envelope, `${a}.envelope`, [...g, "envelope"]);
         if (
-          x.pagination &&
+          isObj(x.pagination) &&
           keys(x.pagination, K.pagination, `${a}.pagination`, [...g, "pagination"])
         ) {
-          const pg = x.pagination as Obj;
-          if (pg.params)
+          const pg = x.pagination;
+          if (isObj(pg.params))
             keys(pg.params, K.pagParams, `${a}.pagination.params`, [...g, "pagination", "params"]);
-          if (pg.fields)
+          if (isObj(pg.fields))
             keys(pg.fields, K.pagFields, `${a}.pagination.fields`, [...g, "pagination", "fields"]);
         }
       },
     );
-  return { errors, extensions, dialects };
+  return { errors, extensions, dialects, malformed };
 }
 
 /** The errors only (kept for callers that need nothing else). */

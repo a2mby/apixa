@@ -1,0 +1,443 @@
+{
+  "openapi": "3.1.1",
+  "jsonSchemaDialect": "https://spec.openapis.org/oas/3.1/dialect/base",
+  "info": {
+    "title": "Acceptance",
+    "version": "1.0",
+    "description": "Every approved construct the three examples do not use (WP-8).",
+    "contact": {
+      "name": "API team",
+      "x-acme-team": "core"
+    },
+    "license": {
+      "name": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://acceptance.test/v1"
+    }
+  ],
+  "tags": [
+    {
+      "name": "accounts",
+      "x-acme-order": 1
+    }
+  ],
+  "paths": {
+    "/user-accounts": {
+      "get": {
+        "operationId": "list-users",
+        "tags": ["accounts"],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "string",
+                "maxLength": 10
+              }
+            }
+          },
+          {
+            "name": "page-size",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The accounts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "$ref": "#/components/schemas/User.Account"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Any error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/class"
+                }
+              }
+            }
+          }
+        },
+        "x-apixa": {
+          "resource": "user-accounts",
+          "builtin": "getAll"
+        },
+        "x-acme-gateway": {
+          "route": "a",
+          "nested": [
+            1,
+            {
+              "b": null
+            }
+          ]
+        }
+      },
+      "post": {
+        "operationId": "user.create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/New-Account"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User.Account"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Taken.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["taken"],
+                  "properties": {
+                    "taken": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Other client errors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/class"
+                }
+              }
+            }
+          }
+        },
+        "x-apixa": {
+          "resource": "user-accounts",
+          "builtin": "create"
+        }
+      }
+    },
+    "/user-accounts/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "get",
+        "responses": {
+          "200": {
+            "description": "One account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User.Account"
+                }
+              }
+            }
+          }
+        },
+        "x-apixa": {
+          "resource": "user-accounts",
+          "builtin": "getById"
+        }
+      },
+      "delete": {
+        "operationId": "delete-user",
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "404": {
+            "description": "No such account, and no body."
+          },
+          "409": {
+            "description": "In use.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/class"
+                }
+              }
+            }
+          }
+        },
+        "x-apixa": {
+          "resource": "user-accounts",
+          "builtin": "delete"
+        }
+      }
+    },
+    "/user-accounts/{id}/notes": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "2fa.note",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Noted."
+          }
+        },
+        "x-apixa": {
+          "resource": "user-accounts",
+          "name": "add-note"
+        }
+      },
+      "delete": {
+        "operationId": "purge.notes",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["before"],
+                "properties": {
+                  "before": {
+                    "type": "string",
+                    "maxLength": 30
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Purged."
+          }
+        },
+        "x-apixa": {
+          "resource": "user-accounts",
+          "name": "class"
+        }
+      }
+    },
+    "/things": {
+      "get": {
+        "operationId": "v1.list_things",
+        "responses": {
+          "200": {
+            "description": "The things.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 50,
+                  "items": {
+                    "$ref": "#/components/schemas/S"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-apixa": {
+          "resource": "v1.things"
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "User.Account": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "required": ["accountId", "name", "tier", "closedAt"],
+        "properties": {
+          "accountId": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "tier": {
+            "$ref": "#/components/schemas/2nd-tier"
+          },
+          "closedAt": {
+            "type": ["string", "null"],
+            "maxLength": 40
+          },
+          "nickname": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false,
+        "x-acme-table": "accounts"
+      },
+      "New-Account": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "tier": {
+            "$ref": "#/components/schemas/2nd-tier"
+          }
+        },
+        "additionalProperties": false
+      },
+      "2nd-tier": {
+        "type": "string",
+        "enum": ["free", "paid"]
+      },
+      "class": {
+        "type": "object",
+        "required": ["code"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 40
+          }
+        },
+        "additionalProperties": false
+      },
+      "S": {
+        "type": "object",
+        "required": ["pair"],
+        "properties": {
+          "pair": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "maxLength": 5
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "minItems": 2,
+            "items": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "machine": {
+        "type": "oauth2",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "https://acceptance.test/token",
+            "scopes": {
+              "accounts:read": "Read accounts"
+            },
+            "x-acme-audience": "machines"
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "machine": ["accounts:read"]
+    }
+  ],
+  "x-apixa": {
+    "profile": "1.0.0",
+    "resources": {
+      "user-accounts": {
+        "path": "/user-accounts",
+        "idKey": "accountId"
+      },
+      "v1.things": {
+        "path": "/things",
+        "envelope": {
+          "unwrap": "data.items"
+        },
+        "pagination": {
+          "strategy": "cursor",
+          "params": {
+            "cursor": "after"
+          },
+          "fields": {
+            "data": "items",
+            "nextCursor": "next"
+          },
+          "maxPageSize": 50
+        }
+      }
+    }
+  },
+  "x-acme-owner": {
+    "team": "accounts"
+  }
+}
