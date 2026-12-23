@@ -110,4 +110,16 @@ describe("SCH-10: the reader and Ajv strict mode agree", () => {
     expect(ajvAccepts(schema)).toBe(false);
     expect(readerCodes(schema)).toContain("APX085");
   });
+  it("never runs a pattern that the ReDoS guard refuses", () => {
+    const started = performance.now();
+    expect(
+      readerCodes({
+        type: "object",
+        propertyNames: { maxLength: 50 },
+        properties: { [`${"a".repeat(40)}!`]: { type: "boolean" } },
+        patternProperties: { "^(a+)+$": { type: "boolean" } },
+      }),
+    ).toEqual(["APX083"]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });

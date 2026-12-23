@@ -1,0 +1,86 @@
+// A contract is self-contained (SCH-4): nothing in it may make validating or generating read a file or a URL.
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BUILTIN_CONVENTIONS } from "@apixa/core";
+import { validateProfile } from "@apixa/contract";
+import { generateClient } from "@apixa/contract/node";
+
+const minimal = (): any =>
+  JSON.parse(
+    readFileSync(
+      new URL("../../docs/contracts/examples/minimal.apixa.json", import.meta.url),
+      "utf8",
+    ),
+  );
+const requests: string[] = [];
+const server = createServer((request, response) => {
+  requests.push(request.url!);
+  response.end('{"type":"string"}');
+});
+beforeAll(() => new Promise<void>((done) => server.listen(0, "127.0.0.1", done)));
+afterAll(() => new Promise((done) => server.close(done)));
+const external = () => ({ $ref: `http://127.0.0.1:${(server.address() as AddressInfo).port}/x` });
+
+const parameter = () => ({ name: "q", in: "query", schema: external() });
+const REJECTED: Record<string, (doc: any) => void> = {
+  "a path-level parameter that every operation overrides": (doc) => {
+    const item = doc.paths["/users"];
+    item.parameters = [parameter()];
+    item.get.parameters = [{ name: "q", in: "query", schema: { type: "string" } }];
+  },
+  "a component parameter that every operation overrides": (doc) => {
+    doc.components.parameters = { Q: parameter() };
+    const item = doc.paths["/users"];
+    item.parameters = [{ $ref: "#/components/parameters/Q" }];
+    item.get.parameters = [{ name: "q", in: "query", schema: { type: "string" } }];
+  },
+  "a parameter of a path without operations": (doc) => {
+    doc.paths["/empty"] = { parameters: [parameter()] };
+  },
+};
+const user = (doc: any) => doc.components.schemas.User;
+const DATA: Record<string, (doc: any) => void> = {
+  "a schema example": (doc) => (user(doc).example = external()),
+  "schema examples": (doc) => (user(doc).examples = [external()]),
+  "a schema default": (doc) => (user(doc).default = external()),
+  "a const": (doc) => (user(doc).properties.k = { const: external() }),
+  "an enum": (doc) => (user(doc).properties.k = { enum: [external()] }),
+  "a media type example": (doc) =>
+    (doc.paths["/users"].get.responses["200"].content["application/json"].example = external()),
+  "a media type example object": (doc) =>
+    (doc.paths["/users"].get.responses["200"].content["application/json"].examples = {
+      one: external(),
+    }),
+  "the value of an example object": (doc) =>
+    (doc.paths["/users"].get.responses["200"].content["application/json"].examples = {
+      one: { value: external() },
+    }),
+  "a parameter example": (doc) =>
+    (doc.paths["/users"].get.parameters = [
+      { name: "q", in: "query", schema: { type: "string" }, example: external() },
+    ]),
+  "a vendor extension": (doc) => (user(doc)["x-vendor"] = external()),
+};
+
+describe("a contract never makes Apixa fetch anything", () => {
+  it.each(Object.entries(REJECTED))("%s is checked, so its external $ref is refused", (_, edit) => {
+    const doc = minimal();
+    edit(doc);
+    expect(validateProfile(doc, { builtins: BUILTIN_CONVENTIONS }).map((d) => d.code)).toContain(
+      "APX006",
+    );
+  });
+
+  it.each(Object.entries({ ...REJECTED, ...DATA }))(
+    "%s: generating sends no request",
+    async (name, edit) => {
+      const doc = minimal();
+      edit(doc);
+      const { files } = await generateClient(doc, { name: "probe" });
+      if (name in DATA) expect(files.size).toBeGreaterThan(0);
+      expect(requests.splice(0)).toEqual([]);
+    },
+  );
+});

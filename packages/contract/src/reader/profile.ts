@@ -22,7 +22,8 @@ import {
 import type { Diagnostic } from "../diagnostics.js";
 import { pointerFromDisplay } from "./pointer.js";
 import { DIALECT_IDS, splitContract } from "./extensions.js";
-import { typingProblems } from "./typing.js";
+import { patternProblem, typingProblems } from "./typing.js";
+export { patternProblem } from "./typing.js";
 
 type Obj = Record<string, any>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -300,23 +301,6 @@ export function normalizeMediaType(key: string): string | undefined {
     .map((s) => s.trim());
   if (params.some((p) => p !== "charset=utf-8")) return undefined;
   return type;
-}
-
-/** Static ReDoS heuristic. Best effort, NOT a proof: nested quantifiers and overlong patterns are refused. */
-export function patternProblem(pattern: string): string | undefined {
-  if (pattern.length > 256) return `longer than 256 characters (${pattern.length})`;
-  try {
-    new RegExp(pattern, "u");
-  } catch (error) {
-    return `not a valid ECMAScript regular expression with the u flag (${(error as Error).message})`;
-  }
-  if (
-    /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*]|\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\{\d*,\d*\}/.test(
-      pattern,
-    )
-  )
-    return "nested quantifier (a quantified group containing a quantifier), the classic catastrophic-backtracking shape";
-  return undefined;
 }
 
 const SCHEMA_SUBSCHEMA_KEYS = [
@@ -792,12 +776,15 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
   const unenforced = (schema: Obj | undefined, allowed: Set<string>): string[] =>
     Object.keys(schema ?? {}).filter((k) => !allowed.has(k) && !DESCRIPTIVE.has(k));
 
+  /** The parameters, bodies and responses an operation's checks reached; the rest are checked at the end. */
+  const checked = new Set<Obj>();
   /** `use` is the operation that applies the parameter; without it, only the rules of the parameter itself run. */
   const checkParameter = (
     p: Obj,
     pAt: string,
     use?: { method: string; path: string; templateNames: Set<string> },
   ): void => {
+    checked.add(p);
     if (!["path", "query", "header"].includes(p.in)) {
       report(
         "APX030",
@@ -896,6 +883,7 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
   };
 
   const checkBody = (body: Obj, at: string): void => {
+    checked.add(body);
     if (isObj(body.content)) {
       const entries = Object.entries(body.content as Obj);
       if (entries.length !== 1) {
@@ -930,6 +918,7 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
 
   /** Checks one response and returns its shape, to compare the success responses of an operation. */
   const checkResponse = (resp: Obj, rAt: string): string => {
+    checked.add(resp);
     if (isObj(resp.headers) && Object.keys(resp.headers).length)
       report(
         "APX090",
@@ -1197,17 +1186,13 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
     if (!usedResources.has(name))
       report("APX072", `$.x-apixa.resources.${name}`, `resource ${name} has no operation`);
 
-  /* components: the ones an operation uses are checked where they are used; every other one is checked here (CMP-9) */
-  const used = new Set(
-    listOperations(doc)
-      .flatMap(({ op, item }) => [
-        ...(item.parameters ?? []),
-        ...(op.parameters ?? []),
-        op.requestBody,
-        ...Object.values(op.responses ?? {}),
-      ])
-      .map((node) => resolveObjectRef(doc, node)),
-  );
+  /* what no operation uses: overridden path-level parameters, and the other components (CMP-9) */
+  for (const [path, item] of Object.entries(doc.paths as Obj))
+    if (isObj(item))
+      ((item.parameters ?? []) as unknown[]).forEach((p, i) => {
+        if (isObj(p) && p.$ref === undefined && !checked.has(p))
+          checkParameter(p, `$.paths.${path}.parameters[${i}]`);
+      });
   const each = (
     kind: "parameters" | "headers" | "responses" | "requestBodies",
     refKind: keyof typeof refKinds,
@@ -1216,7 +1201,7 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
     for (const [name, c] of Object.entries((components[kind] ?? {}) as Obj)) {
       const at = `$.components.${kind}.${name}`;
       if (isObj(c) && c.$ref !== undefined) checkObjectRef(c, refKind, at);
-      else if (isObj(c) && !used.has(c)) check(c, at);
+      else if (isObj(c) && !checked.has(c)) check(c, at);
     }
   };
   each("responses", "response", checkResponse);

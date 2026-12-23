@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { diagnostic, errorsOf, type Diagnostic } from "../diagnostics.js";
 import { emitApiModule, planContract, schemaSet, validatorTypes } from "../generate/plan.js";
+import { resolvePointer } from "../reader/checks.js";
 import { splitContract } from "../reader/extensions.js";
 
 export interface GenerateOptions {
@@ -21,6 +22,18 @@ export interface GeneratedFiles {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * A copy in which no `$ref` leads out of the contract. The reader refuses such a reference (APX006), so one that is
+ * left is example data, which `openapi-typescript` would still follow: it would read the file or fetch the URL.
+ */
+function selfContained(node: unknown, root: unknown = node): unknown {
+  if (Array.isArray(node)) return node.map((item) => selfContained(item, root));
+  if (typeof node !== "object" || node === null) return node;
+  const { $ref } = node as { $ref?: unknown };
+  if (typeof $ref === "string" && !resolvePointer(root, $ref).found) return {};
+  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, selfContained(v, root)]));
+}
 
 /**
  * The adapter source is emitted next to the client, so a generated client depends only on `apixa`. It is read from the
@@ -111,7 +124,7 @@ export async function generateClient(
   });
   let types: string;
   try {
-    types = openapiTS.astToString(await openapiTS.default(structuredClone(view) as never));
+    types = openapiTS.astToString(await openapiTS.default(selfContained(view) as never));
   } catch (cause) {
     return refused("openapi-typescript cannot read the contract", cause);
   }
@@ -127,19 +140,24 @@ export async function generateClient(
     opts: Record<string, unknown>;
     addKeyword(definition: { keyword: string }): unknown;
   };
-  const ajv = new Ajv2020({
-    // first error only (Ajv's default): `allErrors` is not offered until ADR 013 D-1 to D-4 are decided
-    allErrors: false,
-    ownProperties: true,
-    strict: true,
-    strictTypes: true,
-    strictTuples: true,
-    strictRequired: false,
-    allowUnionTypes: true,
-    multipleOfPrecision: 8,
-    schemas,
-    code: { source: true, esm: true, optimize: 1 },
-  });
+  let ajv: InstanceType<typeof Ajv2020>;
+  try {
+    ajv = new Ajv2020({
+      // first error only (Ajv's default): `allErrors` is not offered until ADR 013 D-1 to D-4 are decided
+      allErrors: false,
+      ownProperties: true,
+      strict: true,
+      strictTypes: true,
+      strictTuples: true,
+      strictRequired: false,
+      allowUnionTypes: true,
+      multipleOfPrecision: 8,
+      schemas,
+      code: { source: true, esm: true, optimize: 1 },
+    });
+  } catch (cause) {
+    return refused("Ajv cannot read a schema", cause);
+  }
   (formats.default as unknown as (instance: unknown, options: { mode: string }) => void)(ajv, {
     mode: "full",
   });

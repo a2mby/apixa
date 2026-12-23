@@ -2,6 +2,23 @@
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** Static ReDoS heuristic. Best effort, NOT a proof: nested quantifiers and overlong patterns are refused. */
+export function patternProblem(pattern: string): string | undefined {
+  if (pattern.length > 256) return `longer than 256 characters (${pattern.length})`;
+  try {
+    new RegExp(pattern, "u");
+  } catch (error) {
+    return `not a valid ECMAScript regular expression with the u flag (${(error as Error).message})`;
+  }
+  if (
+    /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*]|\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)\{\d*,\d*\}/.test(
+      pattern,
+    )
+  )
+    return "nested quantifier (a quantified group containing a quantifier), the classic catastrophic-backtracking shape";
+  return undefined;
+}
+
 /** Keywords that apply only to a value of one of these JSON types. */
 const APPLIES_TO: Readonly<Record<string, readonly string[]>> = {
   ...Object.fromEntries(
@@ -108,12 +125,8 @@ export function typingProblems(
   }
   if (isObj(schema.properties) && isObj(schema.patternProperties))
     for (const pattern of Object.keys(schema.patternProperties)) {
-      let regex: RegExp;
-      try {
-        regex = new RegExp(pattern, "u");
-      } catch {
-        continue; // APX083
-      }
+      if (patternProblem(pattern) !== undefined) continue; // APX083: never run a pattern the guard refuses
+      const regex = new RegExp(pattern, "u");
       for (const name of Object.keys(schema.properties))
         if (regex.test(name))
           report(
