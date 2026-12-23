@@ -60,12 +60,28 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
   live. Encoding cannot help: `%2e%2e` is a dot segment too. A value that only contains dots among
   other characters (`...`, `v1.2`, `a%2e%2eb`) is encoded and sent as before (#172). Tests now pin
   that a literal `{id}`, `:id` or `%2e%2e` inside a value is encoded, never interpreted (#173).
+- **An `idKey` of `__proto__`, `constructor` or `prototype` is a `ConfigError`.** For a resource and for a
+  `mock`. The mock store read the inherited member as the identity of every record, and `create` failed.
+- **`apixa validate` and `apixa generate` follow every rule of the contract specification.** `validate` now
+  reports what used to crash the planner (a missing `responses`) or fail inside a generator tool (a keyword
+  without its `type`: `APX085`). New rejections, each with a code and a pointer: a missing or numeric
+  `info.title` or `info.version`, a value of the wrong type (`required: "yes"`), a response without
+  `description`, a field beside an object `$ref`, `builtin` together with `name`, a body on `delete`, a
+  missing `x-apixa.profile`, an unknown OAuth flow, an invalid `envelope` or `pagination` value, a nullable
+  query parameter, and any broken rule in a component that no operation uses. `apixa export` checks its
+  document with the same reader, so it refuses a nullable query parameter too (`APX308`).
+- **Generating never reads a file or a URL that a contract names.** `openapi-typescript` followed an external
+  `$ref` in example data or in an overridden path parameter, an `externalValue` and a
+  `discriminator.mapping`. A reference is now refused, and example data is not followed.
 - **Generated clients import `apixa`.** The client module and adapter that the contract generator
   writes imported the private `@apixa/core`; they import the published `apixa` (the adapter imports
   nothing).
 
 ### Added
 
+- **Contract names that are not TypeScript identifiers.** `list-users`, `v1.items` and `class` are accepted
+  and become `list_users`, `v1_items` and `class_` in the generated client. The wire keeps the contract's
+  names, `<name>Names` maps each changed name to its original, and two names that become one are an error.
 - **`apixa validate` and `apixa generate`.** Two more commands of the `apixa` bin, beside `export`.
   `apixa validate <contract>...` checks `.yaml`, `.yml` or `.json` OpenAPI contracts against the Apixa
   profile. `apixa generate <contract> [-o <dir>] [--name <identifier>]` writes a typed client

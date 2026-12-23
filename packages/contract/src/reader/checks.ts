@@ -119,22 +119,6 @@ export function listOperations(doc: any): { method: string; path: string; op: an
     METHODS.filter((m) => isObj(item?.[m])).map((m) => ({ method: m, path, op: item[m], item })),
   );
 }
-export function checkOperationIds(doc: any): string[] {
-  const seen = new Map<string, string>();
-  const out: string[] = [];
-  for (const { method, path, op } of listOperations(doc)) {
-    if (typeof op.operationId !== "string" || op.operationId === "") {
-      out.push(`${method.toUpperCase()} ${path}: missing operationId`);
-      continue;
-    }
-    if (seen.has(op.operationId))
-      out.push(
-        `duplicate operationId "${op.operationId}" (${seen.get(op.operationId)} and ${method.toUpperCase()} ${path})`,
-      );
-    else seen.set(op.operationId, `${method.toUpperCase()} ${path}`);
-  }
-  return out;
-}
 
 /* ---- 5. closed-world structure: only contract keys, each with its OpenAPI type; no execution vocabulary ---- */
 /**

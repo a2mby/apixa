@@ -2,7 +2,7 @@
 
 > **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** Every rule of the specification, traced to what proves it. A test (`tests/contract-spike/spec-conformance.test.ts`) runs the behaviors against `@apixa/contract` and fails if a rule exists in the specification and not here, if the tags disagree, or if a diagnostic code is undocumented. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 ([Approved decisions](#approved-decisions)); an evidence tag says what proves a rule, never whether it is approved.
 
-**258 rules:** 113 `E` enforced with a diagnostic · 63 `T` pinned by a test · 14 `P` probed once · 68 `D` definitions and decisions · 0 `F` future requirements (23 gaps, all closed).
+**258 rules:** 113 `E` enforced with a diagnostic · 64 `T` pinned by a test · 13 `P` probed once · 68 `D` definitions and decisions · 0 `F` future requirements (23 gaps, all closed).
 
 ## Legend
 
@@ -127,16 +127,16 @@ Everything from CP to AR runs the Phase 1 spike and stays as its record; the pac
 
 ### Validation behavior
 
-| ID    | Tag | In  | Rule                                                                                                                                                   | Evidence                                                  |
-| ----- | --- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- |
-| VAL-1 | T   | SR  | Validators are generated at build time as standalone code with no `eval` and no `new Function`, and they run with code generation from strings disa... | JV, AS (self-contained, no eval)                          |
-| VAL-2 | T   | SR  | A validator MUST be a pure check.                                                                                                                      | AS, PL (ownProperties; coercion refused)                  |
-| VAL-3 | T   | SR  | A validator MUST stop at the first failure (_fail fast_).                                                                                              | AS (allErrors off; 100k-item benchmark)                   |
-| VAL-4 | T   | SR  | The Standard Schema adapter reports at most 100 issues (`maxIssues`), de-duplicates identical `(path, message)` pairs, and returns the original val... | AS (maxIssues 100)                                        |
-| VAL-5 | T   | SR  | Validation fails closed on hostile nesting: a recursive schema validated against a payload nested thousands of levels deep overflows the stack; the... | AS (8000-level response through Core)                     |
-| VAL-6 | D   | SR  | The contract is trusted build input, like source code.                                                                                                 | ADR9 §4                                                   |
-| VAL-7 | T   | SR  | Where a schema is checked is fixed by Core and not chosen by the contract: `schema.body` and `schema.query` see the client-shaped data before the r... | CV, wire-vs-client tests                                  |
-| VAL-8 | P   | SR  | The committed Store validators were also run once, outside CI (`tools/verify-runtimes.mjs`, 2026-12-13), in Chromium 159 under a Content-Security-P... | spike README, tools/verify-runtimes.mjs (one-off, not CI) |
+| ID    | Tag | In  | Rule                                                                                                                                                   | Evidence                                                |
+| ----- | --- | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| VAL-1 | T   | SR  | Validators are generated at build time as standalone code with no `eval` and no `new Function`, and they run with code generation from strings disa... | JV, AS (self-contained, no eval)                        |
+| VAL-2 | T   | SR  | A validator MUST be a pure check.                                                                                                                      | AS, PL (ownProperties; coercion refused)                |
+| VAL-3 | T   | SR  | A validator MUST stop at the first failure (_fail fast_).                                                                                              | AS (allErrors off; 100k-item benchmark)                 |
+| VAL-4 | T   | SR  | The Standard Schema adapter reports at most 100 issues (`maxIssues`), de-duplicates identical `(path, message)` pairs, and returns the original val... | AS (maxIssues 100)                                      |
+| VAL-5 | T   | SR  | Validation fails closed on hostile nesting: a recursive schema validated against a payload nested thousands of levels deep overflows the stack; the... | AS (8000-level response through Core)                   |
+| VAL-6 | D   | SR  | The contract is trusted build input, like source code.                                                                                                 | ADR9 §4                                                 |
+| VAL-7 | T   | SR  | Where a schema is checked is fixed by Core and not chosen by the contract: `schema.body` and `schema.query` see the client-shaped data before the r... | CV, wire-vs-client tests                                |
+| VAL-8 | T   | SR  | The generated client runs with code generation from strings disabled in Chromium under a CSP, the Vercel Edge Runtime and workerd.                     | `scripts/verify-browser.mjs`, `scripts/verify-edge.mjs` |
 
 ### Generated types
 

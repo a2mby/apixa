@@ -65,7 +65,8 @@ apixa generate <contract> [-o <dir>] [--name <identifier>] [--allow-unbounded] [
 
 A contract is OpenAPI 3.1 in the Apixa profile, as `.yaml`, `.yml` or `.json`; the format comes from the extension and is
 never guessed from the contents (YAML needs the optional peer `yaml`). `validate` prints each file's diagnostics with their
-code and JSON pointer, then `<file>: valid`, and exits 1 when any file has an error.
+code and JSON pointer, then `<file>: valid`, and exits 1 when any file has an error. It runs the same checks as `generate`,
+so a contract it accepts can be generated. Neither command follows a reference out of the contract.
 
 `generate` writes to `<dir>` (default `./generated`, never the contract's own folder):
 
@@ -79,7 +80,12 @@ code and JSON pointer, then `<file>: valid`, and exits 1 when any file has an er
 `<name>` comes from the file name (`store.apixa.yaml` gives `store`) or `--name`. A contract the profile rejects writes
 nothing. `generate` needs the optional peers `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript` and `typescript`
 (`npm install -D ajv ajv-formats esbuild openapi-typescript typescript`); a missing one is named and the command exits 1.
-`import "apixa"`, `export` and `validate` load none of them.
+`import "apixa"`, `export` and `validate` load none of them. Running `generate` needs TypeScript 5, because
+`openapi-typescript` does; the client it writes compiles with TypeScript 5.5 or later, 7 included.
+
+A contract name that is not a TypeScript identifier is changed in the client only: `list-users` becomes `list_users`, `class`
+becomes `class_`. The wire keeps the contract's names, and `<name>.api.ts` then also exports `<name>Names`, which maps each
+changed name to the original. Two names that become one are an error.
 
 `-b <backend>` also generates a backend from `<name>.openapi.json` into `<dir>/<backend>/`. Apixa writes no backend code
 itself: it runs OpenAPI Generator, which the user installs
@@ -106,8 +112,8 @@ Exit codes for all three commands: 0 done, 1 the contract or a tool failed, 2 th
 ### What is not public
 
 The commands are not a library export: nothing new is importable from `apixa`, and there is no programmatic
-`generateClient`. The external PHP and Python client generators stay internal. The gates G-4 and G-5 of the
-[Phase 3 plan](./contracts/phase-3-plan.md) are met; G-1 to G-3 and G-6 are not.
+`generateClient`. The external PHP and Python client generators stay internal. The gates G-1 to G-5 of the
+[Phase 3 plan](./contracts/phase-3-plan.md) are met. G-6 waits for the owner's approval of this page and the packaging.
 
 ## Entry points
 

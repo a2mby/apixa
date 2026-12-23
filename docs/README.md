@@ -12,7 +12,7 @@ trying to do.
 | Learn one feature in depth          | [guides/features/](./guides/features/)                                                |
 | Upgrade or adopt Apixa              | [guides/migrations/](./guides/migrations/)                                            |
 | Know exactly what is exported       | [public-api.md](./public-api.md)                                                      |
-| Read the contract format (v4 spec)  | [contracts/](./contracts/README.md): an unimplemented specification                   |
+| Read the contract format (v4 spec)  | [contracts/](./contracts/README.md): the specification, implemented and not released  |
 | Understand how the library is built | [architecture.md](./architecture.md)                                                  |
 | Contribute a change                 | [guides/contributing/](./guides/contributing/), [CONTRIBUTING.md](../CONTRIBUTING.md) |
 
@@ -28,7 +28,7 @@ docs/
   roadmap.md         phases; later versions stay headings until they start
   story.md           dated project log, newest first
   decisions/         ADRs: Context, Decision, Consequences
-  contracts/         specification of the `.apixa.yaml` contract format (unimplemented; v4 evidence is the spike)
+  contracts/         specification of the `.apixa.yaml` contract format (implemented by `packages/contract`, not released)
   guides/            short task how-tos, one folder per topic
 ```
 
