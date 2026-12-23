@@ -313,7 +313,7 @@ describe("the specification documents cannot drift", () => {
     expect(body.traceability).toContain(`all ${count("F")} \`F\` rules`);
     const gaps = new Set([...body.traceability!.matchAll(/^\|\s*(GAP-\d+)\s/gm)].map((m) => m[1]));
     expect(body.traceability).toContain(
-      `${count("F")} \`F\` future requirements (${gaps.size} gaps)`,
+      `${count("F")} \`F\` future requirements (${gaps.size} gaps, all closed)`,
     );
   });
 
@@ -323,7 +323,8 @@ describe("the specification documents cannot drift", () => {
       if (tag === "E") {
         const codes = evidence.match(/APX\d{3}/g) ?? [];
         expect(codes.length, `${id} cites no code`).toBeGreaterThan(0);
-        for (const code of codes) expect(PROFILE_RULES, `${id} ${code}`).toHaveProperty(code);
+        for (const code of codes)
+          expect({ ...PROFILE_RULES, ...LOADER_CODES }, `${id} ${code}`).toHaveProperty(code);
       }
     }
   });
@@ -332,7 +333,7 @@ describe("the specification documents cannot drift", () => {
     const inDoc = new Set([...body.traceability!.matchAll(/^\|\s*(GAP-\d+)\s/gm)].map((m) => m[1]));
     const source = readFileSync(new URL("./spec-conformance.test.ts", import.meta.url), "utf8");
     const inTests = new Set([...source.matchAll(/["`](GAP-\d+)[:"`]/g)].map((m) => m[1]));
-    // GAP-15 and GAP-16 need Ajv or `yaml`, which the repository does not depend on: they are probe-only
+    // GAP-15 and GAP-16 are enforced by the package's own tests: contract/typing.test.ts and contract/loader.test.ts
     const probeOnly = new Set(["GAP-15", "GAP-16"]);
     for (const gap of inDoc)
       if (!probeOnly.has(gap!)) expect(inTests, `${gap} has no test`).toContain(gap);
@@ -385,8 +386,8 @@ describe("the specification documents cannot drift", () => {
     expect(PROFILE_RULES.APX084[0]).toBe("warning");
     const optOut = { errors: inTable("error"), warnings: inTable("warning") };
     const byDefault = { errors: optOut.errors + 1, warnings: optOut.warnings - 1 };
-    expect(optOut).toEqual({ errors: 40, warnings: 4 });
-    expect(byDefault).toEqual({ errors: 41, warnings: 3 });
+    expect(optOut).toEqual({ errors: 41, warnings: 4 });
+    expect(byDefault).toEqual({ errors: 42, warnings: 3 });
 
     // behavior, not only the table: the default profile makes APX084 an error, the opt-out a warning
     const doc = withSchema({ type: "string", format: "email" });
@@ -414,7 +415,7 @@ describe("the specification documents cannot drift", () => {
       `**${optOut.errors} errors** and **${optOut.warnings} warnings**`,
     );
     expect(body.diagnostics).not.toMatch(
-      /\*\*40 errors\*\* and \*\*4 warnings\*\* in the profile table/,
+      /\*\*41 errors\*\* and \*\*4 warnings\*\* in the profile table/,
     );
 
     // feature-matrix.md: the same split, and the warning section names all four codes
@@ -526,7 +527,9 @@ describe("the specification documents cannot drift", () => {
 
   it("every document carries the status banner and none claims to be production ready", () => {
     for (const d of ALL_DOCS) {
-      expect(body[d], d).toMatch(/^> \*\*Status: unimplemented specification/m);
+      expect(body[d], d).toMatch(
+        /^> \*\*Status: specification implemented by the private package `@apixa\/contract`, not released/m,
+      );
       expect(body[d]!, d).not.toMatch(/production[- ]ready/i);
     }
     expect(body[PLAN]).toMatch(/^> \*\*Status: plan, (not started|started in)/m);

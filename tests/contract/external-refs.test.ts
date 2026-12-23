@@ -108,6 +108,24 @@ describe("a contract never makes Apixa fetch anything", () => {
     },
   );
 
+  it("a reference into example data is refused: no rule has checked what is there", () => {
+    for (const target of ["User/example", "User/properties", "User/required"]) {
+      const doc = minimal();
+      user(doc).example = { discriminator: { propertyName: "name", mapping: { a: url() } } };
+      doc.components.schemas.Alias = { $ref: `#/components/schemas/${target}` };
+      expect(codes(doc), target).toEqual(["APX006"]);
+    }
+    const inside = minimal();
+    inside.components.schemas.Alias = { $ref: "#/components/schemas/User/properties/name" };
+    expect(codes(inside)).toEqual([]);
+    const doc = minimal();
+    doc.components.parameters = {
+      Q: { name: "q", in: "query", schema: { type: "string" }, example: parameter() },
+    };
+    doc.paths["/users"].get.parameters = [{ $ref: "#/components/parameters/Q/example" }];
+    expect(codes(doc)).toContain("APX006");
+  });
+
   it("a percent-encoded reference in example data is not read as a file name", async () => {
     const doc = minimal();
     // `#%2Finfo` resolves for this reader (RFC 6901 fragment), and is a file name to the type tool

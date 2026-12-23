@@ -1,3 +1,8 @@
+import {
+  CONTRACT_SCENARIO,
+  copyGeneratedClient,
+  expectContract,
+} from "./lib/contract-scenario.mjs";
 import { MOCK_STORAGE_SCENARIO } from "./lib/mock-storage-scenario.mjs";
 // Edge-runtime verification of the PACKED facade, executed in two real edge runtimes:
 //   - Cloudflare Workers: the `workerd` binary (the open-source Workers runtime), no nodejs_compat;
@@ -5,7 +10,7 @@ import { MOCK_STORAGE_SCENARIO } from "./lib/mock-storage-scenario.mjs";
 // Both run a single-file bundle built from tarballs installed into an empty project (dynamic imports
 // inlined, as Workers bundlers do). The bundles exercise the root facade, mocking (inline, named
 // datasets), the fetch transport, error classes, cancellation, and the server-safe
-// `apixa/react/advanced` entry (`QueryClient`, prefetch, `dehydrate`).
+// `apixa/react/advanced` entry (`QueryClient`, prefetch, `dehydrate`), and a client generated from a contract.
 //
 // Needs network access once, to install `workerd`, `edge-runtime`, React and TanStack Query into a
 // temporary project. Run after `pnpm build`.
@@ -233,6 +238,8 @@ try {
   const workerdBin = join(project, "node_modules/.bin/workerd");
   console.log(`workerd ${run(workerdBin, ["--version"], project, true).trim()}`);
 
+  copyGeneratedClient(root, project);
+
   const bundle = async (scenario, format) => {
     const result = await build({
       stdin: {
@@ -241,7 +248,7 @@ try {
             ? `${scenario}\nexport default { async fetch() { return Response.json(await run()); } };`
             : `${scenario}\nglobalThis.__done = run();`,
         resolveDir: project,
-        loader: "js",
+        loader: "ts",
       },
       bundle: true,
       format,
@@ -266,8 +273,10 @@ try {
   for (const [label, scenario, check] of [
     ["Vercel Edge Runtime (root facade, mocking)", CORE_SCENARIO, expectCore],
     ["Vercel Edge Runtime (apixa/react/advanced)", ADVANCED_SCENARIO, expectAdvanced],
+    ["Vercel Edge Runtime (generated contract client)", CONTRACT_SCENARIO, expectContract],
   ]) {
-    const runtime = new EdgeRuntime();
+    // Vercel's production runtime forbids code generation from strings; the package needs to be told.
+    const runtime = new EdgeRuntime({ codeGeneration: { strings: false, wasm: false } });
     runtime.evaluate(await bundle(scenario, "iife"));
     // The sandbox is another realm: compare plain JSON, not its Array/Object prototypes.
     const out = JSON.parse(JSON.stringify(await runtime.evaluate("globalThis.__done")));
@@ -288,6 +297,7 @@ try {
   for (const [label, scenario, check] of [
     ["Cloudflare Workers/workerd (root facade, mocking)", CORE_SCENARIO, expectCore],
     ["Cloudflare Workers/workerd (apixa/react/advanced)", ADVANCED_SCENARIO, expectAdvanced],
+    ["Cloudflare Workers/workerd (generated contract client)", CONTRACT_SCENARIO, expectContract],
   ]) {
     const dir = join(temporary, `workerd-${port}`);
     mkdirSync(dir);

@@ -1,10 +1,10 @@
 # File format: YAML, the data model and canonical JSON
 
-> **Status: unimplemented specification (Apixa v4, M1 Phase 2).** No parser, compiler or CLI implements this document, and `apixa@3.0.0` does not read contracts. The only evidence is the unpublished [Phase 1 spike](../../tests/contract-spike/README.md). Every rule below carries an evidence tag; [traceability.md](./traceability.md) lists the evidence and every place where the spike is stricter or looser than this text. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules; an evidence tag says only what the Phase 1 spike does.
+> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** The loader, the canonical form and the pointers of `@apixa/contract` implement this document ([v3.2.0](../../versions/v3.2.0/)); the published `apixa@3.0.0` does not read contracts. Every rule carries an evidence tag; [traceability.md](./traceability.md) lists the evidence. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules. **Phase 1** means the unpublished [spike](../../tests/contract-spike/README.md) that came first.
 
 This document is part of the normative specification of `.apixa.yaml` profile `1.0.0`. The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT** and **MAY** are used as in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174). The structure of the contract itself is in [specification-v1.md](./specification-v1.md).
 
-Rule tags: `E` enforced by the Phase 1 profile with a diagnostic and a test · `T` pinned by a test, no diagnostic · `P` observed by a Phase 2 probe, not in CI · `D` a definition or decision with no executable check · `F` future: the Phase 1 spike does **not** meet it, because it does not enforce it or because it rejects what the rule accepts ([traceability.md](./traceability.md)).
+Rule tags: `E` enforced with a diagnostic and a test · `T` pinned by a test, no diagnostic · `P` observed by a probe, not in CI · `D` a definition or decision with no executable check · `F` future: not met by the implementation; no rule carries it ([traceability.md](./traceability.md)).
 
 ## 1. Files and names
 
@@ -16,13 +16,13 @@ Rule tags: `E` enforced by the Phase 1 profile with a diagnostic and a test · `
 
 A reader turns bytes into a validated contract in a fixed order. A failure at one stage MUST stop the pipeline: later stages MUST NOT run on data that an earlier stage rejected.
 
-| Stage | Input → output | Failure                                                          | Diagnostic                                                                             |
-| ----- | -------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1     | bytes → text   | invalid UTF-8                                                    | none yet (reserved range `APX1xx`, [diagnostics.md](./diagnostics.md#reserved-ranges)) |
-| 2     | text → YAML    | a YAML 1.2 syntax error or a restricted YAML feature (section 3) | none yet (`APX1xx`)                                                                    |
-| 3     | YAML → data    | a value outside the JSON data model (section 4)                  | `APX002` for non-JSON values, otherwise none yet (`APX1xx`)                            |
-| 4     | data → profile | any `APX0xx` error                                               | [diagnostics.md](./diagnostics.md)                                                     |
-| 5     | data → bytes   | none (it cannot fail on validated data)                          | [section 5](#5-canonical-json)                                                         |
+| Stage | Input → output | Failure                                                          | Diagnostic                                                  |
+| ----- | -------------- | ---------------------------------------------------------------- | ----------------------------------------------------------- |
+| 1     | bytes → text   | invalid UTF-8                                                    | `APX1xx` ([diagnostics.md](./diagnostics.md#code-ranges))   |
+| 2     | text → YAML    | a YAML 1.2 syntax error or a restricted YAML feature (section 3) | none yet (`APX1xx`)                                         |
+| 3     | YAML → data    | a value outside the JSON data model (section 4)                  | `APX002` for non-JSON values, otherwise none yet (`APX1xx`) |
+| 4     | data → profile | any `APX0xx` error                                               | [diagnostics.md](./diagnostics.md)                          |
+| 5     | data → bytes   | none (it cannot fail on validated data)                          | [section 5](#5-canonical-json)                              |
 
 Stages 1 to 3 are the _loader_; stage 4 is the _profile_ ([specification-v1.md](./specification-v1.md)). A JSON file skips stage 2 and is parsed as JSON.
 
@@ -30,26 +30,26 @@ Stages 1 to 3 are the _loader_; stage 4 is the _profile_ ([specification-v1.md](
 
 - **FMT-4** `P` A contract MUST be a single YAML 1.2 document, using the YAML 1.2 **core schema**. In particular `yes`, `no`, `on`, `off` and `y` are strings, and `2020-01-01` and `2020-01-01T00:00:00Z` are strings (not timestamps). A reader MUST NOT apply YAML 1.1 type resolution. Authors SHOULD still quote values that another YAML version would read differently.
 - **FMT-5** `P` A file with more than one document (`---` separators) MUST be rejected.
-- **FMT-6** `F` An empty file, or a file whose root is not a mapping, MUST be rejected. (Phase 1 reaches `APX002`, "the contract must be a JSON object", only after the loader has produced `null` or a scalar.)
+- **FMT-6** `E` An empty file, or a file whose root is not a mapping, MUST be rejected.
 - **FMT-7** `P` Duplicate mapping keys MUST be rejected, wherever they occur. Duplicates MUST be detected on the key _after_ conversion to a string (see **FMT-11**).
 - **FMT-8** `P` Anchors (`&a`) and aliases (`*a`) MUST be rejected.
-- **FMT-9** `F` The merge key `<<` MUST be rejected as a mapping key, even without an anchor. YAML 1.2 treats `<<` as an ordinary string, YAML 1.1 treats it as a merge, and a contract must mean one thing in every parser. (Phase 1 accepts `<<: {x: 1}` as a literal key `"<<"`.)
-- **FMT-10** `F` Every explicit tag (`!name`, `!!name`) MUST be rejected. (Phase 1 rejects unknown local tags such as `!foo` but accepts the standard tags `!!binary` and `!!set`, which silently become a byte array and an empty object.)
-- **FMT-11** `F` Every mapping key MUST be a string scalar. Keys that YAML resolves to an integer, boolean or null, and complex keys, MUST be rejected. Authors MUST quote response status codes and any other digit-only key (`"200":`). (Phase 1 coerces `200:`, `true:` and `~:` to the strings `"200"`, `"true"` and `""`, so `200: a` followed by `"200": b` silently keeps only the second.)
-- **FMT-12** `F` A plain scalar that YAML resolves to a number MUST be written in JSON number syntax ([RFC 8259 §6](https://www.rfc-editor.org/rfc/rfc8259#section-6)). Leading zeros (`014`), `0x`/`0o` forms, a leading `+`, a bare `.5` or `5.`, `.inf`, `.nan`, and `_` separators MUST be rejected. (Phase 1 reads `014` as `14`, `0o14` as `12`, `0x1F` as `31`.)
-- **FMT-13** `F` Numbers MUST be finite and integers MUST lie within ±(2⁵³−1). (Phase 1 turns `.inf`, `.nan` and `1e400` into `null` and rounds `9007199254740993` to `9007199254740992`, both silently.)
-- **FMT-14** `F` Strings MUST be well-formed Unicode: a lone surrogate (an unpaired `\ud800`–`\udfff`) MUST be rejected. (Phase 1 accepts it.)
-- **FMT-15** `F` Input MUST be valid UTF-8. A reader MUST decode in a mode that fails on invalid sequences. A leading byte-order mark MAY be present and MUST be discarded; the canonical form never contains one. (Phase 1's `readFileSync(path, "utf8")` replaces invalid bytes with U+FFFD, silently.)
+- **FMT-9** `E` The merge key `<<` MUST be rejected as a mapping key, even without an anchor. YAML 1.2 treats `<<` as an ordinary string, YAML 1.1 treats it as a merge, and a contract must mean one thing in every parser.
+- **FMT-10** `E` Every explicit tag (`!name`, `!!name`) MUST be rejected.
+- **FMT-11** `E` Every mapping key MUST be a string scalar. Keys that YAML resolves to an integer, boolean or null, and complex keys, MUST be rejected. Authors MUST quote response status codes and any other digit-only key (`"200":`).
+- **FMT-12** `E` A plain scalar that YAML resolves to a number MUST be written in JSON number syntax ([RFC 8259 §6](https://www.rfc-editor.org/rfc/rfc8259#section-6)). Leading zeros (`014`), `0x`/`0o` forms, a leading `+`, a bare `.5` or `5.`, `.inf`, `.nan`, and `_` separators MUST be rejected.
+- **FMT-13** `E` Numbers MUST be finite and integers MUST lie within ±(2⁵³−1).
+- **FMT-14** `E` Strings MUST be well-formed Unicode: a lone surrogate (an unpaired `\ud800`–`\udfff`) MUST be rejected.
+- **FMT-15** `E` Input MUST be valid UTF-8. A reader MUST decode in a mode that fails on invalid sequences. A leading byte-order mark MAY be present and MUST be discarded; the canonical form never contains one.
 - **FMT-16** `P` Comments are allowed and carry no meaning. A reader MUST discard them.
 - **FMT-17** `D` Flow style and block style are equivalent. A JSON document is a valid YAML 1.2 document, so a `.apixa.json` file is also valid input for the YAML loader.
 - **FMT-18** `P` YAML syntax errors MUST be reported with a line and column, and MUST NOT be followed by profile validation. (The `yaml` library used by the spike reports both.)
-- **FMT-19** `F` A JSON input MUST be rejected when an object has duplicate member names. (`JSON.parse` keeps the last one.)
+- **FMT-19** `E` A JSON input MUST be rejected when an object has duplicate member names. (`JSON.parse` keeps the last one.)
 
-The Phase 1 loader ([`tools/yaml-to-json.mjs`](../../tests/contract-spike/tools/yaml-to-json.mjs)) uses `yaml` 2.9.1 with `version: "1.2"`, `merge: false`, `uniqueKeys: true`, `strict: true`, `customTags: []`, rejects anchors and aliases, and sets `maxAliasCount: 0`. It is a build-time script, not a parser; the table of vectors below records what it does today.
+The Phase 1 loader was a build-time script ([`tools/yaml-to-json.mjs`](../../tests/contract-spike/tools/yaml-to-json.mjs)) that used `yaml` 2.9.1 with `version: "1.2"`, `merge: false`, `uniqueKeys: true`, `strict: true`, `customTags: []`, rejects anchors and aliases, and sets `maxAliasCount: 0`. The table of vectors below records what it did; the loader of `@apixa/contract` gives the _Required_ result for every one (`tests/contract/loader.test.ts`).
 
 ### Loader conformance vectors
 
-A conforming loader MUST give the result in the _Required_ column. The _Phase 1_ column is what the spike loader does (probe, `yaml` 2.9.1, 2026-12-14); a row where the two differ is an `F` rule.
+A conforming loader MUST give the result in the _Required_ column. The _Phase 1_ column is what the spike loader did (probe, `yaml` 2.9.1, 2026-12-14).
 
 | Vector | Input                         | Required                       | Phase 1                        |
 | ------ | ----------------------------- | ------------------------------ | ------------------------------ |
@@ -90,8 +90,8 @@ After stage 3 a contract is a _JSON value_: an object, array, string, finite num
 
 The _canonical form_ of a contract is the byte sequence produced by [RFC 8785 JSON Canonicalization Scheme (JCS)](https://www.rfc-editor.org/rfc/rfc8785) applied to the data model of section 4. The goal is the one stated in [ADR 009](../decisions/009-universal-api-contracts.md): two machines that process the same valid contract produce byte-identical output.
 
-- **CAN-1** `F` The canonical form MUST be the RFC 8785 serialization, encoded as UTF-8 without a byte-order mark. (The spike's `canonicalStringify` and `yaml-to-json.mjs` implement "key-sorted JSON", which equals JCS except in the case of **CAN-2**.)
-- **CAN-2** `F` Object members MUST be sorted by the UTF-16 code units of their keys, computed on the key strings themselves and **not** by relying on the iteration order of a language's native object type. In JavaScript, integer-like keys (`"200"`, `"404"`, `"9"`) are always enumerated first in numeric order, so an implementation that builds a sorted `Object` produces a different order from JCS whenever an object mixes such keys with others.
+- **CAN-1** `T` The canonical form MUST be the RFC 8785 serialization, encoded as UTF-8 without a byte-order mark.
+- **CAN-2** `T` Object members MUST be sorted by the UTF-16 code units of their keys, computed on the key strings themselves and **not** by relying on the iteration order of a language's native object type. In JavaScript, integer-like keys (`"200"`, `"404"`, `"9"`) are always enumerated first in numeric order, so an implementation that builds a sorted `Object` produces a different order from JCS whenever an object mixes such keys with others.
 - **CAN-3** `T` The canonical form has no insignificant whitespace and no trailing newline. A pretty-printed `*.apixa.json` file is an _equivalent interchange form_, **not** the canonical bytes.
 - **CAN-4** `T` Numbers MUST be serialized as ECMAScript `Number` to string, as JCS requires (`1.0` and `1` are both `1`; `-0` is `0`; `1e21` is `1e+21`; `1e-7` is `1e-7`).
 - **CAN-5** `T` Strings MUST be escaped as JCS requires: `\b \t \n \f \r \" \\`, every other control character below U+0020 as lower-case `\u00xx`, and every other character literally (U+007F and U+2028 are **not** escaped).
@@ -110,7 +110,7 @@ Probe, 2026-12-14. Phase 1 sorts keys with `Object.keys(v).sort()` and rebuilds 
 
 A Python, Go or Rust "sort keys" would therefore **not** reproduce the spike's bytes, and a hash of the spike's canonical text would differ across languages. For `store.apixa.json` and for the three Phase 2 examples the two forms are byte-identical (verified by `tests/contract-spike/spec-conformance.test.ts`).
 
-**Decision O-1 (approved 2026-12-16): the canonical form is RFC 8785 exactly.** The spike's "key-sorted JSON" is replaced by it, and the spike is not yet conforming (**CAN-1**, **CAN-2**, [GAP-14](./traceability.md#gaps-in-the-phase-1-spike)). Consequences ([traceability.md](./traceability.md#approved-decisions)):
+**Decision O-1 (approved 2026-12-16): the canonical form is RFC 8785 exactly.** The spike's "key-sorted JSON" is replaced by it in `@apixa/contract` (**CAN-1**, **CAN-2**, [GAP-14](./traceability.md#gaps-in-the-phase-1-spike)). Consequences ([traceability.md](./traceability.md#approved-decisions)):
 
 1. **Nothing published changes.** The spike is unpublished and `apixa@3.0.0` has no canonical form. No consumer depends on the current bytes.
 2. **Committed fixtures stay valid.** They are interchange files; a reader parses them and gets the same data. Only a hash over the old canonical text would change.
@@ -135,9 +135,9 @@ Editing an example changes its digest; the test reports the new value to paste h
 - **ERR-2** `T` A profile diagnostic has at least a stable `code`, a `severity` (`error` or `warning`), a `path` and a `message` ([diagnostics.md](./diagnostics.md)); a conforming reader adds a `pointer` (**ERR-5**). Tools MUST key behavior on `code` and `pointer`, never on the text of `message` or `path`.
 - **ERR-3** `T` The `path` of a profile diagnostic is a **display string** in the Phase 1 form: `$`, then `.key` for object members and `[i]` for array elements, with the key text unescaped (`$.paths./users/{id}.get.parameters[0]`). It is **not** an RFC 6901 JSON Pointer, it is ambiguous for keys that contain `.`, `[` or `]`, and a tool MUST NOT parse it. The `pointer` of **ERR-5** is the locator.
 - **ERR-4** `D` A reader SHOULD report every diagnostic it finds, errors before warnings, rather than stopping at the first.
-- **ERR-5** `F` Every diagnostic MUST carry a `pointer`: an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) JSON Pointer, in its string form (not the URI-fragment form), to the value the diagnostic is about. It addresses the data model of section 4 as loaded, so it is the same whether the contract was written in YAML or JSON. The whole document is `""`. This is decision **O-5** (approved 2026-12-16). Phase 1 diagnostics carry no `pointer` ([GAP-20](./traceability.md#gaps-in-the-phase-1-spike)).
-- **ERR-6** `F` A pointer MUST escape `~` as `~0` and `/` as `~1` (escaping `~` first), and MUST write an array index as a decimal integer with no leading zeros. When the diagnostic is about a member that is **absent** (a missing `responses`, a missing `x-apixa.profile`), the pointer addresses the nearest existing ancestor, the object that should have held it. When it is about a key, such as a forbidden `__proto__`, the pointer addresses the member of that key.
-- **ERR-7** `F` A **loader** diagnostic (reserved range `APX1xx`) MUST carry the 1-based `line` and `column` of the offending text. It carries a `pointer` only when a node of the data model exists (a duplicate key points at the mapping that holds it); a failure that happens before there is a data model, such as invalid UTF-8 or a YAML syntax error, has none.
+- **ERR-5** `T` Every diagnostic MUST carry a `pointer`: an [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901) JSON Pointer, in its string form (not the URI-fragment form), to the value the diagnostic is about. It addresses the data model of section 4 as loaded, so it is the same whether the contract was written in YAML or JSON. The whole document is `""`. This is decision **O-5** (approved 2026-12-16).
+- **ERR-6** `T` A pointer MUST escape `~` as `~0` and `/` as `~1` (escaping `~` first), and MUST write an array index as a decimal integer with no leading zeros. When the diagnostic is about a member that is **absent** (a missing `responses`, a missing `x-apixa.profile`), the pointer addresses the nearest existing ancestor, the object that should have held it. When it is about a key, such as a forbidden `__proto__`, the pointer addresses the member of that key.
+- **ERR-7** `T` A **loader** diagnostic (reserved range `APX1xx`) MUST carry the 1-based `line` and `column` of the offending text. It carries a `pointer` only when a node of the data model exists (a duplicate key points at the mapping that holds it); a failure that happens before there is a data model, such as invalid UTF-8 or a YAML syntax error, has none.
 - **ERR-8** `D` `pointer` and `path` are two views of one location. A reader MAY omit `path` when it has no display form for the location, but SHOULD keep it so that a person can read a report without decoding pointers.
 
 Vectors for **ERR-5** and **ERR-6**. The first column is the Phase 1 display `path`, the second is the pointer a conforming reader reports. `tests/contract-spike/spec-conformance.test.ts` recomputes every row from the segments of the location with a reference implementation, and resolves each pointer in a document that holds the location.

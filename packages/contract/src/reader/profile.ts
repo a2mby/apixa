@@ -455,6 +455,10 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
     requestBody: "#/components/requestBodies/",
     header: "#/components/headers/",
   };
+  // A pointer can also lead into data (`…/User/example`), which no rule has checked: only these are targets.
+  const schemaNodes = new Set<unknown>([true, false]);
+  for (const schema of Object.values(((doc.components as Obj)?.schemas ?? {}) as Obj))
+    walkSchema(schema, "", (s) => schemaNodes.add(s));
   const checkObjectRef = (node: unknown, kind: keyof typeof refKinds, at: string): unknown => {
     if (!isObj(node) || node.$ref === undefined) return node;
     if (typeof node.$ref !== "string" || !node.$ref.startsWith(refKinds[kind]!)) {
@@ -466,8 +470,16 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
       return undefined;
     }
     const target = resolveObjectRef(doc, node);
+    const hit = resolvePointer(doc, node.$ref);
+    const section = refKinds[kind]!.split("/")[2]!;
+    if (
+      hit.found &&
+      !Object.values(((doc.components as Obj)[section] ?? {}) as Obj).includes(hit.value)
+    ) {
+      report("APX006", at, `$ref ${JSON.stringify(node.$ref)} leads inside a ${kind}, not to one`);
+      return undefined;
+    }
     if (target === undefined) {
-      const hit = typeof node.$ref === "string" ? resolvePointer(doc, node.$ref) : { found: false };
       report(
         hit.found ? "APX007" : "APX005",
         at,
@@ -483,8 +495,12 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
         at,
         `a schema $ref must point into #/components/schemas/* (got ${JSON.stringify(ref)})`,
       );
-    else if (!resolvePointer(doc, ref).found)
-      report("APX005", at, `dangling $ref ${JSON.stringify(ref)}`);
+    else {
+      const { found, value } = resolvePointer(doc, ref);
+      if (!found) report("APX005", at, `dangling $ref ${JSON.stringify(ref)}`);
+      else if (!schemaNodes.has(value))
+        report("APX006", at, `$ref ${JSON.stringify(ref)} leads to data, not to a schema`);
+    }
   };
   const checkSchemaRefs = (schema: unknown, at: string) =>
     walkSchema(schema, at, (s, where) => {
