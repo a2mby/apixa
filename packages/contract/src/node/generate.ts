@@ -24,15 +24,21 @@ export interface GeneratedFiles {
 const here = dirname(fileURLToPath(import.meta.url));
 
 /**
- * A copy in which no `$ref` leads out of the contract. The reader refuses such a reference (APX006), so one that is
- * left is example data, which `openapi-typescript` would still follow: it would read the file or fetch the URL.
+ * A copy with nothing that leads out of the contract. The reader refuses every outside reference, so what is left is
+ * example data and `externalValue`, which `openapi-typescript` would still follow: it would read the file or fetch the
+ * URL. `#/` is required literally, because the tool reads any other spelling (`#%2F…`) as a file name.
  */
 function selfContained(node: unknown, root: unknown = node): unknown {
   if (Array.isArray(node)) return node.map((item) => selfContained(item, root));
   if (typeof node !== "object" || node === null) return node;
   const { $ref } = node as { $ref?: unknown };
-  if (typeof $ref === "string" && !resolvePointer(root, $ref).found) return {};
-  return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, selfContained(v, root)]));
+  if (typeof $ref === "string" && !($ref.startsWith("#/") && resolvePointer(root, $ref).found))
+    return {};
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(([key, value]) => !(key === "externalValue" && typeof value === "string"))
+      .map(([key, value]) => [key, selfContained(value, root)]),
+  );
 }
 
 /**

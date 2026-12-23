@@ -476,23 +476,26 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
     }
     return target;
   };
+  const checkSchemaRef = (ref: unknown, at: string): void => {
+    if (typeof ref !== "string" || !ref.startsWith("#/components/schemas/"))
+      report(
+        "APX006",
+        at,
+        `a schema $ref must point into #/components/schemas/* (got ${JSON.stringify(ref)})`,
+      );
+    else if (!resolvePointer(doc, ref).found)
+      report("APX005", at, `dangling $ref ${JSON.stringify(ref)}`);
+  };
   const checkSchemaRefs = (schema: unknown, at: string) =>
     walkSchema(schema, at, (s, where) => {
-      if (s.$ref === undefined) return;
-      const ref = s.$ref;
-      if (typeof ref !== "string" || !ref.startsWith("#/components/schemas/")) {
-        report(
-          "APX006",
-          `${where}.$ref`,
-          `a schema $ref must point into #/components/schemas/* (got ${JSON.stringify(ref)})`,
-        );
-        return;
-      }
-      if (!resolvePointer(doc, ref).found)
-        report("APX005", `${where}.$ref`, `dangling $ref ${JSON.stringify(ref)}`);
+      if (s.$ref !== undefined) checkSchemaRef(s.$ref, `${where}.$ref`);
+      // A mapping value is a schema name or a reference, and tools follow the reference like any other.
+      const mapping = isObj(s.discriminator) ? s.discriminator.mapping : undefined;
+      if (isObj(mapping))
+        for (const [key, ref] of Object.entries(mapping))
+          if (typeof ref !== "string" || /[#/\\:]/.test(ref))
+            checkSchemaRef(ref, `${where}.discriminator.mapping.${key}`);
     });
-
-  /* ---- 2. schemas: dialect, access modes, formats, patterns, expensive keywords ---- */
   const checkSchema = (schema: unknown, at: string) => {
     checkSchemaRefs(schema, at);
     typingProblems(schema, at, (where, message) => report("APX085", where, message));
