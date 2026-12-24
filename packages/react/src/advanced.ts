@@ -19,6 +19,7 @@ export type {
   GeneratedInfiniteQueryOptions,
   ResourceInfiniteQueryOptions,
   ResourceInfiniteConfig,
+  PrefetchResourceOptions,
 } from "./query-options.js";
 export { createQueryHelpers } from "./query-helpers.js";
 export type {

@@ -186,6 +186,8 @@ export type ResourceKeyFactory<R = unknown, M = {}> = {
 export type CreateResourceControllerConfig = {
   queryKey: QueryKey;
   scope?: QueryKey;
+  /** Every read of this controller is sensitive: opaque keys, never dehydrated. */
+  sensitive?: boolean;
   /** Default list query params (also become part of the list key). */
   query?: unknown;
 };

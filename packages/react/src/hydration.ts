@@ -4,6 +4,7 @@ import {
   type DehydratedState,
   type DehydrateOptions,
 } from "@tanstack/react-query";
+import { isSensitiveKey } from "@apixa/internal-shared";
 import type { QueryClient } from "./query-client.js";
 
 export type { DehydratedState, DehydrateOptions };
@@ -45,13 +46,15 @@ function isBinary(value: unknown): boolean {
 
 /**
  * Serialize a (typically request-scoped) client's cache for `ApixaHydrationBoundary`. A query is
- * left out when its data is, or contains, a blob, binary view, `ArrayBuffer`, `FormData`, or stream.
+ * left out when it is `sensitive`, or when its data is, or contains, a blob, binary view, `ArrayBuffer`,
+ * `FormData`, or stream.
  * A `shouldDehydrateQuery` option still applies on top (both must agree).
  */
 export function dehydrate(client: QueryClient, options?: DehydrateOptions): DehydratedState {
   const shouldDehydrateQuery = options?.shouldDehydrateQuery ?? defaultShouldDehydrateQuery;
   return dehydrateTanStack(client, {
     ...options,
-    shouldDehydrateQuery: (query) => shouldDehydrateQuery(query) && !isBinary(query.state.data),
+    shouldDehydrateQuery: (query) =>
+      shouldDehydrateQuery(query) && !isSensitiveKey(query.queryKey) && !isBinary(query.state.data),
   });
 }

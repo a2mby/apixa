@@ -66,6 +66,7 @@ export type UseResourceQueryOptions<
 export type OperationOnlyQueryOptions = {
   queryKey: QueryKey;
   scope?: QueryKey;
+  sensitive?: boolean;
   operation?: undefined;
 };
 
@@ -212,7 +213,9 @@ export function useResourceQuery(resource: object, options: RuntimeOptions): unk
 export type RuntimeOptions = {
   queryKey: QueryKey;
   scope?: QueryKey;
+  sensitive?: boolean;
   query?: unknown;
+  params?: unknown;
   operation?: string;
   args?: readonly unknown[] | ((context: QueryFunctionContext) => readonly unknown[]);
   keyParts?: QueryKey;
@@ -234,6 +237,7 @@ export function useResourceQueryState(resource: object, options: RuntimeOptions)
     ...(options.scope ?? []),
     ...options.queryKey,
     options.query ?? null,
+    options.sensitive === true,
   ]);
   const controller = useMemo(
     () =>
@@ -241,6 +245,7 @@ export function useResourceQueryState(resource: object, options: RuntimeOptions)
         queryKey: options.queryKey,
         scope: options.scope,
         query: options.query,
+        sensitive: options.sensitive,
       }),
     // Hashing matches TanStack's default query-key behavior and keeps inline arrays stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps

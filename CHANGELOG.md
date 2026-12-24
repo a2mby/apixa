@@ -14,6 +14,10 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **`safeToRetry` and `safeToReplay` on an operation** replace the decision taken from the HTTP method (F-008, F-009).
 - **`maxResponseSize` and `responseAccept` on the API and on a resource**, inherited by operations; `false` disables an
   inherited value (F-038).
+- **`ApixaProvider identity`** clears the cache and mounts the tree again when the user or tenant changes (F-056).
+- **`sensitive: true` on a hook** keeps ids and filters out of the query key and the entry out of `dehydrate()` (F-035).
+- **`params` in the hooks' `query` shorthand** for a nested `getAll` (F-046).
+- **`prefetchResourceQuery(client, resource, options, { throwOnError: true })`**, and the same for infinite lists (F-048).
 
 ### Changed by R2
 

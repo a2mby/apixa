@@ -26,6 +26,12 @@ type Req<R> = { [K in keyof R]-?: NonNullable<R[K]> };
 
 type ListQueryOf<R> = InferListQuery<{ getAll: Extract<Req<R>["getAll" & keyof Req<R>], AsyncFn> }>;
 
+/** Path parameters of a nested resource's `getAll`; `undefined` when it has none. */
+type ListParamsOf<R> =
+  NonNullable<OperationParameters<Req<R>, "getAll" & keyof Req<R>>[0]> extends { params: infer P }
+    ? P
+    : undefined;
+
 type ArgsOf<R, N extends keyof R> =
   [] extends OperationParameters<R, N>
     ? { args?: OperationParameters<R, N> }
@@ -38,7 +44,9 @@ export type QueryTarget<R> =
         Req<R>,
         N & keyof Req<R>
       > &
-        (N extends "getAll" ? { query?: ListQueryOf<R> } : { query?: never });
+        (N extends "getAll"
+          ? { query?: ListQueryOf<R>; params?: ListParamsOf<R> }
+          : { query?: never; params?: never });
     }[ReadName<R>]
   | ("getAll" extends ReadName<R>
       ? {
@@ -47,6 +55,7 @@ export type QueryTarget<R> =
           keyParts?: QueryKey;
           args?: OperationParameters<Req<R>, "getAll" & keyof Req<R>>;
           query?: ListQueryOf<R>;
+          params?: ListParamsOf<R>;
         }
       : never);
 
@@ -122,7 +131,11 @@ export type ResourceCancel<R> = (
 
 /** Current observed state, read when a helper is called (helpers themselves are stable). */
 export type ObservedState = {
-  options: Record<string, unknown> & { queryKey: QueryKey; scope?: QueryKey };
+  options: Record<string, unknown> & {
+    queryKey: QueryKey;
+    scope?: QueryKey;
+    sensitive?: boolean;
+  };
   /** The options passed to `useQuery` / `useInfiniteQuery`, or `undefined` when nothing is observed. */
   built: { queryKey: QueryKey } | undefined;
   infinite: boolean;
@@ -148,9 +161,10 @@ export function createQueryHelpers(
   };
   const inherited = (overrides: Record<string, unknown>) => {
     const { options } = current();
-    const out: Record<string, unknown> = { queryKey: options.queryKey, scope: options.scope };
+    const out: Record<string, unknown> = {};
     for (const key of INHERITED) if (options[key] !== undefined) out[key] = options[key];
-    return { ...out, ...overrides, queryKey: options.queryKey, scope: options.scope };
+    const { queryKey, scope, sensitive } = options;
+    return { ...out, ...overrides, queryKey, scope, sensitive };
   };
 
   /** Exact key (or prefix) of a target, and whether it holds InfiniteData. */

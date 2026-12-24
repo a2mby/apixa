@@ -101,7 +101,7 @@ export function createResourceQueryController<R extends object>(
   config: CreateResourceControllerConfig,
   keys: ResourceKeyFactory = createResourceKeys(config),
 ): ResourceQueryController<R> {
-  const root = { queryKey: config.queryKey, scope: config.scope };
+  const root = { queryKey: config.queryKey, scope: config.scope, sensitive: config.sensitive };
   const listOptions = (overrides: Record<string, unknown> = {}) =>
     buildResourceQueryOptions(resource, {
       ...overrides,

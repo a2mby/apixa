@@ -7,7 +7,7 @@ code, types, tests and documentation are committed.
 
 1. [x] **Retry, auth, limits, reads.** F-002 (limits), F-008, F-009, F-010, F-014, F-020, F-038, F-039, F-043.
        `api/auth.ts`, `api/validate.ts`, `api/resource-client.ts`, `request/pipeline.ts`, `types/`.
-2. [ ] **React identity.** F-035, F-046, F-048, F-056, and hooks for a read-only `POST`. `packages/react/src/`.
+2. [x] **React identity.** F-035, F-046, F-048, F-056, and hooks for a read-only `POST`. `packages/react/src/`.
 3. [ ] **Schemas and calls.** F-001, F-002 (`schema.error`), F-007, F-012, F-015, F-017, F-022, F-024, F-027, F-031, F-042, F-063.
 4. [ ] **Wire format.** F-018, F-019, F-021, F-025, F-032, F-033, F-034, F-064.
 5. [ ] **Contract.** `apixa export` and the generated import for the new options; `apixa/contract` with `verifyContract`.
