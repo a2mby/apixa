@@ -379,7 +379,8 @@ export function createResourceClient(
       }
       op.transferLayers = prepareLayers(
         where,
-        [...baseLayers, resourceLayer],
+        // The steps take their options from the resource; only "send no token" follows the operation.
+        [...baseLayers, resourceLayer, declared.auth === false ? { auth: false } : undefined],
         READ_ONLY_RETRY_METHODS,
       );
     }

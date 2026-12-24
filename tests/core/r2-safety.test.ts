@@ -5,6 +5,7 @@ import type {
   OperationKindsOf,
   ResourcePagination,
 } from "../../packages/core/src/index.js";
+import { protocolServer, source } from "../helpers/advanced-transfer-protocol.js";
 import { createFakeTransport } from "../helpers/fake-transport.js";
 
 // ADR 014 Tier 2, clusters C2, C5, C7, C8 and C10: each test names its finding.
@@ -185,6 +186,46 @@ describe("auth (F-010)", () => {
     expect(state.refreshes).toBe(2);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-refresh-token");
     warn.mockRestore();
+  });
+
+  it("a token that is not valid in a header fails without the token in the error", async () => {
+    const api = defineApi({
+      baseURL,
+      transport: createFakeTransport(() => ({ body: [] })),
+      auth: { token: () => "secret\ntoken" },
+      resources: { users: { path: "/users" } },
+    });
+    const error = (await api.users.getAll().catch((e: unknown) => e)) as ApiError;
+    expect(error.code).toBe("HEADERS");
+    const chain = [error, error.cause, (error.cause as Error | undefined)?.cause];
+    expect(chain.map((e) => String((e as Error | undefined)?.message))).not.toContainEqual(
+      expect.stringContaining("secret"),
+    );
+  });
+
+  it("auth: false on a transfer operation covers every step", async () => {
+    const server = protocolServer();
+    const token = vi.fn(() => "t");
+    const files = (auth?: false) =>
+      defineApi<{ files: { id: string; document: string } }>()({
+        baseURL,
+        transport: server.transport,
+        auth: { token },
+        resources: {
+          files: {
+            path: "/files",
+            fileFields: ["document"],
+            operations: {
+              create: { transfer: server.config, ...(auth === false ? { auth } : {}) },
+            },
+          },
+        },
+      });
+    await files(false).files.create({ document: source() });
+    expect(server.requests.length).toBeGreaterThan(1);
+    expect(token).not.toHaveBeenCalled();
+    await files().files.create({ document: source() });
+    expect(token).toHaveBeenCalled();
   });
 
   it("auth: false and an explicit header send no managed token and never refresh", async () => {

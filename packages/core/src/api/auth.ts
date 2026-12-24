@@ -57,14 +57,21 @@ export function createAuthHooks(auth: AuthOptions): AuthHooks {
 
   const onAttempt: AttemptMiddleware = async ({ request }) => {
     if (request.headers.has("authorization")) return;
+    let current: string | null;
     try {
-      const current = (await token()) || null;
-      if (current !== null) request.headers.set("Authorization", `Bearer ${current}`);
-      sent.set(request, current);
+      current = (await token()) || null;
     } catch (cause) {
-      // The cause may hold the token (an invalid header value), so only the option is named.
       throw new ApiError("auth.token failed.", { code: "HEADERS", cause });
     }
+    try {
+      if (current !== null) request.headers.set("Authorization", `Bearer ${current}`);
+    } catch {
+      // The platform error quotes the header value, which is the token, so it is not kept as the cause.
+      throw new ApiError("auth.token returned a value that is not valid in a header.", {
+        code: "HEADERS",
+      });
+    }
+    sent.set(request, current);
   };
   if (!refresh) return { onAttempt };
 
