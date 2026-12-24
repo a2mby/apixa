@@ -11,8 +11,8 @@ code, types, tests and documentation are committed.
 3. [x] **Schemas and calls.** F-001, F-002 (`schema.error`), F-007, F-012, F-015, F-017, F-022, F-024, F-027, F-031, F-042, F-063.
 4. [x] **Wire format.** F-018, F-019, F-021, F-025, F-032, F-033, F-034, F-064.
 5. [x] **Contract.** `apixa export` and the generated import for the new options; `apixa/contract` with `verifyContract`.
-6. [ ] **Tooling and size.** `apixa doctor`, `apixa/lite` and its plugins.
-7. [ ] **Documentation.** Recipes, public API, roadmap, story, changelog, pointers.
+6. [x] **Tooling and size.** `apixa doctor`, `apixa/lite` and its plugins.
+7. [x] **Documentation.** Recipes, public API, roadmap, story, changelog, pointers.
 
 ## Behaviour changes for an existing client
 

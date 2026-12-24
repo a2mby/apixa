@@ -2,6 +2,16 @@
 
 Project log. Newest entry first. Links and paths inside an entry stay as they were written, including paths that have since moved. Current guides are in [docs/README.md](./README.md).
 
+## 2026-12-24 — v3.9.0: ADR 014 R2, every Tier 2 finding in one pull request
+
+The owner asked for all of R2 in one coordinated cycle (#231), and decided that nothing is published to npm until Apixa v4 is implemented and independently audited. The 33 Tier 2 findings are closed, each with a test that names it.
+
+Security and correctness came first. The documented token refresh did nothing for `POST` and `PATCH`; `auth` now does it once for all concurrent `401`s. `ApixaProvider identity` stops a second user from seeing the first user's cached rows, and `sensitive: true` keeps filter values out of query keys and out of `dehydrate()`. A review on the way found that a token could appear in the message of a header error, and that `auth: false` was ignored by the steps of an advanced transfer; both are fixed.
+
+Most of the rest are options at a scope that lacked them. Six things change for a client that sets no new option; the plan of [`versions/v3.9.0/`](../versions/v3.9.0/) lists them. The contract profile is 1.1.0, because `readOnly`, `safeToRetry` and paths such as `/cards:batchDelete` now travel through export and import.
+
+`apixa/lite` is the same engine with fewer capabilities: 41.2 KB gzipped for one `getAll`, against 57.9 KB for `apixa`. ADR 014 aimed at under 20 KB, and that is not met. What is left is the request pipeline, the config validation and pagination. Going lower would need a second engine, which the ADR rules out. The size budgets of `apixa` and `apixa/react` were raised by about 2 KB each for the new options.
+
 ## 2026-12-23 — v3.8.0: the contract reader follows the whole specification, and G-1 to G-3 run in CI
 
 v3.7.0 made `apixa validate` and `apixa generate` public while the reader still differed from the approved specification in 17 listed places (#229). They are closed, so no rule is tagged as a future requirement. Two were crashes: a missing `responses` threw in the planner, and a schema without `type` passed `validate` and failed in Ajv. The reader now reports the second itself (`APX085`), with a check that is compared against Ajv strict mode in a test and loads nothing. `validate` runs the planner too, with the client name `generate` would use, so both report the same contract errors. Names that are not identifiers are mangled instead of refused, and the original stays on the wire and in the sidecar.
