@@ -28,8 +28,8 @@ describe("pointers on reader diagnostics (ERR-5, ERR-6)", () => {
     expect(pointerFromDisplay(doc, "$.paths./v1.0/things.get.parameters[0]")).toBe(
       "/paths/~1v1.0~1things/get/parameters/0",
     );
-    // a member that does not exist keeps its text as one segment instead of throwing
-    expect(pointerFromDisplay(doc, "$.paths./missing")).toBe("/paths/~1missing");
+    // an absent member has no pointer of its own: ERR-6 names the object that should have held it
+    expect(pointerFromDisplay(doc, "$.paths./missing")).toBe("/paths");
   });
 
   it("names a parameter by its index, in the operation's list, in the path item's, and through a $ref", () => {

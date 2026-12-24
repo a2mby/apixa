@@ -1,32 +1,32 @@
 # Diagnostics catalog
 
-> **Status: unimplemented specification (Apixa v4, M1 Phase 2).** The codes below are the stable `APX0xx` diagnostics of the Phase 1 profile (`PROFILE_RULES` in `tests/contract-spike/support/contract-profile.ts`), which is unpublished. This catalog documents them; a test fails if a code appears here that the profile does not define, or if a profile code is missing from this file. Rules are in [specification-v1.md](./specification-v1.md); evidence is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the entries; an entry marked **Phase 1** says where the spike does something else.
+> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** The codes below are the stable `APX0xx` diagnostics of the reader (`PROFILE_RULES` in `packages/contract/src/reader/profile.ts`). A test fails if a code appears here that the reader does not define, or if a reader code is missing from this file. Rules are in [specification-v1.md](./specification-v1.md); evidence is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the entries.
 
-A diagnostic is `{ code, severity, path, pointer, message }`. The Phase 1 profile reports `code`, `severity`, `path` and `message`; the `pointer` is **specified and not implemented** ([GAP-20](./traceability.md#gaps-in-the-phase-1-spike)).
+A diagnostic is `{ code, severity, path, pointer, message }`; a loader diagnostic also has `line` and `column`.
 
 - **Severity.** `error` means the contract is rejected and nothing may be generated. `warning` never blocks. `APX084` is an `error` by default and becomes a `warning` only when a generator is run with its explicit, loud `--allow-unbounded` opt-out, which production generation MUST NOT use.
 - **Code.** Stable. Never reused. Tools key on the code, not on the message.
-- **Path.** A display string in the Phase 1 form: `$`, then `.key` and `[index]` with the key text as written (`$.paths./users/{id}.get.parameters[0]`). It is **not** an RFC 6901 pointer, is ambiguous for keys containing `.`, `[` or `]`, and a tool never parses it. In the entries below `<path>`, `<method>`, `<status>`, `<name>` stand for the keys of the contract.
+- **Path.** A display string: `$`, then `.key` and `[index]` with the key text as written (`$.paths./users/{id}.get.parameters[0]`). It is **not** an RFC 6901 pointer, is ambiguous for keys containing `.`, `[` or `]`, and a tool never parses it. In the entries below `<path>`, `<method>`, `<status>`, `<name>` stand for the keys of the contract.
 - **Pointer.** The locator: an RFC 6901 JSON Pointer to the same value, for example `/paths/~1users~1{id}/get/parameters/0` ([file-format.md, **ERR-5**](./file-format.md#6-error-reporting), decision **O-5**). Every entry's _Location_ is given as a path; its pointer follows from it by **ERR-6**.
 - **Layer.** What it takes to decide the diagnostic, judged from the source; it is an analysis, not a tested property: **S** structural (one JSON Schema over the document could decide it), **X** semantic (needs reference resolution, uniqueness across the document or a cross-field rule), **C** computational (needs an algorithm that JSON Schema cannot express), **G** generation (depends on Core's convention table or the planner).
 - **Raised by.** `validateProfile` unless stated. `APX025` and `APX093` are raised only while **planning** a generation (`planContract`).
 - A **location** is the diagnostic `path`. _Schema path_ means any of `$.components.schemas.<Name>…`, `$.paths.<path>.<method>.parameters.<name>.schema…`, `….requestBody.content.<media>.schema…`, `….responses.<status>.content.<media>.schema…`, `$.components.parameters|headers.<name>.schema…`.
 
-Totals: **44** codes. In the **default (secure) profile**: **41 errors** and **3 warnings** (`APX070`, `APX072`, `APX090`). With the explicit `--allow-unbounded` opt-out `APX084` becomes a warning too: **40 errors** and **4 warnings**. (`PROFILE_RULES` lists `APX084` as a `warning`, its opt-out severity, which is why the table alone counts 40 and 4.) The headings below state the **default** severity. Layers: **25 S**, **15 X**, **2 C**, **2 G**.
+Totals: **45** codes. In the **default (secure) profile**: **42 errors** and **3 warnings** (`APX070`, `APX072`, `APX090`). With the explicit `--allow-unbounded` opt-out `APX084` becomes a warning too: **41 errors** and **4 warnings**. (`PROFILE_RULES` lists `APX084` as a `warning`, its opt-out severity, which is why the table alone counts 41 and 4.) The headings below state the **default** severity. Layers: **26 S**, **15 X**, **2 C**, **2 G**.
 
-## Reserved ranges
+## Code ranges
 
-Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage ([file-format.md](./file-format.md#2-the-loading-pipeline)) and none for the generator's own failures. Two ranges are **reserved**, and **no code is defined in either of them yet**. Nothing here exists in code.
+Decision **O-4**, approved 2026-12-16. Each layer owns one range; the codes outside `APX0xx` are listed [below](#codes-of-apixacontract-outside-the-profile).
 
-| Range    | Reserved for                                                                                                                                                                                            |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `APX0xx` | The profile reader: this catalog                                                                                                                                                                        |
-| `APX1xx` | The loader: invalid UTF-8, YAML syntax, a restricted YAML feature (duplicate key, anchor, alias, merge key, tag, non-string key, non-JSON number, lone surrogate), an empty or non-mapping root         |
-| `APX2xx` | The generator: a schema the profile accepts but Ajv strict mode refuses (**SCH-10**), a missing `responses` that reaches the planner, an internal planning failure, a validator that cannot be compiled |
+| Range    | Used by                                                                                                                                                                                         |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `APX0xx` | The profile reader: this catalog                                                                                                                                                                |
+| `APX1xx` | The loader: invalid UTF-8, YAML syntax, a restricted YAML feature (duplicate key, anchor, alias, merge key, tag, non-string key, non-JSON number, lone surrogate), an empty or non-mapping root |
+| `APX2xx` | The generator: a missing optional tool, or a schema that one of its tools refuses although the reader accepts it                                                                                |
 
 - A code is defined when an implementation reports it, with the format of this catalog (what, why, location, fix, rules), and is then stable and never reused ([specification-v1.md, **DIA-2**, **DIA-6**](./specification-v1.md#12-diagnostics-model)).
-- A tool MUST NOT use a code of a reserved range for a layer other than the one that owns the range.
-- Name collisions that the generator finds after mangling use the existing `APX024` and `APX025`; the reserved ranges are for failures that no code covers today.
+- A tool MUST NOT use a code of a range for a layer other than the one that owns the range.
+- Name collisions after mangling use `APX024` and `APX025`, in the reader and in the generator.
 
 ## Document
 
@@ -56,12 +56,11 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 
 ### APX004 — error — S
 
-- **Rejected:** a key the profile does not know, or an execution-policy key (`retry`, `timeout`, `middleware`, `transport`, `transforms`, `mock`, `headersProvider`, ...): `webhooks`, `callbacks`, `links`, `trace`, `query`, `additionalOperations`, `servers` on a path or operation, a path-item `$ref`, `externalDocs` outside a schema, `$id` and other unsupported schema keywords, the OpenAPI 3.0 `nullable`; a key that begins `x-` at a position that cannot carry an extension; `x-apixa` anywhere but the document and an operation; every key that begins `x-apixa-` (decision **Q-15**); any unknown key inside `x-apixa`, including one that begins `x-`; an execution-policy key anywhere inside a vendor extension's value (decision **Q-13**); also a missing or non-object `info` or `paths`.
+- **Rejected:** a key the profile does not know, or an execution-policy key (`retry`, `timeout`, `middleware`, `transport`, `transforms`, `mock`, `headersProvider`, ...): `webhooks`, `callbacks`, `links`, `trace`, `query`, `additionalOperations`, `servers` on a path or operation, a path-item `$ref`, `externalDocs` outside a schema, `$id` and other unsupported schema keywords, the OpenAPI 3.0 `nullable`; a key that begins `x-` at a position that cannot carry an extension; `x-apixa` anywhere but the document and an operation; every key that begins `x-apixa-` (decision **Q-15**); any unknown key inside `x-apixa`, including one that begins `x-`; an execution-policy key anywhere inside a vendor extension's value (decision **Q-13**); a field whose value has the wrong type (`required: "yes"`); a missing required field (`info.title`, `info.version`, `responses`, a response `description`); a field beside the `$ref` of a parameter, response, request body or header; also a missing or non-object `info` or `paths`.
 - **Why:** the profile is a **closed world**: an unknown construct is rejected, never ignored, so nothing is silently dropped. Execution policy belongs in application code. A vendor extension at an extension location is **not** unknown: it is opaque metadata and is preserved (decision **Q-1**).
 - **Location:** `$.<key>` or `$.paths.<path>.<method>.<key>` or the schema path followed by the keyword.
 - **Fix:** remove the construct, or move it to application code (policy) or to documentation. Replace `nullable: true` by `type: [T, "null"]`. Rename an `x-apixa-…` extension.
-- **Phase 1:** also rejects every vendor extension at every location, and `jsonSchemaDialect` ([GAP-19](./traceability.md#gaps-in-the-phase-1-spike), [GAP-21](./traceability.md#gaps-in-the-phase-1-spike)).
-- **Rules:** DOC-2, DOC-3, DOC-4, DOC-10, DOC-11, OPS-6, PAR (section 4), RSP-6, CMP-1, SCH-3, SCH-11, SCH-16, XA-1, XA-15, XA-20, VER-8, EXT-1, EXT-2, EXT-4, EXT-5.
+- **Rules:** DOC-2, DOC-3, DOC-4, DOC-5, DOC-6, DOC-10, DOC-11, OPS-6, PAR (section 4), PAR-6, OPS-11, RSP-5, RSP-6, CMP-1, SCH-3, SCH-11, SCH-16, XA-1, XA-15, XA-20, VER-8, EXT-1, EXT-2, EXT-4, EXT-5.
 
 ### APX005 — error — X
 
@@ -73,7 +72,7 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 
 ### APX006 — error — S
 
-- **Rejected:** a `$ref` of the wrong kind or outside `components`: a response `$ref` that points into `schemas`, a schema `$ref` to anything but `#/components/schemas/…`, a `$ref` to a path item or to `#/`.
+- **Rejected:** a `$ref` of the wrong kind or outside `components`: a response `$ref` that points into `schemas`, a schema `$ref` to anything but `#/components/schemas/…`, a `$ref` to a path item or to `#/`, a `discriminator.mapping` value that is a URL, a file or anything else but a component name or `#/components/schemas/…`.
 - **Why:** each reference must name the kind of object it replaces, so a reader can type it without guessing.
 - **Location:** the referencing object or `….$ref`.
 - **Fix:** point into the matching section (`parameters`, `responses`, `requestBodies`, `headers`, `schemas`); for a `$defs` entry use the full pointer `#/components/schemas/Name/$defs/Local`.
@@ -119,7 +118,6 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Why:** `operationId` is the stable language-neutral name of the operation. The TypeScript generator derives its identifier by mangling, so a `-`, a `.`, a digit first, or a word such as `class` is **valid**; the Core safety words are not (decision **Q-2**).
 - **Location:** `$.paths.<path>.<method>` or `….operationId`.
 - **Fix:** give every operation a unique name made of the allowed characters; rename a Core safety word.
-- **Phase 1:** accepts only a TypeScript identifier that is not in Appendix A of [specification-v1.md](./specification-v1.md), so `list-users` and `class` are `APX020` there ([GAP-22](./traceability.md#gaps-in-the-phase-1-spike)).
 - **Rules:** OPS-8, NAM-1, NAM-2, NAM-3.
 
 ### APX023 — error — S
@@ -128,7 +126,6 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Why:** the generator emits these names as identifiers and object keys by mangling them; the Core safety words are never mangled.
 - **Location:** `$.components.schemas.<Name>`, `$.x-apixa.resources.<name>`, `$.paths.<path>.<method>.x-apixa.name`.
 - **Fix:** use the allowed characters; rename a Core safety word. `User-Id` is valid and becomes `User_Id`.
-- **Phase 1:** accepts only a TypeScript identifier that is not reserved or generated, so `User-Id`, `my-users` and `class` are `APX023` there ([GAP-22](./traceability.md#gaps-in-the-phase-1-spike)).
 - **Rules:** CMP-3, XA-6, XA-17, NAM-1, NAM-2, NAM-3.
 
 ### APX024 — error — X
@@ -139,9 +136,9 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Fix:** set a distinct `x-apixa.name`, or declare `x-apixa.builtin`.
 - **Rules:** OPS-13, NAM-4.
 
-### APX025 — error — G (raised while planning)
+### APX025 — error — G
 
-- **Rejected:** a generated name that collides: two different component, resource or other names that mangle to the same TypeScript name (`User-Id` and `User_Id`), a derived validator name with a component or with another derived name, the contract name with a component, resource or the generated config (`<name>Config`, `<Name>Api`), or a contract name that is not a lower-case-initial identifier.
+- **Rejected:** a generated name that collides: two different component, resource or other names that mangle to the same TypeScript name (`User-Id` and `User_Id`), a derived validator name with a component or with another derived name, the contract name with a component, resource or the generated config (`<name>Config`, `<Name>Api`), or a contract name that is not a lower-case-initial identifier. The reader already reports two component, resource or `operationId` names that mangle to one; the rest needs the contract name and is raised while planning.
 - **Why:** the generated module would not compile or would silently shadow, and a silent merge of two contract names would drop one. The message names both original names and the shared TypeScript name.
 - **Location:** `$`, `$.components.schemas.<Name>`, `$.x-apixa.resources.<name>`, or an operation.
 - **Fix:** rename one of the two names, or the file.
@@ -175,11 +172,11 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 
 ### APX033 — error — X
 
-- **Rejected:** a parameter without `schema` (a `content`-encoded one), a path parameter that is not `string`, `integer` or `number`, an object-valued query parameter, or an array query parameter whose items are objects or arrays; an `Idempotency-Key` that is not a string.
+- **Rejected:** a parameter without `schema` (a `content`-encoded one), a path parameter that is not `string`, `integer` or `number`, an object-valued query parameter, or an array query parameter whose items are objects or arrays; a query parameter whose type includes `"null"`; an `Idempotency-Key` that is not a string.
 - **Why:** Core serializes scalars and repeated scalars only.
 - **Location:** `$.paths.<path>.<method>.parameters.<name>`.
 - **Fix:** declare a scalar `schema`; send structured input in a request body.
-- **Rules:** PAR-2, PAR-9, PAR-14.
+- **Rules:** PAR-2, PAR-9, PAR-14, PAR-18.
 
 ### APX034 — error — X
 
@@ -285,11 +282,11 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 
 ### APX060 — error — X
 
-- **Rejected:** a security scheme of an unsupported type or without its required fields (`http` without `scheme`, `apiKey` without `name` and a valid `in`, `oauth2` without `flows`, `openIdConnect` without `openIdConnectUrl`); a security requirement that names an undeclared scheme; a requirement that is not an object, a `security` that is not an array, scopes that are not an array of strings.
+- **Rejected:** a security scheme of an unsupported type or without its required fields (`http` without `scheme`, `apiKey` without `name` and a valid `in`, `oauth2` without at least one of the four OpenAPI flows, each with its URLs and `scopes`, `openIdConnect` without `openIdConnectUrl`); a security requirement that names an undeclared scheme; a requirement that is not an object, a `security` that is not an array, scopes that are not an array of strings.
 - **Why:** the contract describes authentication, so the description must be complete and consistent.
 - **Location:** `$.components.securitySchemes.<name>`, `$.security[i].<name>` or `$.paths.<path>.<method>.security[i].<name>`.
 - **Fix:** declare the scheme under `components.securitySchemes` with its fields, and name only declared schemes.
-- **Rules:** SEC-1, SEC-3, SEC-9.
+- **Rules:** SEC-1, SEC-3, SEC-4, SEC-9.
 
 ### APX061 — error — X
 
@@ -311,12 +308,11 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 
 ### APX071 — error — X
 
-- **Rejected:** an invalid `x-apixa` block: `x-apixa` or `x-apixa.resources` that is not an object (including `null`, an array, a string, a number, a boolean), a resource definition that is not an object, an invalid resource `path` (must start with `/`, no `{…}`, `?`, `#` or trailing slash) or `idKey` (a non-empty string), two resources on the same path, an `envelope` or `pagination` that is not an object; an `envelope.unwrap` that is not a valid dot-path, or a `pagination` value outside its grammar (`strategy` not `page`, `offset` or `cursor`, `pageBase` not `0` or `1`, `maxPageSize` not a positive integer, a `params` or `fields` value that is not a non-empty string). The last two are decision **Q-14**.
+- **Rejected:** an invalid `x-apixa` block: `x-apixa` or `x-apixa.resources` that is not an object (including `null`, an array, a string, a number, a boolean), a resource definition that is not an object, an invalid resource `path` (must start with `/`, no `{…}`, `?`, `#` or trailing slash) or `idKey` (a non-empty string, and not `__proto__`, `constructor` or `prototype`), two resources on the same path, an `envelope` or `pagination` that is not an object; an `envelope.unwrap` that is not a valid dot-path, or a `pagination` value outside its grammar (`strategy` not `page`, `offset` or `cursor`, `pageBase` not `0` or `1`, `maxPageSize` not a positive integer, a `params` or `fields` value that is not a non-empty string). The last two are decision **Q-14**.
 - **Why:** a malformed map must never be read as "no resources", and a present-but-malformed fact must never be carried as if understood.
 - **Location:** `$.x-apixa`, `$.x-apixa.resources`, `$.x-apixa.resources.<name>[.path|.idKey|.envelope|.pagination]`.
 - **Fix:** write each resource as `{ path: /name, idKey: id }`.
-- **Phase 1:** reports none of the value errors: `unwrap: 5`, `strategy: "banana"` and `maxPageSize: -5` pass with only `APX070` ([GAP-9](./traceability.md#gaps-in-the-phase-1-spike)).
-- **Rules:** XA-1, XA-5, XA-7, XA-9, XA-21, XA-24, XA-26, XA-29.
+- **Rules:** XA-1, XA-5, XA-7, XA-9, XA-10, XA-21, XA-24, XA-26, XA-29.
 
 ### APX072 — warning — X
 
@@ -332,7 +328,6 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Why:** a future major profile must never be read under today's rules, and a document that does not say which profile it is written for cannot be told apart from one that needs a later reader (decision **O-2**).
 - **Location:** `$.x-apixa.profile`, or `$.x-apixa` or `$` when the block is absent.
 - **Fix:** write `profile: "1.0.0"` (quoted).
-- **Phase 1:** accepts a missing `profile` ([GAP-10](./traceability.md#gaps-in-the-phase-1-spike)).
 - **Rules:** XA-2, XA-3, VER-6.
 
 ### APX021 — error — X
@@ -345,11 +340,11 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 
 ### APX022 — error — G
 
-- **Rejected:** an `x-apixa.builtin` that Core does not know, or whose method and resource-relative path do not match Core's convention (`getById` must be `GET /{id}`, and the variable must be named `id`).
+- **Rejected:** an `x-apixa.builtin` that Core does not know, or whose method and resource-relative path do not match Core's convention (`getById` must be `GET /{id}`, and the variable must be named `id`); `builtin` together with `name`; a body on a builtin that takes none (`delete`), or none on a builtin that needs one (`create`, `update`, `patch`, `createMany`, `deleteMany`).
 - **Why:** a builtin is Core's behavior, verified against Core's convention table. The specification invents no builtin.
 - **Location:** `$.paths.<path>.<method>.x-apixa.builtin`.
 - **Fix:** correct the method or path, or drop `builtin` and set `x-apixa.name` to make a custom operation.
-- **Rules:** XA-16, PAR-13, Appendix B.
+- **Rules:** XA-16, OPS-14, BOD-7, PAR-13, Appendix B.
 
 ## JSON Schema
 
@@ -359,7 +354,6 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Why:** the profile accepts two dialect identifiers as aliases and no other, and `$schema` belongs to a root schema (decision **Q-4**).
 - **Location:** `<schema path>.$schema` or `$.jsonSchemaDialect`.
 - **Fix:** remove it: the default (the OAS base dialect) is the right answer. Or write one of the two identifiers at a root schema.
-- **Phase 1:** rejects the OAS identifier and `jsonSchemaDialect`, and accepts `$schema` in a subschema ([GAP-21](./traceability.md#gaps-in-the-phase-1-spike)).
 - **Rules:** SCH-1, SCH-2, SCH-22, DOC-12.
 
 ### APX081 — error — S
@@ -368,7 +362,7 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Why:** one schema serves a request and a response here, so the modifier would silently mis-validate.
 - **Location:** `<schema path>.readOnly` or `.writeOnly`.
 - **Fix:** model separate request and response schemas.
-- **Status:** superseded by [ADR 010](../decisions/010-two-way-openapi-contracts.md) (Q-6): the owner approved supporting `readOnly` and `writeOnly` as request and response views, so this code describes the Phase 1 spike and is to be replaced when the replacement rule is written. The code stays documented because the spike still emits it.
+- **Status:** superseded by [ADR 010](../decisions/010-two-way-openapi-contracts.md) (Q-6): the owner approved supporting `readOnly` and `writeOnly` as request and response views, so this code is to be replaced when the replacement rule is written. Until then the reader reports it.
 - **Rules:** SCH-20.
 
 ### APX082 — error — S
@@ -394,6 +388,14 @@ Decision **O-4**, approved 2026-12-16. Phase 1 has no code for the loading stage
 - **Location:** `<schema path>`.
 - **Fix:** add `maxLength`, `maxItems` or `propertyNames`.
 - **Rules:** SCH-9, VAL-3.
+
+### APX085 — error — S
+
+- **Rejected:** a schema in which a keyword can never apply or is silently ignored: `properties`, `items`, `minLength`, `minimum`, `format` and the like without a `type` they apply to; a `type` its parent excludes; `prefixItems` with _n_ schemas without `minItems: n` and `maxItems: n` (or `items: false`); `if` without `then` or `else`; `minContains` without `contains`.
+- **Why:** `{ minLength: 3 }` accepts every number, so the contract says something nobody checks. Ajv's strict mode refuses the same schemas.
+- **Location:** the schema path followed by the keyword.
+- **Fix:** add `type`, or the bound the message names. A schema with only `enum`, `const` or `$ref` needs no `type`.
+- **Rules:** SCH-10.
 
 ## Servers
 
@@ -432,6 +434,10 @@ The profile catalog above is the reader's. The private package `@apixa/contract`
 | -------- | ----------------------------------------------------------------------------------------------------------------- |
 | `APX200` | generating needs an optional peer (`openapi-typescript`, `ajv`, `ajv-formats` or `esbuild`) that is not installed |
 | `APX201` | a schema is rejected by Ajv's secure meta-schema                                                                  |
+| `APX202` | the validators or the types cannot be generated from a schema                                                     |
+| `APX203` | an optional peer is installed but cannot be loaded (`openapi-typescript` beside TypeScript 7)                     |
+
+Only `generate` raises these, because only `generate` runs the tools: `validate` reports the contract, not the environment.
 
 ### Exporter (`APX3xx`)
 

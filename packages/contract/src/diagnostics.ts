@@ -72,4 +72,6 @@ export type LoaderCode = keyof typeof LOADER_CODES;
 export const GENERATOR_CODES = {
   APX200: "generating needs an optional peer that is not installed",
   APX201: "a schema is rejected by Ajv's secure meta-schema",
+  APX202: "the validators or the types cannot be generated from a schema",
+  APX203: "an optional peer is installed but cannot be loaded",
 } as const;

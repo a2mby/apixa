@@ -2,7 +2,7 @@ import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { errorsOf, formatDiagnostic, type Diagnostic } from "../diagnostics.js";
 import { formatOf, loadContractBytes } from "../load.js";
 import { foreignView } from "../reader/extensions.js";
-import { validateProfile } from "../reader/profile.js";
+import { isClientName, validateContract } from "../generate/plan.js";
 
 /**
  * What `apixa validate` and `apixa generate` touch outside memory. `exec` runs one program with an argument list and no
@@ -59,11 +59,13 @@ const INSTALL_GENERATOR =
   "npm install -g @openapitools/openapi-generator-cli (it runs on Java 11 or later)";
 
 export const VALIDATE_USAGE = [
-  "usage: apixa validate <contract>...",
+  "usage: apixa validate <contract>... [--name <identifier>]",
   "",
   "Checks each .yaml, .yml or .json contract against the Apixa OpenAPI profile and prints its diagnostics.",
+  "It checks the contract only: the packages that generate needs are not loaded or checked.",
   "",
   "options:",
+  "  --name <identifier>       the client name generate will use (default: from the file name)",
   "  -h, --help                show this help",
 ].join("\n");
 
@@ -163,11 +165,18 @@ export async function runValidateCommand(
   args: readonly string[],
   io: ContractCliIo,
 ): Promise<ContractExitCode> {
-  const { positional, options, problem } = parse(args, {}, { "-h": "help", "--help": "help" });
+  const { positional, options, problem } = parse(
+    args,
+    { "--name": "name" },
+    { "-h": "help", "--help": "help" },
+  );
   if (options.has("help")) return (io.out(`${VALIDATE_USAGE}\n`), 0);
   if (problem) return usageError(io, problem, VALIDATE_USAGE);
   if (positional.length === 0)
     return usageError(io, "validate needs at least one contract file", VALIDATE_USAGE);
+  const named = options.get("name") as string | undefined;
+  if (named !== undefined && !CLIENT_NAME.test(named))
+    return usageError(io, badName(named), VALIDATE_USAGE);
   let failed = false;
   for (const file of positional) {
     const data = await readContract(io, file);
@@ -175,7 +184,11 @@ export async function runValidateCommand(
       failed = true;
       continue;
     }
-    const diagnostics = validateProfile(data, { builtins: BUILTIN_CONVENTIONS, secure: true });
+    const diagnostics = validateContract(data, {
+      builtins: BUILTIN_CONVENTIONS,
+      secure: true,
+      name: named ?? nameFrom(file),
+    });
     print(io, diagnostics);
     if (errorsOf(diagnostics).length > 0) failed = true;
     else io.out(`${file}: valid\n`);
@@ -183,10 +196,18 @@ export async function runValidateCommand(
   return failed ? 1 : 0;
 }
 
-/** `store.apixa.yaml` and `store.yaml` give `store`. */
-function nameFrom(file: string): string {
-  const base = file.split(/[\\/]/).pop() ?? "api";
-  return base.replace(/\.(apixa\.)?(ya?ml|json)$/i, "").toLowerCase();
+const CLIENT_NAME = /^[a-z][a-zA-Z0-9]*$/;
+const badName = (name: string): string =>
+  `--name must be an identifier that starts with a lower-case letter, not ${JSON.stringify(name)}`;
+
+/**
+ * The client name both commands take from a file name: `store.apixa.yaml` and `store.yaml` give `store`. A file name
+ * such as `my-api.yaml` or `class.yaml` gives none: `generate` then asks for `--name`, `validate` has no name to check.
+ */
+function nameFrom(file: string): string | undefined {
+  const base = file.split(/[\\/]/).pop() ?? "";
+  const name = base.replace(/\.(apixa\.)?(ya?ml|json)$/i, "").toLowerCase();
+  return CLIENT_NAME.test(name) && isClientName(name) ? name : undefined;
 }
 
 const STATUS_RANGE = /^[1-5]XX$/i;
@@ -310,11 +331,11 @@ export async function runGenerateCommand(
     );
   const named = options.get("name") as string | undefined;
   const name = named ?? nameFrom(file);
-  if (!/^[a-z][a-zA-Z0-9]*$/.test(name))
+  if (name === undefined || !CLIENT_NAME.test(name))
     return usageError(
       io,
-      named !== undefined
-        ? `--name must be an identifier that starts with a lower-case letter, not ${JSON.stringify(name)}`
+      name !== undefined
+        ? badName(name)
         : `cannot make a client name from ${JSON.stringify(file)}; pass --name <identifier>`,
       GENERATE_USAGE,
     );

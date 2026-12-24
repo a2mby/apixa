@@ -16,13 +16,16 @@ When the folder was opened, `pagination` shaped only types for live resources. T
 in stable `apixa@3.0.0`, not as a separate v1.9.0 release. Current pagination behavior is in
 [conventions](./conventions.md) and the [pagination guide](./guides/features/pagination.md).
 
-## Started: two-way OpenAPI contracts — step 1 is [v3.1.0](../versions/v3.1.0/), steps 2 to 4 are [v3.2.0](../versions/v3.2.0/), the public command is [v3.3.0](../versions/v3.3.0/), its interoperability gate is [v3.4.0](../versions/v3.4.0/), extensions and dialects are [v3.5.0](../versions/v3.5.0/), the public `generate` and G-5 are [v3.7.0](../versions/v3.7.0/)
+## Started: two-way OpenAPI contracts — step 1 is [v3.1.0](../versions/v3.1.0/), steps 2 to 4 are [v3.2.0](../versions/v3.2.0/), the public command is [v3.3.0](../versions/v3.3.0/), its interoperability gate is [v3.4.0](../versions/v3.4.0/), extensions and dialects are [v3.5.0](../versions/v3.5.0/), the public `generate` and G-5 are [v3.7.0](../versions/v3.7.0/), contract correctness and G-1 to G-3 are [v3.8.0](../versions/v3.8.0/)
 
-**Record:** [ADR 010](./decisions/010-two-way-openapi-contracts.md) · specification (unimplemented): [docs/contracts/](./contracts/README.md)
+**Record:** [ADR 010](./decisions/010-two-way-openapi-contracts.md) · specification (implemented, not released): [docs/contracts/](./contracts/README.md)
 
 `defineApi()` exports a strict OpenAPI 3.1 document; an OpenAPI contract imports as a typed client; the CLI wraps
-existing generators for backends and other languages. The first milestone is capped at `3.1.0`. Only step 1 has a
-version folder each so far: step 1 is v3.1.0 (Core changes merged), steps 2 to 4 are v3.2.0 (internal package, no public name), v3.3.0 gives step 2 one public door, `apixa export <file>` (the `bin` of `apixa`; `validate`, `generate` and the external generators stay internal) and v3.4.0 runs the interoperability gate G-4 in CI (outside validators, YAML loaders, and the Python and PHP/Laravel generators; and v3.5.0 makes the reader and generator accept vendor extensions and both dialect identifiers, the last two clauses). Order:
+existing generators for backends and other languages. The first milestone is capped at `3.1.0`. Step 1 is v3.1.0;
+steps 2 to 4 are v3.2.0 (internal package), v3.3.0 (`apixa export`), v3.4.0 (the interoperability gate G-4), v3.5.0
+(vendor extensions and dialects), v3.7.0 (`apixa validate` and `apixa generate`) and v3.8.0 (every rule of the
+specification, G-1 to G-3). The owner approved the public API and packaging (G-6) on 2026-12-24, so every gate is met; none is released. `generate` on
+TypeScript 7 is deferred (WP-6). Order:
 
 1. **Core prerequisites** ([v3.1.0](../versions/v3.1.0/)) — per-status error schemas, an API description a built client
    can return, a bounded opt-in "all validation errors" option. The security fixes in issues #171 to #173 (gate G-5) were

@@ -2,6 +2,7 @@ import type { MockStorageOptions } from "./files.js";
 import { validateStorageOptions } from "./files.js";
 import { validateFixture, type MockFileFixtures } from "./fixtures.js";
 import { ConfigError } from "../errors/index.js";
+import { assertSafeName } from "../api/validate.js";
 import { clone } from "./clone.js";
 import {
   isMockDatasetId,
@@ -67,6 +68,7 @@ export function normalizeMockSource(
       if (typeof value.idKey !== "string" || value.idKey === "") {
         throw new ConfigError(`${label}.idKey must be a non-empty string.`);
       }
+      assertSafeName(`${label}.idKey`, value.idKey);
       if (resourceIdKey !== undefined && resourceIdKey !== value.idKey) {
         throw new ConfigError(`${label}.idKey must match resources.${resource}.idKey.`);
       }

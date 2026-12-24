@@ -39,7 +39,7 @@ const PINS = {
   // Python: scripts/interop/requirements.txt pins openapi-spec-validator 0.9.0, PyYAML 6.0.5, ruamel.yaml 0.19.1
   // and the packages a generated Python client imports.
 };
-const MINIMUM = { examples: 6, fixtures: 4, roundtrip: 1, exported: 8 };
+const MINIMUM = { examples: 6, fixtures: 5, roundtrip: 1, exported: 8 };
 
 const work = mkdtempSync(join(tmpdir(), "apixa-interop-"));
 // The generator's npm wrapper has been seen writing its pin file (`openapitools.json`) into the repository root although
@@ -749,7 +749,10 @@ try {
   section("Corpus");
   const groups = {
     examples: files("docs/contracts/examples", /\.apixa\.(yaml|json)$/),
-    fixtures: files("tests/contract-spike/fixtures", /\.apixa\.(yaml|json)$/),
+    fixtures: [
+      ...files("tests/contract-spike/fixtures", /\.apixa\.(yaml|json)$/),
+      ...files("tests/contract/fixtures", /\.apixa\.(yaml|json)$/),
+    ],
     roundtrip: files("tests/contract/roundtrip", /\.contract\.json$/),
     exported: exportCorpus(),
   };

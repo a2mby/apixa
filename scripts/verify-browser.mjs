@@ -1,4 +1,9 @@
 import { createServer as createSecureServer } from "node:https";
+import {
+  CONTRACT_SCENARIO,
+  copyGeneratedClient,
+  expectContract,
+} from "./lib/contract-scenario.mjs";
 import { MOCK_STORAGE_SCENARIO } from "./lib/mock-storage-scenario.mjs";
 // Real-browser verification of server rendering, hydration and client behavior, against the
 // internal Next.js App Router test fixture (`tests/fixtures/browser-next`) in production
@@ -23,6 +28,7 @@ import {
 import { homedir, platform, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { chromium } from "playwright-core";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -93,6 +99,50 @@ async function waitForServer(base, child) {
     await new Promise((r) => setTimeout(r, 1000));
   }
   throw new Error(`Next did not answer on ${base}`);
+}
+
+/** G-2: a generated client under a Content-Security-Policy that has no `unsafe-eval`. */
+async function verifyContractClient() {
+  copyGeneratedClient(root, example);
+  const bundled = await build({
+    stdin: {
+      contents: `${CONTRACT_SCENARIO}\nrun().then((out) => { document.title = JSON.stringify(out); }, (e) => { document.title = "failed: " + e; });`,
+      resolveDir: example,
+      loader: "ts",
+    },
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    define: { "process.env.NODE_ENV": '"production"' },
+    write: false,
+    logLevel: "error",
+  });
+  const server = createServer((request, response) => {
+    const script = request.url === "/main.js";
+    response.writeHead(200, {
+      "content-security-policy": "default-src 'none'; script-src 'self'",
+      "content-type": script ? "text/javascript" : "text/html",
+    });
+    response.end(
+      script
+        ? bundled.outputFiles[0].text
+        : '<!doctype html><meta charset="utf-8"><script type="module" src="/main.js"></script>',
+    );
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await page.waitForFunction(() => document.title !== "", null, { timeout: 30_000 });
+    const title = await page.title();
+    assert.ok(title.startsWith("{"), title);
+    expectContract(JSON.parse(title), "generated contract client under a CSP");
+    note(`Generated contract client: passed in Chromium ${browser.version()} without unsafe-eval`);
+  } finally {
+    await browser.close();
+    server.close();
+  }
 }
 
 async function exercise(mode, port) {
@@ -933,6 +983,7 @@ try {
     "Next bundle graph: ApixaHydrationBoundary is the only client reference from apixa/react; advanced stays server-side",
   );
 
+  await verifyContractClient();
   await exercise("start", 3421);
   await exercise("dev", 3422);
   await verifyTransfers();

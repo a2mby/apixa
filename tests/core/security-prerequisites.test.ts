@@ -64,6 +64,18 @@ describe("PRE-1: unsafe resource and operation names", () => {
     ).toThrow(ConfigError);
   });
 
+  it.each(UNSAFE)("an idKey of %j is a ConfigError, on the resource and on its mock", (name) => {
+    for (const resource of [
+      `{"path":"/x","idKey":"${name}"}`,
+      `{"path":"/x","mock":{"data":[],"idKey":"${name}"}}`,
+    ]) {
+      const error = thrown(() => defineApi(fromJson(`{"items":${resource}}`) as never));
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as Error).message).toContain("idKey");
+      expect((error as Error).message).toContain("not allowed");
+    }
+  });
+
   it.each(UNSAFE)("an API named %j is a ConfigError in defineApis()", (name) => {
     const configs = JSON.parse(`{"${name}":{"baseURL":"${baseURL}","resources":{}}}`);
     const error = thrown(() => defineApis(configs as never));

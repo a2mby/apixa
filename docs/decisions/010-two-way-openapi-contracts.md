@@ -136,6 +136,9 @@ that is checked when the exporter and generator are designed. A generated client
 | Q-8, Q-10          | Recommended: revisit files after the first release; no 3.2 yet                                                                                                                                               | **Proposed**               |
 | C1, C2             | Recommended: an `rc` first; scheduled CI for pinned-version interoperability                                                                                                                                 | **Proposed**               |
 | D3                 | The public commands start with `validate` and `generate` ([v3.7.0](../../versions/v3.7.0/))                                                                                                                  | **Approved 2026-12-19**    |
+| WP-6               | `generate` on TypeScript 7 is deferred: neither fallback of decision 8 replaces `openapi-typescript`; TypeScript 7 projects keep the rest                                                                    | **Approved 2026-12-24**    |
+| WP-7, B1           | The public API and packaging of `apixa validate` and `apixa generate`, with `validate --name` and `APX203` ([v3.8.0](../../versions/v3.8.0/))                                                                | **Approved 2026-12-24**    |
+| A4 (changed)       | The Phase 1 spike stays after G-3: other documents and tests use it as evidence                                                                                                                              | **Approved 2026-12-24**    |
 | D1, D2, D5, H1, H2 | Recommended: pagination and envelope stay inert; export is now in scope; other roadmap items stay parked; consistency notes become issues after M1; new version folders start from a fresh branch off `main` | **Proposed**               |
 
 ## Sequence (planned; headings only until a milestone starts)

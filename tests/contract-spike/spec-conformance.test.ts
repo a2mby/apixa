@@ -1,31 +1,35 @@
-// Phase 2 (M1): the contract SPECIFICATION under docs/contracts/ is checked against the Phase 1 spike.
+// The contract SPECIFICATION under docs/contracts/ checked against the package that implements it, `@apixa/contract`.
 //
-// The owner's decisions of 2026-12-16 (O-1 to O-7, Q-1 to Q-4) are written into the documents; this file checks the documents
-// and pins what the spike does, never the other way round. The spike is NOT changed to match them: where it differs from the
-// text (in either direction) the difference is a `GAP-n` and a test that pins today's behavior.
+// Until v3.8.0 this file checked the documents against the Phase 1 spike and PINNED every place where the spike differed
+// (`GAP-n`). The gaps are closed in the package, so each pin now enforces the rule it used to record as missing (gate
+// G-3); the ids stay, because traceability.md names them. The spike itself is not read here.
 //
 // This file does five things and nothing else:
-//   1. the three specification examples are valid profile documents, plan cleanly, and have the canonical digests the
+//   1. the three specification examples are valid contracts, plan cleanly, and have the canonical digests the
 //      specification states;
 //   2. the specification documents cannot drift: every rule, diagnostic code, list and link is checked;
-//   3. the canonical form is defined by RFC 8785, and the spike's key-sorted JSON is compared with it;
-//   4. every behavior the specification claims about the Phase 1 profile is pinned, including the places where the spike
-//      is LOOSER or STRICTER than the specification (`GAP-n`). A GAP test pins today's behavior on purpose: when a later
-//      reader closes the gap the test fails, which is the signal to move the rule from `F` to `E` in traceability.md.
-//      GAP-15 and GAP-16 need Ajv or a YAML parser, which the repository does not depend on: only the probes cover them.
-//   5. the reference algorithms that the specification defines (name mangling, RFC 6901 pointers) and their vectors.
+//   3. the canonical form is the one RFC 8785 defines, compared with a reference serializer;
+//   4. every behavior the specification claims about the profile is enforced, including every closed `GAP-n`;
+//   5. the reference algorithms that the specification defines (name mangling, RFC 6901 pointers) give the package's results.
 //
-// It reads the examples' JSON twins because the repository has no YAML parser (the spike keeps `yaml` out of the repo).
+// It reads the examples' JSON twins; `tests/contract/loader.test.ts` covers YAML.
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildQueryString } from "../../packages/core/src/http/query.ts";
 import { BUILTIN_CONVENTIONS } from "../../packages/core/src/operation/conventions.ts";
-import { canonicalStringify } from "./support/contract-checks.ts";
-import { EXPORT_CODES, GENERATOR_CODES, LOADER_CODES } from "@apixa/contract";
-import { emitApiModule, planContract } from "./support/contract-plan.ts";
 import {
+  EXPORT_CODES,
+  GENERATOR_CODES,
+  LOADER_CODES,
+  DIALECT_IDS,
+  canonicalize,
+  emitApiModule,
+  mangle as packageMangle,
+  planContract,
+  pointerFromDisplay,
+  splitContract,
   GENERATED_IDENTIFIERS,
   IDENTIFIER,
   KNOWN_FORMATS,
@@ -34,7 +38,7 @@ import {
   errorsOf,
   formatDiagnostic,
   validateProfile,
-} from "./support/contract-profile.ts";
+} from "@apixa/contract";
 
 const root = new URL("../../", import.meta.url);
 const text = (rel: string) => readFileSync(new URL(rel, root), "utf8");
@@ -146,8 +150,7 @@ describe("the specification examples are valid contracts", () => {
     const spec = text(`${CONTRACTS}/file-format.md`);
     expect(spec, `${name} digest in file-format.md`).toContain(digest);
     expect(spec).toContain(String(bytes));
-    // the spike's key-sorted JSON agrees with RFC 8785 for these documents (they have no mixed integer-like keys)
-    expect(canonicalStringify(doc)).toBe(canonical);
+    expect(canonicalize(doc)).toBe(canonical);
     // the committed twin is pretty-printed interchange JSON, NOT the canonical bytes (CAN-3)
     expect(text(`${CONTRACTS}/examples/${name}.apixa.json`)).not.toBe(canonical);
     expect(text(`${CONTRACTS}/examples/${name}.apixa.json`).trim()).not.toBe(canonical);
@@ -201,7 +204,7 @@ describe("the specification examples are valid contracts", () => {
       }
   });
 
-  it("none of them uses a construct that the approved decisions added and the spike rejects (README says so)", () => {
+  it("none of them uses a construct that the approved decisions added (README says so; the acceptance fixture does)", () => {
     for (const name of EXAMPLES) {
       const raw = text(`${CONTRACTS}/examples/${name}.apixa.json`);
       const doc = JSON.parse(raw);
@@ -310,7 +313,7 @@ describe("the specification documents cannot drift", () => {
     expect(body.traceability).toContain(`all ${count("F")} \`F\` rules`);
     const gaps = new Set([...body.traceability!.matchAll(/^\|\s*(GAP-\d+)\s/gm)].map((m) => m[1]));
     expect(body.traceability).toContain(
-      `${count("F")} \`F\` future requirements (${gaps.size} gaps)`,
+      `${count("F")} \`F\` future requirements (${gaps.size} gaps, all closed)`,
     );
   });
 
@@ -320,7 +323,8 @@ describe("the specification documents cannot drift", () => {
       if (tag === "E") {
         const codes = evidence.match(/APX\d{3}/g) ?? [];
         expect(codes.length, `${id} cites no code`).toBeGreaterThan(0);
-        for (const code of codes) expect(PROFILE_RULES, `${id} ${code}`).toHaveProperty(code);
+        for (const code of codes)
+          expect({ ...PROFILE_RULES, ...LOADER_CODES }, `${id} ${code}`).toHaveProperty(code);
       }
     }
   });
@@ -329,7 +333,7 @@ describe("the specification documents cannot drift", () => {
     const inDoc = new Set([...body.traceability!.matchAll(/^\|\s*(GAP-\d+)\s/gm)].map((m) => m[1]));
     const source = readFileSync(new URL("./spec-conformance.test.ts", import.meta.url), "utf8");
     const inTests = new Set([...source.matchAll(/["`](GAP-\d+)[:"`]/g)].map((m) => m[1]));
-    // GAP-15 and GAP-16 need Ajv or `yaml`, which the repository does not depend on: they are probe-only
+    // GAP-15 and GAP-16 are enforced by the package's own tests: contract/typing.test.ts and contract/loader.test.ts
     const probeOnly = new Set(["GAP-15", "GAP-16"]);
     for (const gap of inDoc)
       if (!probeOnly.has(gap!)) expect(inTests, `${gap} has no test`).toContain(gap);
@@ -382,8 +386,8 @@ describe("the specification documents cannot drift", () => {
     expect(PROFILE_RULES.APX084[0]).toBe("warning");
     const optOut = { errors: inTable("error"), warnings: inTable("warning") };
     const byDefault = { errors: optOut.errors + 1, warnings: optOut.warnings - 1 };
-    expect(optOut).toEqual({ errors: 40, warnings: 4 });
-    expect(byDefault).toEqual({ errors: 41, warnings: 3 });
+    expect(optOut).toEqual({ errors: 41, warnings: 4 });
+    expect(byDefault).toEqual({ errors: 42, warnings: 3 });
 
     // behavior, not only the table: the default profile makes APX084 an error, the opt-out a warning
     const doc = withSchema({ type: "string", format: "email" });
@@ -411,7 +415,7 @@ describe("the specification documents cannot drift", () => {
       `**${optOut.errors} errors** and **${optOut.warnings} warnings**`,
     );
     expect(body.diagnostics).not.toMatch(
-      /\*\*40 errors\*\* and \*\*4 warnings\*\* in the profile table/,
+      /\*\*41 errors\*\* and \*\*4 warnings\*\* in the profile table/,
     );
 
     // feature-matrix.md: the same split, and the warning section names all four codes
@@ -523,7 +527,9 @@ describe("the specification documents cannot drift", () => {
 
   it("every document carries the status banner and none claims to be production ready", () => {
     for (const d of ALL_DOCS) {
-      expect(body[d], d).toMatch(/^> \*\*Status: unimplemented specification/m);
+      expect(body[d], d).toMatch(
+        /^> \*\*Status: specification implemented by the private package `@apixa\/contract`, not released/m,
+      );
       expect(body[d]!, d).not.toMatch(/production[- ]ready/i);
     }
     expect(body[PLAN]).toMatch(/^> \*\*Status: plan, (not started|started in)/m);
@@ -661,22 +667,16 @@ describe("canonical JSON is RFC 8785 (CAN-1 to CAN-7)", () => {
     expect(jcs(rev(reversed))).toBe(jcs(a));
   });
 
-  it("GAP-14: the spike's key-sorted JSON is NOT RFC 8785 when an object mixes integer-like keys with others (CAN-2)", () => {
+  it("GAP-14: an object that mixes integer-like keys with others is still sorted as RFC 8785 says (CAN-2)", () => {
     // JavaScript enumerates integer-like keys first, whatever order an object was built in.
     const statuses = { "404": 1, "2XX": 2, "200": 3, default: 4, "10": 5, "9": 6 };
-    expect(jcs({ responses: statuses })).toBe(
+    expect(canonicalize({ responses: statuses })).toBe(
       '{"responses":{"10":5,"200":3,"2XX":2,"404":1,"9":6,"default":4}}',
     );
-    expect(canonicalStringify({ responses: statuses })).toBe(
-      '{"responses":{"9":6,"10":5,"200":3,"404":1,"2XX":2,"default":4}}',
-    );
-    // the committed spike fixture shows it: store.apixa.json agrees with RFC 8785, edge.apixa.json does not
-    const store = JSON.parse(text("tests/contract-spike/fixtures/store.apixa.json"));
-    const edge = JSON.parse(text("tests/contract-spike/fixtures/edge.apixa.json"));
-    expect(canonicalStringify(store)).toBe(jcs(store));
-    expect(canonicalStringify(edge)).not.toBe(jcs(edge));
-    expect(Object.keys(edge.paths["/items/{id}"].get.responses)).toEqual(["404", "2XX"]);
-    expect(Buffer.byteLength(canonicalStringify(edge))).toBe(Buffer.byteLength(jcs(edge)));
+    for (const name of ["store", "edge"]) {
+      const doc = JSON.parse(text(`tests/contract-spike/fixtures/${name}.apixa.json`));
+      expect(canonicalize(doc), name).toBe(jcs(doc));
+    }
   });
 
   it("FMT-19 (fact the rule rests on): JSON.parse keeps the LAST duplicate member silently", () => {
@@ -685,7 +685,7 @@ describe("canonical JSON is RFC 8785 (CAN-1 to CAN-7)", () => {
 });
 
 /* ------------------------------------------------------------------------------------------------------------- */
-/* Pinned behaviors of the Phase 1 profile, on a minimal document.                                                */
+/* The behaviors the specification claims, on a minimal document.                                                 */
 /* ------------------------------------------------------------------------------------------------------------- */
 const min = (): any => ({
   openapi: "3.1.0",
@@ -796,17 +796,6 @@ const EXT_LOCATIONS: Record<string, (d: any) => void> = {
       },
     }),
 };
-/** The spike does not look inside these objects (OAuth flows are unvalidated, GAP-8; the rest are carried verbatim), so an extension there is accepted for the wrong reason. */
-const NOT_VALIDATED = new Set([
-  "oauth-flows",
-  "oauth-flow",
-  "contact",
-  "license",
-  "server-variable",
-  "schema-external-docs",
-  "schema-xml",
-  "schema-discriminator",
-]);
 
 const PINS: Pin[] = [
   ["baseline", "the minimal document is clean", min, "none"],
@@ -829,24 +818,24 @@ const PINS: Pin[] = [
     ["APX030"],
   ],
   // ---- DOC-2, DOC-3, DOC-10, DOC-11, OPS-6
-  // GAP-19 (Q-1): the specification ACCEPTS and preserves vendor extensions; the spike REJECTS them. See EXT_LOCATIONS below.
+  // GAP-19 (Q-1): vendor extensions are accepted and preserved. See EXT_LOCATIONS below.
   [
     "GAP-19",
-    "the spike REJECTS another x-* at the document",
+    "a vendor extension at the document is accepted",
     make((d) => (d["x-other"] = 1)),
-    ["APX004"],
+    "none",
   ],
   [
     "GAP-19",
-    "the spike REJECTS another x-* on an operation",
+    "a vendor extension on an operation is accepted",
     make((d) => (get(d)["x-other"] = 1)),
-    ["APX004"],
+    "none",
   ],
   [
     "GAP-19",
-    "the spike REJECTS another x-* in a schema",
+    "a vendor extension in a schema is accepted",
     () => withSchema({ ...S, "x-other": 1 }),
-    ["APX004"],
+    "none",
   ],
   ["DOC-2", "webhooks", make((d) => (d.webhooks = {})), ["APX004"]],
   [
@@ -857,9 +846,9 @@ const PINS: Pin[] = [
   ],
   [
     "GAP-21",
-    "the spike REJECTS jsonSchemaDialect (the specification accepts the two dialect identifiers, DOC-12)",
+    "jsonSchemaDialect with one of the two identifiers is accepted (DOC-12)",
     make((d) => (d.jsonSchemaDialect = "https://spec.openapis.org/oas/3.1/dialect/base")),
-    ["APX004"],
+    "none",
   ],
   ["DOC-3", "info missing", make((d) => delete d.info), ["APX004"]],
   ["DOC-3", "paths missing", make((d) => delete d.paths), ["APX004"]],
@@ -898,9 +887,9 @@ const PINS: Pin[] = [
   // ---- SCH-*
   [
     "GAP-21",
-    "the spike REJECTS $schema = the OAS dialect id (the specification accepts it, SCH-1)",
+    "$schema = the OAS dialect id is accepted at a root (SCH-1)",
     () => withSchema({ ...S, $schema: "https://spec.openapis.org/oas/3.1/dialect/base" }),
-    ["APX080"],
+    "none",
   ],
   [
     "SCH-2",
@@ -966,9 +955,9 @@ const PINS: Pin[] = [
   ],
   [
     "GAP-22",
-    "the spike REJECTS a schema name with '-' (the specification mangles it to User_Id, CMP-3)",
+    "a schema name with '-' is accepted and mangled to User_Id (CMP-3)",
     make((d) => (d.components = { schemas: { "User-Id": S } })),
-    ["APX023"],
+    "none",
   ],
   [
     "CMP-3",
@@ -1229,73 +1218,78 @@ const PINS: Pin[] = [
     make((d) => (d["x-apixa"].resources.ghost = { path: "/ghost" })),
     ["APX072"],
   ],
-  // ---- GAPS: the spike is LOOSER than the specification. These pin the lenient behavior on purpose.
-  ["GAP-1", "info.title missing is accepted", make((d) => delete d.info.title), "none"],
-  ["GAP-1", "info.version numeric is accepted", make((d) => (d.info.version = 1)), "none"],
+  // ---- closed gaps: where the Phase 1 spike was looser than the specification
+  ["GAP-1", "info.title is required", make((d) => delete d.info.title), ["APX004"]],
+  [
+    "GAP-1",
+    "info.version must be a string (a YAML 1.0 is a number)",
+    make((d) => (d.info.version = 1)),
+    ["APX004"],
+  ],
   [
     "GAP-2",
-    'required: "yes" is accepted (and silently read as optional)',
+    'required: "yes" is refused, never coerced',
     make((d) => (get(d).parameters = [{ name: "q", in: "query", required: "yes", schema: S }])),
-    "none",
+    ["APX004"],
   ],
-  ["GAP-2", 'deprecated: "yes" is accepted', make((d) => (get(d).deprecated = "yes")), "none"],
-  ["GAP-3", "responses: {} is accepted", make((d) => (get(d).responses = {})), "none"],
+  ["GAP-2", 'deprecated: "yes" is refused', make((d) => (get(d).deprecated = "yes")), ["APX004"]],
+  ["GAP-3", "responses: {} is refused", make((d) => (get(d).responses = {})), ["APX004"]],
   [
     "GAP-4",
-    "a response with no description is accepted",
+    "a response needs a description",
     make((d) => delete get(d).responses["200"].description),
-    "none",
+    ["APX004"],
   ],
   [
     "GAP-4",
-    "a numeric response description is accepted",
+    "a response description must be a string",
     make((d) => (get(d).responses["200"].description = 5)),
-    "none",
+    ["APX004"],
   ],
   [
     "GAP-5",
-    "builtin together with name is accepted (name is dropped)",
+    "builtin together with name is refused",
     make((d) => (get(d)["x-apixa"] = { resource: "things", builtin: "getAll", name: "foo" })),
-    "none",
+    ["APX022"],
   ],
   [
     "GAP-6",
-    "idKey __proto__ is accepted",
+    "idKey __proto__ is refused",
     make((d) => (d["x-apixa"].resources.things.idKey = "__proto__")),
-    "none",
+    ["APX071"],
   ],
   [
     "GAP-8",
-    "an unknown OAuth flow name is accepted",
+    "an unknown OAuth flow name is refused",
     make(
       (d) =>
         (d.components = {
           securitySchemes: { o: { type: "oauth2", flows: { banana: { scopes: {} } } } },
         }),
     ),
-    "none",
+    ["APX060"],
   ],
   [
     "GAP-8",
-    "an empty oauth2 flows object is accepted",
+    "an empty oauth2 flows object is refused",
     make((d) => (d.components = { securitySchemes: { o: { type: "oauth2", flows: {} } } })),
-    "none",
+    ["APX060"],
   ],
   [
     "GAP-8",
-    "an unknown http scheme is accepted",
+    "an unknown http scheme is accepted: SEC-4 only says SHOULD",
     make((d) => (d.components = { securitySchemes: { o: { type: "http", scheme: "banana" } } })),
     "none",
   ],
   [
     "GAP-9",
-    "envelope unwrap: 5 passes with only the warning",
+    "envelope unwrap: 5 is refused",
     make((d) => (d["x-apixa"].resources.things.envelope = { unwrap: 5 })),
-    ["APX070"],
+    ["APX071"],
   ],
   [
     "GAP-9",
-    "pagination with nonsense values passes with only the warning",
+    "pagination with nonsense values is refused",
     make(
       (d) =>
         (d["x-apixa"].resources.things.pagination = {
@@ -1304,23 +1298,18 @@ const PINS: Pin[] = [
           maxPageSize: -5,
         }),
     ),
-    ["APX070"],
+    ["APX071"],
   ],
-  [
-    "GAP-10",
-    "x-apixa.profile missing is accepted",
-    make((d) => delete d["x-apixa"].profile),
-    "none",
-  ],
+  ["GAP-10", "x-apixa.profile is required", make((d) => delete d["x-apixa"].profile), ["APX073"]],
   [
     "GAP-11",
-    "a resource path with an empty segment is accepted by the resource check",
+    "a resource path with an empty segment can hold no operation, so the operation is refused",
     make((d) => (d["x-apixa"].resources.things.path = "/things//x")),
-    ["APX021"], // only because the operation is then outside the resource; APX071 is NOT raised
+    ["APX021"],
   ],
   [
     "GAP-12",
-    "a delete builtin with a request body is accepted",
+    "a delete builtin with a request body is refused",
     make((d) => {
       d.paths["/things/{id}"] = {
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
@@ -1336,11 +1325,11 @@ const PINS: Pin[] = [
         },
       };
     }),
-    "none",
+    ["APX022"],
   ],
   [
     "GAP-12",
-    "a getAll builtin that returns an object is accepted",
+    "a getAll builtin that returns an object is accepted: XA-19 documents that it is not checked",
     make(
       (d) =>
         (get(d).responses["200"].content["application/json"].schema = {
@@ -1352,16 +1341,16 @@ const PINS: Pin[] = [
   ],
   [
     "GAP-13",
-    "a nullable query parameter type is accepted",
+    "a nullable query parameter type is refused",
     make(
       (d) =>
         (get(d).parameters = [
           { name: "q", in: "query", schema: { type: ["string", "null"], maxLength: 3 } },
         ]),
     ),
-    "none",
+    ["APX033"],
   ],
-  // ---- Q-1 (EXT-*): where the spike agrees with the specification, and where it does not
+  // ---- Q-1 (EXT-*)
   [
     "EXT-4",
     "x-apixa on a path item is rejected",
@@ -1430,24 +1419,24 @@ const PINS: Pin[] = [
   ],
   ...Object.entries(EXT_LOCATIONS).map(([location, mutate]): Pin => [
     "GAP-19",
-    `the spike REJECTS a vendor extension at the extension location ${location}${NOT_VALIDATED.has(location) ? " (it accepts it only because it does not look inside that object)" : ""}`,
+    `a vendor extension is accepted at the extension location ${location}`,
     make(mutate),
-    NOT_VALIDATED.has(location) ? "none" : ["APX004"],
+    "none",
   ]),
-  // ---- Q-4 (SCH-1, SCH-2, DOC-12): the spike's dialect behavior
+  // ---- Q-4 (SCH-1, SCH-2, DOC-12): dialects
   [
     "GAP-21",
-    "the spike ACCEPTS $schema = 2020-12 in a subschema (the specification rejects it, SCH-2)",
+    "$schema in a subschema is refused (SCH-2)",
     () =>
       withSchema({
         type: "object",
         properties: { a: { ...S, $schema: "https://json-schema.org/draft/2020-12/schema" } },
       }),
-    "none",
+    ["APX080"],
   ],
   [
     "GAP-21",
-    "the spike ACCEPTS $schema = 2020-12 in a parameter schema at any depth (it is a root there, so the specification agrees)",
+    "$schema is accepted in a parameter schema, which is a root",
     make(
       (d) =>
         (get(d).parameters = [
@@ -1478,7 +1467,7 @@ const PINS: Pin[] = [
     () => withSchema({ ...S, $schema: "https://JSON-schema.org/draft/2020-12/schema" }),
     ["APX080"],
   ],
-  // ---- Q-2 (NAM-*): Core safety words stay rejected; everything the specification mangles is rejected by the spike
+  // ---- Q-2 (NAM-*): Core safety words are rejected; every other valid name is mangled
   ...CORE_SAFETY.map((word): Pin => [
     "NAM-2",
     `operationId ${word} is rejected`,
@@ -1513,69 +1502,69 @@ const PINS: Pin[] = [
   ]),
   [
     "GAP-22",
-    "the spike REJECTS operationId list-users (the specification mangles it to list_users)",
+    "operationId list-users is accepted (list_users)",
     make((d) => (get(d).operationId = "list-users")),
-    ["APX020"],
+    "none",
   ],
   [
     "GAP-22",
-    "the spike REJECTS operationId a.b",
+    "operationId a.b is accepted (a_b)",
     make((d) => (get(d).operationId = "a.b")),
-    ["APX020"],
+    "none",
   ],
   [
     "GAP-22",
-    "the spike REJECTS operationId 2fa (leading digit)",
+    "operationId 2fa is accepted (_2fa)",
     make((d) => (get(d).operationId = "2fa")),
-    ["APX020"],
+    "none",
   ],
   [
     "GAP-22",
-    "the spike REJECTS operationId class (a TypeScript word: the specification mangles it to class_)",
+    "operationId class is accepted (class_)",
     make((d) => (get(d).operationId = "class")),
-    ["APX020"],
+    "none",
   ],
   [
     "GAP-22",
-    "the spike REJECTS x-apixa.name a.b",
+    "x-apixa.name a.b is accepted (a_b)",
     make((d) => (get(d)["x-apixa"] = { resource: "things", name: "a.b" })),
-    ["APX023"],
+    "none",
   ],
   [
     "GAP-22",
-    "the spike REJECTS a resource named my-users",
+    "a resource named my-users is accepted (my_users); the warning is that nothing uses it",
     make((d) => (d["x-apixa"].resources["my-users"] = { path: "/my-users" })),
-    ["APX023"],
+    ["APX072"],
   ],
   [
     "GAP-22",
-    "the spike REJECTS a schema named User.Address",
+    "a schema named User.Address is accepted (User_Address)",
     make((d) => (d.components = { schemas: { "User.Address": S } })),
-    ["APX023"],
+    "none",
   ],
   [
     "GAP-22",
-    "the spike REJECTS a schema named class",
+    "a schema named class is accepted (class_)",
     make((d) => (d.components = { schemas: { class: S } })),
-    ["APX023"],
+    "none",
   ],
   [
     "GAP-22",
-    "the spike REJECTS a schema named S (a name the generated module declares)",
+    "a schema named S is accepted (S_)",
     make((d) => (d.components = { schemas: { S } })),
-    ["APX023"],
+    "none",
   ],
   [
     "GAP-22",
-    "the spike REJECTS two names that would mangle to one (a-b and a_b are both rejected before any collision can arise)",
+    "two names that mangle to one are refused",
     make((d) => {
       d.components = { schemas: { "a-b": S, a_b: S } };
     }),
-    ["APX023"],
+    ["APX025"],
   ],
 ];
 
-describe("pinned behaviors of the Phase 1 profile that the specification relies on", () => {
+describe("the behaviors the specification claims", () => {
   it.each(PINS)("%s: %s", (_id, _label, build, expectation) => {
     const found = codes(build());
     if (expectation === "none") expect(found).toEqual([]);
@@ -1602,30 +1591,51 @@ describe("pinned behaviors of the Phase 1 profile that the specification relies 
     expect(planContract(second, planOptions).plan!.servers).toHaveLength(2);
   });
 
-  it("GAP-3: a missing `responses` passes the profile and THROWS in the planner", () => {
+  it("GAP-3: a missing `responses` is a diagnostic, for the reader and the planner alike (OPS-11)", () => {
     const d = min();
     delete get(d).responses;
-    expect(codes(d)).toEqual([]);
-    expect(() => planContract(d, planOptions)).toThrow(TypeError);
+    for (const found of [validateProfile(d, options), planContract(d, planOptions).diagnostics])
+      expect(errorsOf(found).map((x) => [x.code, x.path])).toEqual([
+        ["APX004", "$.paths./things.get.responses"],
+      ]);
   });
 
-  it("GAP-7: siblings next to an object $ref are silently dropped (`required: true` is ignored)", () => {
+  it("GAP-7: a field next to an object $ref is refused instead of ignored (PAR-6)", () => {
     const d = min();
-    d.components = { parameters: { Q: { name: "q", in: "query", required: false, schema: S } } };
-    get(d).parameters = [{ $ref: "#/components/parameters/Q", required: true }];
-    expect(codes(d)).toEqual([]);
-    expect(planContract(d, planOptions).plan!.resources[0]!.operations[0]!.query!.optional).toBe(
-      true,
-    );
+    d.components = {
+      parameters: { Q: { name: "q", in: "query", required: false, schema: S } },
+      responses: { R: { description: "r" } },
+      requestBodies: { B: { content: { "application/json": { schema: { type: "object" } } } } },
+      headers: { H: { schema: S } },
+    };
+    get(d).parameters = [{ $ref: "#/components/parameters/Q" }];
+    get(d).responses["404"] = { $ref: "#/components/responses/R" };
+    get(d).responses["200"].headers = { H: { $ref: "#/components/headers/H" } };
+    expect(errorsOf(validateProfile(d, options))).toEqual([]);
+    for (const holder of [
+      get(d).parameters[0],
+      get(d).responses["404"],
+      get(d).responses["200"].headers.H,
+    ]) {
+      holder.required = true;
+      expect(codes(d)).toContain("APX004");
+      delete holder.required;
+    }
+    // a schema is not a Reference Object: siblings of its $ref apply (SCH-7)
+    const schema = withSchema({ $ref: "#/components/schemas/B", description: "d" });
+    schema.components.schemas.B = S;
+    expect(codes(schema)).toEqual([]);
   });
 
-  it("GAP-17: a newer declared profile gets no hint (1.4.12 is accepted, an unknown construct is only APX004)", () => {
+  it("GAP-17: a rejection of a document written for a newer profile says so (VER-9)", () => {
     const d = min();
     d["x-apixa"].profile = "1.4.12";
-    d.paths["/things"].get["x-apixa"].futureThing = true;
-    const found = validateProfile(d, options);
-    expect(found.map((x) => x.code)).toEqual(["APX004"]);
-    expect(found[0]!.message).not.toMatch(/profile/i);
+    expect(codes(d)).toEqual([]);
+    get(d)["x-apixa"].futureThing = true;
+    const message = () => validateProfile(d, options)[0]!.message;
+    expect(message()).toContain("declares profile 1.4.12; this reader implements 1.0");
+    d["x-apixa"].profile = "1.0.7";
+    expect(message()).not.toContain("this reader implements");
   });
 
   it("OPS-9, SEC-8: summary, deprecated, tags and the effective security are carried in the plan", () => {
@@ -1702,7 +1712,7 @@ describe("pinned behaviors of the Phase 1 profile that the specification relies 
     expect(module).toMatch(/idKey: "uuid"/);
   });
 
-  it("ERR-2, ERR-3, DIA-3: diagnostics have the Phase 1 shape and path form", () => {
+  it("ERR-2, ERR-3, DIA-3: diagnostics have one shape and path form", () => {
     const d = min();
     d.openapi = "3.2.0";
     delete get(d)["x-apixa"].resource;
@@ -1712,7 +1722,7 @@ describe("pinned behaviors of the Phase 1 profile that the specification relies 
       "$.paths./things.get.x-apixa.resource",
     ]);
     for (const x of found) {
-      expect(Object.keys(x).sort()).toEqual(["code", "message", "path", "severity"]);
+      expect(Object.keys(x).sort()).toEqual(["code", "message", "path", "pointer", "severity"]);
       expect(formatDiagnostic(x)).toBe(`ERROR ${x.code} ${x.path}: ${x.message}`);
     }
     // the path form is ambiguous for keys that contain a dot (O-5): `/v1.0/things` reads as segments `/v1`, `0/things`
@@ -1747,10 +1757,10 @@ describe("pinned behaviors of the Phase 1 profile that the specification relies 
     expect(codes(noResource)).toContain("APX021");
   });
 
-  it("GAP-18: components that no operation references skip the location, media-type and status rules (CMP-2, CMP-9)", () => {
+  it("GAP-18: components that no operation references obey every rule of what they are (CMP-2, CMP-9)", () => {
     const cookie = min();
     cookie.components = { parameters: { X: { name: "c", in: "cookie", schema: S } } };
-    expect(codes(cookie)).toEqual([]);
+    expect(codes(cookie)).toContain("APX030");
     const twoMedia = min();
     twoMedia.components = {
       responses: {
@@ -1760,7 +1770,7 @@ describe("pinned behaviors of the Phase 1 profile that the specification relies 
         },
       },
     };
-    expect(codes(twoMedia)).toEqual([]);
+    expect(codes(twoMedia)).toContain("APX053");
     const multipart = min();
     multipart.components = {
       requestBodies: {
@@ -1771,8 +1781,7 @@ describe("pinned behaviors of the Phase 1 profile that the specification relies 
         },
       },
     };
-    expect(codes(multipart)).toEqual([]);
-    // what IS still checked when nothing references the component (CMP-2)
+    expect(codes(multipart)).toContain("APX042");
     const header = min();
     header.components = { headers: { X: { schema: { ...S, format: "phone" } } } };
     expect(codes(header)).toContain("APX082");
@@ -1784,17 +1793,23 @@ describe("pinned behaviors of the Phase 1 profile that the specification relies 
     expect(codes(keys)).toContain("APX004");
   });
 
-  it("GAP-11: a resource path with an empty segment passes the resource check itself (APX071 is not raised)", () => {
-    const d = min();
-    d["x-apixa"].resources.things.path = "/things//x";
-    expect(codes(d)).not.toContain("APX071");
-    d["x-apixa"].resources.things.path = "/";
-    expect(codes(d)).not.toContain("APX071");
+  it("GAP-11: no operation can use a resource path with an empty segment, whatever its own path is (XA-8)", () => {
+    for (const path of ["/things", "/things//x", "/things//x/y"]) {
+      const d = min();
+      d["x-apixa"].resources.things.path = "/things//x";
+      d.paths = { [path]: d.paths["/things"] };
+      expect(errorsOf(validateProfile(d, options)).length, path).toBeGreaterThan(0);
+    }
+    // `/` is discouraged, not wrong: the operation at exactly `/` works
+    const root = min();
+    root["x-apixa"].resources.things.path = "/";
+    root.paths = { "/": root.paths["/things"] };
+    expect(codes(root)).toEqual([]);
   });
 });
 
 /* ------------------------------------------------------------------------------------------------------------- */
-/* The approved decisions of 2026-12-16 that the spike does not implement: reference algorithms and their vectors.   */
+/* The approved decisions of 2026-12-16: reference algorithms, their vectors, and the package that implements them.   */
 /* ------------------------------------------------------------------------------------------------------------- */
 describe("name mangling (Q-2, NAM-1 to NAM-8): the reference algorithm and the vectors of specification-v1.md", () => {
   const spec = text(`${CONTRACTS}/specification-v1.md`);
@@ -1809,12 +1824,13 @@ describe("name mangling (Q-2, NAM-1 to NAM-8): the reference algorithm and the v
     for (const row of rows) {
       if (row.rejected) expect(() => mangle(row.name), row.name).toThrow(/NAM-[12]/);
       else expect(mangle(row.name), row.name).toBe(row.result);
+      expect(packageMangle(row.name), `package: ${row.name}`).toBe(row.result);
     }
     // an empty name is NAM-1 (it cannot be written in a table cell)
     expect(() => mangle("")).toThrow("NAM-1");
   });
 
-  it("the Core safety words are the first four entries of the Phase 1 reserved list, and are never mangled", () => {
+  it("the Core safety words are the first four entries of the reserved list, and are never mangled", () => {
     expect([...RESERVED_WORDS].slice(0, 4)).toEqual(CORE_SAFETY);
     for (const word of CORE_SAFETY) expect(() => mangle(word), word).toThrow("NAM-2");
     // the check also happens AFTER steps 2 and 3 (NAM-6 step 4)
@@ -1847,8 +1863,10 @@ describe("name mangling (Q-2, NAM-1 to NAM-8): the reference algorithm and the v
       try {
         out = mangle(name);
       } catch {
+        expect(packageMangle(name), name).toBeUndefined();
         continue; // NAM-2: only the Core safety words and their disguises
       }
+      expect(packageMangle(name), name).toBe(out);
       accepted++;
       expect(out, name).toMatch(IDENTIFIER);
       expect(RESERVED_WORDS.has(out) && !MANGLED_WORDS.has(out), name).toBe(false);
@@ -1872,25 +1890,40 @@ describe("name mangling (Q-2, NAM-1 to NAM-8): the reference algorithm and the v
     expect(mangle("User-Id")).toBe("User_Id");
   });
 
-  it("GAP-23: the Phase 1 generator emits one error union per resource and no per-status map (RSP-9 to RSP-12)", () => {
+  it("GAP-23: the generator emits one error schema per declared status, never a union (RSP-9 to RSP-12)", () => {
     const edge = JSON.parse(text("tests/contract-spike/fixtures/edge.apixa.json"));
     const { plan } = planContract(edge, planOptions);
-    const union = plan!.derived.find((d) => d.name === "items_error")!;
-    // every declared error status, `default` and the empty body are members of ONE anyOf
-    expect(union.schema.anyOf.length).toBeGreaterThan(2);
-    expect(union.schema.anyOf).toContainEqual({ type: "null" });
-    // and the emitted module hands Core that single validator, not a status map
+    expect(plan!.derived.map((d) => d.name)).not.toContain("items_error");
     const module = emitApiModule(plan!, planOptions);
-    expect(module).toMatch(/error:\s*ItemsErrorSchema/);
-    expect(module).not.toMatch(/error:\s*\{/);
+    expect(module).toMatch(/error: \{ 404: \w+Schema/);
+    expect(module).not.toMatch(/error:\s*\w+Schema/);
   });
 
-  it("the Phase 1 generator mangles nothing: it cannot detect these collisions (GAP-22)", () => {
+  it("GAP-22: a mangled name keeps the contract's name on the wire and in the sidecar (NAM-7)", () => {
+    const d = min();
+    d.components = { schemas: { "User-Id": S } };
+    get(d).operationId = "list-things";
+    get(d)["x-apixa"] = { resource: "things", name: "list.all" };
+    const { plan, diagnostics } = planContract(d, planOptions);
+    expect(diagnostics).toEqual([]);
+    expect(plan!.names).toEqual({
+      schemas: { User_Id: "User-Id" },
+      resources: {},
+      operations: { "things.list_all": "list.all" },
+    });
+    expect(plan!.resources[0]!.operations[0]).toMatchObject({
+      name: "list_all",
+      operationId: "list-things",
+      path: "/things",
+    });
+    expect(emitApiModule(plan!, planOptions)).toContain('export type User_Id = S["User-Id"];');
+  });
+
+  it("GAP-22: a collision names both contract names and the shared one (NAM-4)", () => {
     const d = min();
     d.components = { schemas: { "a-b": S, a_b: S } };
-    // both are rejected for being names the spike does not accept, never reported as a collision of one name
-    const found = validateProfile(d, options);
-    expect(found.map((x) => x.code)).not.toContain("APX025");
+    const found = validateProfile(d, options).find((x) => x.code === "APX025")!;
+    for (const name of ['"a-b"', '"a_b"', " a_b "]) expect(found.message).toContain(name);
     expect(planContract(d, planOptions).plan).toBeUndefined();
   });
 });
@@ -1940,6 +1973,10 @@ describe("RFC 6901 pointers (O-5, ERR-5, ERR-6): the reference implementation an
       expect(pointerOf(segments), path).toBe(pointer);
       expect(resolvePointer(target, pointer), `${pointer} resolves`).not.toBeUndefined();
     }
+    for (const [segments, path, pointer] of VECTORS)
+      // the display form cannot say which of two members a dot separates; the package reads it against the document
+      if (segments.length) expect(pointerFromDisplay(target, path), path).toBe(pointer);
+    expect(pointerFromDisplay(target, ABSENT.path)).toBe(ABSENT.pointer);
     expect(pointerOf(ABSENT.ancestor)).toBe(ABSENT.pointer);
     expect(resolvePointer(target, ABSENT.pointer)).toBeDefined();
     expect(resolvePointer(target, `${ABSENT.pointer}/profile`)).toBeUndefined(); // the member is absent
@@ -1968,26 +2005,26 @@ describe("RFC 6901 pointers (O-5, ERR-5, ERR-6): the reference implementation an
     ]);
   });
 
-  it("GAP-20: Phase 1 diagnostics carry no pointer (ERR-5 to ERR-7, DIA-5)", () => {
+  it("GAP-20: every diagnostic carries the pointer of its value (ERR-5, ERR-6, DIA-5)", () => {
     const d = min();
     d.openapi = "3.2.0";
     const [found] = validateProfile(d, options);
     expect(found).toBeDefined();
-    expect(Object.keys(found!).sort()).toEqual(["code", "message", "path", "severity"]);
-    expect(found).not.toHaveProperty("pointer");
+    expect(found!.pointer).toBe("/openapi");
     // O-5: the display path is ambiguous, the pointer is not. A key with a dot and two nested keys read the same way.
     expect(displayPath(["paths", "/v1.0/things"])).toBe(displayPath(["paths", "/v1", "0/things"]));
     expect(pointerOf(["paths", "/v1.0/things"])).not.toBe(pointerOf(["paths", "/v1", "0/things"]));
     expect(displayPath(["a.b"])).toBe(displayPath(["a", "b"]));
     expect(pointerOf(["a.b"])).toBe("/a.b");
     expect(pointerOf(["a", "b"])).toBe("/a/b");
-    // and the spike really prints the ambiguous form for a real contract
+    // the display path of a real contract is ambiguous; its pointer is exact
     const dotted = min();
     dotted.paths["/v1.0/things"] = dotted.paths["/things"];
     delete dotted.paths["/things"];
-    expect(validateProfile(dotted, options).map((x) => x.path)).toContain(
-      "$.paths./v1.0/things.get",
+    const outside = validateProfile(dotted, options).find(
+      (x) => x.path === "$.paths./v1.0/things.get",
     );
+    expect(outside!.pointer).toBe("/paths/~1v1.0~1things/get");
   });
 });
 
@@ -2018,10 +2055,7 @@ describe("dialects (Q-4, SCH-1, SCH-2, SCH-22, DOC-12) and extensions (Q-1, EXT-
     expect(doc).toContain(`\`${JSON_SCHEMA}\``);
     expect(doc).toContain("SCH-22");
     expect(text(`${CONTRACTS}/specification-v1.md`)).toContain("jsonSchemaDialect");
-    // the Phase 1 profile accepts only the 2020-12 identifier, wherever the spike's source decides it
-    expect(
-      readFileSync(new URL("./support/contract-profile.ts", import.meta.url), "utf8"),
-    ).toContain(JSON_SCHEMA);
+    expect([...DIALECT_IDS]).toEqual([OAS, JSON_SCHEMA]);
   });
 
   it("the extension-location table of specification-v1.md lists exactly the locations that the tests pin", () => {
@@ -2032,21 +2066,30 @@ describe("dialects (Q-4, SCH-1, SCH-2, SCH-22, DOC-12) and extensions (Q-1, EXT-
     expect(listed).toEqual(Object.keys(EXT_LOCATIONS));
   });
 
-  it("GAP-10: a document with no x-apixa block gets APX021 on each operation and never APX073", () => {
+  it("GAP-10: a document with no x-apixa block is refused at the document (XA-2)", () => {
     const d = min();
     delete d["x-apixa"];
     delete get(d)["x-apixa"];
-    const found = codes(d);
-    expect(found).toContain("APX021");
-    expect(found).not.toContain("APX073");
+    const found = validateProfile(d, options);
+    expect(found.find((x) => x.code === "APX073")).toMatchObject({ path: "$", pointer: "" });
+    const none = min();
+    delete none["x-apixa"].profile;
+    expect(validateProfile(none, options)[0]).toMatchObject({
+      code: "APX073",
+      pointer: "/x-apixa",
+    });
   });
 
-  it("EXT-3: an extension changes the canonical form and the digest (the spike would reject it first)", () => {
+  it("EXT-3: an extension changes the canonical form and the digest, and is carried apart from what is read", () => {
     const a = example("minimal");
     const b = structuredClone(a);
     b["x-vendor"] = { note: "kept" };
     expect(jcs(b)).not.toBe(jcs(a));
     expect(sha256(jcs(b))).not.toBe(sha256(jcs(a)));
     expect(jcs(b)).toContain('"x-vendor":{"note":"kept"}');
+    expect(canonicalize(b)).toBe(jcs(b));
+    expect(splitContract(b).extensions).toEqual([
+      { pointer: "", name: "x-vendor", value: { note: "kept" } },
+    ]);
   });
 });

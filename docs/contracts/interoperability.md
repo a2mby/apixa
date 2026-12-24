@@ -1,6 +1,6 @@
 # Interoperability: reading a contract without Apixa
 
-> **Status: unimplemented specification (Apixa v4, M1 Phase 2).** This document explains how tools outside the TypeScript ecosystem, such as a Python or Go client generator, a documentation site, an OpenAPI linter or an AI coding agent, can consume a contract. It builds no MCP server, agent plugin or generator. Rule tags are explained in [file-format.md](./file-format.md); every rule is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules; an evidence tag says only what the Phase 1 spike does.
+> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** This document explains how tools outside the TypeScript ecosystem, such as a Python or Go client generator, a documentation site, an OpenAPI linter or an AI coding agent, can consume a contract. It builds no MCP server, agent plugin or generator. Rule tags are explained in [file-format.md](./file-format.md); every rule is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules.
 
 ## 1. The design rule
 
@@ -123,4 +123,4 @@ Contracts are read by people and by coding agents. These are recommendations (`D
 
 ## 6. Not in scope
 
-MCP servers, agent plugins, language generators other than the Phase 1 TypeScript spike, an OpenAPI importer or exporter, and a published JSON Schema for the profile. See [phase-3-plan.md](./phase-3-plan.md) for the plan of the implementation phase, and [roadmap.md](../roadmap.md), which lists OpenAPI import and export under later work.
+MCP servers, agent plugins, language generators written by Apixa other than the TypeScript one, and a published JSON Schema for the profile. See [phase-3-plan.md](./phase-3-plan.md).

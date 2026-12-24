@@ -10,14 +10,23 @@ import { generateClient } from "@apixa/contract/node";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (name: string) =>
-  JSON.parse(readFileSync(resolve(here, `../contract-spike/fixtures/${name}.apixa.json`), "utf8"));
+  JSON.parse(
+    readFileSync(
+      resolve(
+        here,
+        name === "acceptance" ? "fixtures" : "../contract-spike/fixtures",
+        `${name}.apixa.json`,
+      ),
+      "utf8",
+    ),
+  );
 
 async function pretty(file: string, text: string): Promise<string> {
   const config = (await resolveConfig(file)) ?? {};
   return format(text, { ...config, filepath: file });
 }
 
-describe.each(["store", "edge"] as const)("generateClient: %s", (name) => {
+describe.each(["store", "edge", "acceptance"] as const)("generateClient: %s", (name) => {
   it("matches the committed output file by file", async () => {
     const { files, diagnostics } = await generateClient(read(name), { name });
     expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);

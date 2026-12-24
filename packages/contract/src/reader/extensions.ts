@@ -1,5 +1,5 @@
 import { toPointer } from "../diagnostics.js";
-import { inspectStructure, type Structure } from "./checks.js";
+import { inspectStructure, resolvePointer, type Structure } from "./checks.js";
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -74,10 +74,28 @@ const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "tr
 const isApixaKey = (key: string): boolean => key === "x-apixa" || key.startsWith("x-apixa-");
 
 /**
+ * A copy with nothing that leads out of the contract. The reader refuses every outside reference, so what is left is
+ * example data and `externalValue`, which other tools still follow: `openapi-typescript` and OpenAPI Generator would read
+ * the file or fetch the URL. `#/` is required literally: any other spelling (`#%2F…`) can be read as a file name.
+ */
+export function selfContained(node: unknown, root: unknown = node): unknown {
+  if (Array.isArray(node)) return node.map((item) => selfContained(item, root));
+  if (typeof node !== "object" || node === null) return node;
+  const { $ref } = node as { $ref?: unknown };
+  if (typeof $ref === "string" && !($ref.startsWith("#/") && resolvePointer(root, $ref).found))
+    return {};
+  return Object.fromEntries(
+    Object.entries(node)
+      .filter(([key, value]) => !(key === "externalValue" && typeof value === "string"))
+      .map(([key, value]) => [key, selfContained(value, root)]),
+  );
+}
+
+/**
  * The document other tools read (`apixa generate` writes it as `<name>.openapi.json` and hands it to a backend generator):
  * the split view without Apixa's own `x-apixa` blocks either, which the profile allows only on the document and on
- * operations. A schema property that happens to be named `x-apixa` is data and is kept. Call it on a contract the
- * profile accepts.
+ * operations. Nothing in it leads out of the contract. A schema property that happens to be named `x-apixa` is data and
+ * is kept. Call it on a contract the profile accepts.
  */
 export function foreignView(doc: unknown): unknown {
   const view = splitContract(doc).view;
@@ -90,5 +108,5 @@ export function foreignView(doc: unknown): unknown {
   if (isObj(paths))
     for (const item of Object.values(paths))
       if (isObj(item)) for (const method of METHODS) strip(item[method]);
-  return view;
+  return selfContained(view);
 }

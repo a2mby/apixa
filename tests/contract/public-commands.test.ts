@@ -105,6 +105,78 @@ describe("apixa validate", () => {
   });
 });
 
+describe("both commands check collisions with the same client name (NAM-4)", () => {
+  const withSchemas = (...names: string[]) => {
+    const doc = JSON.parse(fixture("store"));
+    for (const name of names) doc.components.schemas[name] = { type: "string", maxLength: 3 };
+    return JSON.stringify(doc);
+  };
+  /** The exit code and the errors of one command. */
+  const run = async (command: typeof runValidateCommand, args: string[], text: string) => {
+    const w = world({ [args[0]!]: text });
+    const code = await command(args, w.io);
+    return { code, errors: w.err.split("\n").filter((line) => line.startsWith("ERROR")) };
+  };
+
+  it.each([
+    // the names `validate` used to reserve for itself: never a collision
+    [["store.json"], ["apixaContract", "ApixaContractApi", "apixaContractConfig"], 0],
+    // the names of the client the file name gives
+    [["store.json"], ["StoreApi"], 1],
+    [["store.apixa.json"], ["storeConfig"], 1],
+    [["Store.json"], ["store"], 1],
+    // `storeNames` is declared only when another name was mangled
+    [["store.json"], ["storeNames"], 0],
+    [["store.json"], ["storeNames", "a-b"], 1],
+    // --name moves the collision
+    [["store.json", "--name", "shop"], ["StoreApi", "storeConfig", "store"], 0],
+    [["store.json", "--name", "shop"], ["ShopApi"], 1],
+    [["my-api.json", "--name", "shop"], ["shopConfig"], 1],
+    // a reserved word asked for by name
+    [["store.json", "--name", "class"], [], 1],
+  ])("%j with schemas %j exits %i", async (args, schemas, expected) => {
+    const text = withSchemas(...schemas);
+    const validated = await run(runValidateCommand, args, text);
+    const generated = await run(runGenerateCommand, args, text);
+    expect(validated.code).toBe(expected);
+    expect(generated).toEqual(validated);
+    expect(validated.errors.every((line) => line.startsWith("ERROR APX025 "))).toBe(true);
+  });
+
+  it("a resource name collides like a schema name", async () => {
+    const doc = JSON.parse(fixture("store"));
+    const text = (name: string) => {
+      const copy = structuredClone(doc);
+      copy["x-apixa"].resources[name] = { path: "/unused" };
+      return JSON.stringify(copy);
+    };
+    for (const [name, expected] of [
+      ["apixaContractConfig", 0],
+      ["storeConfig", 1],
+    ] as const) {
+      const validated = await run(runValidateCommand, ["store.json"], text(name));
+      expect(validated.code, name).toBe(expected);
+      expect(await run(runGenerateCommand, ["store.json"], text(name))).toEqual(validated);
+    }
+  });
+
+  it.each(["my-api.json", "class.json", "2024.json"])(
+    "%s gives no client name: the contract is still valid, and generate asks for --name",
+    async (file) => {
+      const w = world({ [file]: withSchemas("StoreApi") });
+      expect(await runValidateCommand([file], w.io)).toBe(0);
+      expect(await runGenerateCommand([file], w.io)).toBe(2);
+      expect(w.err).toContain("pass --name <identifier>");
+    },
+  );
+
+  it("validate --name takes the names generate --name takes", async () => {
+    const w = world({ "store.json": fixture("store") });
+    expect(await runValidateCommand(["store.json", "--name", "Not-One"], w.io)).toBe(2);
+    expect(w.err).toContain("--name must be an identifier");
+  });
+});
+
 describe("apixa generate: the client", () => {
   it("writes the client and <name>.openapi.json to ./generated, named after the file", async () => {
     const w = world({ "store.apixa.yaml": fixture("store", "yaml") });
