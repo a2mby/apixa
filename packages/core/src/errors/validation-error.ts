@@ -32,7 +32,8 @@ function describeResponseViolation(violation: FileViolation): string {
 
 /**
  * A file-rule or response-limit failure: the message lists codes and locations (or, for a response,
- * the limit that was hit), never values. The class, code and `violations` are the same for both.
+ * the limit that was hit), never values. The class and `violations` are the same for both; a body
+ * over `maxResponseSize` has the code `RESPONSE_TOO_LARGE`, everything else `VALIDATION`.
  */
 export function fileValidationError(
   violations: readonly FileViolation[],
@@ -45,7 +46,13 @@ export function fileValidationError(
   ) {
     return new ValidationError(
       `Response validation failed: ${shown.map(describeResponseViolation).join("; ")}`,
-      { ...options, violations: shown },
+      {
+        ...options,
+        ...(shown.every((v) => v.code === "RESPONSE_TOO_LARGE")
+          ? { code: "RESPONSE_TOO_LARGE" as const }
+          : {}),
+        violations: shown,
+      },
     );
   }
   const list = shown.map((v) => `${v.code} at ${v.path}`).join(", ");

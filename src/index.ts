@@ -182,6 +182,8 @@ export type {
   RetryHookContext,
   TimeoutOption,
   ResolvedTimeout,
+  AuthOptions,
+  AuthTokenProvider,
   RequestMiddleware,
   AttemptMiddleware,
   AttemptContext,

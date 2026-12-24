@@ -7,6 +7,8 @@ export type {
   BuiltinHeaders,
 } from "./http.js";
 
+export type { AuthOptions, AuthTokenProvider } from "./auth.js";
+
 export type {
   ApiRequest,
   ApiResponse,

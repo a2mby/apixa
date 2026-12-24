@@ -1,6 +1,7 @@
 import type { AdvancedTransferConfig, PresignedPolicy } from "./advanced-transfer.js";
 import type { MockStorageOptions } from "../mock/files.js";
 import type { MockFileFixtures } from "../mock/fixtures.js";
+import type { AuthOptions } from "./auth.js";
 import type { AllBuiltinOpName, OperationFn } from "./builtins.js";
 import type { HeadersSource, HttpMethod, QueryParams } from "./http.js";
 import type { MiddlewareHooks, MiddlewareOptions } from "./middleware.js";
@@ -136,6 +137,19 @@ export interface LayerOptions extends MiddlewareOptions {
   retry?: RetryOption;
   transforms?: TransformsConfig;
   response?: ResponseOptions;
+  /**
+   * Largest accepted response body in bytes. Rejected early from a trustworthy `Content-Length`
+   * and otherwise counted while reading (nothing is buffered beyond the limit), as a
+   * `ValidationError` with the code `RESPONSE_TOO_LARGE`. The most specific scope wins and `false`
+   * removes an inherited limit; a per-call `maxResponseSize` may only lower it. A failed (non-2xx)
+   * response keeps its `HttpError`; an oversized error body is dropped (`data: null`).
+   */
+  maxResponseSize?: number | false;
+  /**
+   * Accepted response `Content-Type`s (MIME patterns like `"application/pdf"` / `"image/*"`), or
+   * `false` to accept any again. The header is declared by the server and is not proof of content.
+   */
+  responseAccept?: readonly string[] | false;
 }
 
 /** Read/write classification. Declarative HTTP operations derive it from their method. */
@@ -265,12 +279,6 @@ export interface OperationDefinition<S = OperationSchema> extends LayerOptions {
   /** Request-level file limits for this operation (merged key-wise over the resource's). */
   fileLimits?: FileLimits;
   /**
-   * Largest accepted response body in bytes. Rejected early from a trustworthy `Content-Length`
-   * and otherwise counted while reading (nothing is buffered beyond the limit). This is
-   * the operation's ceiling: a per-call `maxResponseSize` may only lower it. A failed (non-2xx) response keeps its `HttpError`; an oversized error body is dropped (`data: null`).
-   */
-  maxResponseSize?: number;
-  /**
    * Exact origins a redirect of this operation may lead to (for example a CDN), followed without
    * request headers, cookies, credentials or body and only for `GET` / `HEAD`. Every other
    * cross-origin redirect fails with `SecurityError`; same-origin redirects keep working
@@ -279,11 +287,21 @@ export interface OperationDefinition<S = OperationSchema> extends LayerOptions {
    * transport must declare `capabilities.redirectOrigins`.
    */
   redirectOrigins?: readonly string[];
+  /** `false`: send no token and never refresh for this operation (a login, or the refresh itself). */
+  auth?: false;
   /**
-   * Accepted response `Content-Type`s (MIME patterns like `"application/pdf"` / `"image/*"`). The
-   * header is declared by the server and is not proof of content.
+   * `true` declares that the request changes nothing, whatever its method (a `POST` search). The
+   * operation is then a read: `useResourceQuery` accepts it and caches it. Default: the method decides.
    */
-  responseAccept?: readonly string[];
+  readOnly?: boolean;
+  /**
+   * May the retry policy (and `retry()` in `onAttemptResponse`) send this request again after a
+   * failure? Default: `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE`, plus `retry.methods`. `retry()`
+   * after a `401` is always allowed. It adds no retries by itself: `retry` still sets the count.
+   */
+  safeToRetry?: boolean;
+  /** May `onError` replay the whole call? Default: the same methods as `safeToRetry`. */
+  safeToReplay?: boolean;
   /**
    * Writes only. One key per logical call, reused across Core retries and an error-middleware
    * replay. Pass `idempotencyKey` in the call options to supply (and reuse) your own key.
@@ -324,6 +342,8 @@ export interface OperationRunDefinition {
   presigned?: PresignedPolicy;
   /** Required for custom operations. */
   kind?: OperationKind;
+  /** With `kind: "read"`: `ctx.request()` may also use `POST` and the other write methods. */
+  readOnly?: boolean;
   run: OperationFn;
 }
 
@@ -369,6 +389,8 @@ export interface ResourceDefinition<S = OperationSchema> extends LayerOptions {
    * The entity schema applies to builtins that return that entity; list operations validate items.
    */
   schema?: ResourceSchema;
+  /** `false`: send no token and never refresh for this resource. */
+  auth?: false;
   /** Entity identity field. Default: `"id"`. */
   idKey?: string;
   operations?: OperationsBag<OperationValue<S>> | OperationSelection<S>;
@@ -398,6 +420,8 @@ export interface ApiRootConfig<S = OperationSchema> extends LayerOptions {
   /** Advanced defaults for every resource of this API. */
   settings?: AdvancedSettings;
   transport?: Transport;
+  /** Bearer token and single-flight refresh; see {@link AuthOptions}. */
+  auth?: AuthOptions | false;
   /** Array encoding for query strings. Default: `"repeat"`. */
   queryArrayFormat?: QueryArrayFormat;
   /** Client-wide query string serialization options (`nulls`, `emptyArrays`, `booleans`). */

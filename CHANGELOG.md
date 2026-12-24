@@ -6,6 +6,25 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 
 ## [Unreleased]
 
+### Added (ADR 014, R2)
+
+- **`auth: { token, refresh, on401 }` on `defineApi()`.** Bearer tokens with one shared refresh for concurrent `401`s.
+  `auth: false` turns it off for a resource or an operation (F-010).
+- **`readOnly: true` on an operation** makes a `POST` a read: hooks cache it and accept it in `useResourceQuery` (F-043).
+- **`safeToRetry` and `safeToReplay` on an operation** replace the decision taken from the HTTP method (F-008, F-009).
+- **`maxResponseSize` and `responseAccept` on the API and on a resource**, inherited by operations; `false` disables an
+  inherited value (F-038).
+
+### Changed by R2
+
+- **`retry()` in `onAttemptResponse` works after a `401` for every method.** It did nothing for `POST` and `PATCH`.
+- **An oversized response has the code `RESPONSE_TOO_LARGE`.** The class is still `ValidationError`, but `error.code` was
+  `"VALIDATION"` (F-039).
+- **`getBy("/path/:x", value)` is a `ConfigError`.** It was sent as a query parameter with that name. Put the template in
+  the operation's `path` (F-020).
+- **A `paginationConfig` whose `strategy` was widened no longer compiles.** A constant typed `ResourcePagination` made
+  `getAll()` a plain array in the types and a page at runtime. Use `satisfies ResourcePagination` (F-014).
+
 ### Changed
 
 - **Retry follows the HTTP status, not the error body.** A failed response whose body does not match

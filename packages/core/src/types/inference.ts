@@ -1246,17 +1246,19 @@ type CustomCall<
 
 /** Classify builtins by convention, HTTP operations by method and function operations by kind. */
 export type OperationKindOf<R, Name> = Name extends keyof ResourceOpsOf<R>
-  ? ResourceOpsOf<R>[Name] extends { method: infer Method extends string }
-    ? RequiredKind<Method>
-    : Name extends AllBuiltinOpName
-      ? Conventions[Name]["access"]
-      : ResourceOpsOf<R>[Name] extends { kind: infer Kind extends "read" | "write" }
-        ? Kind
-        : ResourceOpsOf<R>[Name] extends (...args: never[]) => unknown
-          ? never
-          : ResourceOpsOf<R>[Name] extends { run: unknown }
+  ? ResourceOpsOf<R>[Name] extends { readOnly: true }
+    ? "read"
+    : ResourceOpsOf<R>[Name] extends { method: infer Method extends string }
+      ? RequiredKind<Method>
+      : Name extends AllBuiltinOpName
+        ? Conventions[Name]["access"]
+        : ResourceOpsOf<R>[Name] extends { kind: infer Kind extends "read" | "write" }
+          ? Kind
+          : ResourceOpsOf<R>[Name] extends (...args: never[]) => unknown
             ? never
-            : "read"
+            : ResourceOpsOf<R>[Name] extends { run: unknown }
+              ? never
+              : "read"
   : Name extends AllBuiltinOpName
     ? Conventions[Name]["access"]
     : never;
@@ -1373,25 +1375,30 @@ type Exact<T, Shape> = {
 };
 
 type RequiredKind<M> = M extends "GET" | "HEAD" | "OPTIONS" ? "read" : "write";
-type ValidateMethodKind<Name, Op> = Op extends { method: infer Method extends string }
-  ? Op extends { kind: infer Kind }
-    ? Kind extends RequiredKind<Method>
-      ? unknown
-      : {
-          method: ConfigTypeError<`HTTP method "${Method}" requires kind "${RequiredKind<Method>}"`>;
-        }
+type ValidateMethodKind<Name, Op> = Op extends { readOnly: true }
+  ? Op extends { kind: "write" }
+    ? { kind: ConfigTypeError<"readOnly: true makes a read, so kind cannot be write"> }
     : unknown
-  : Name extends AllBuiltinOpName
-    ? unknown
-    : Op extends { kind: infer Kind }
-      ? Kind extends "write"
-        ? {
-            kind: ConfigTypeError<`custom operation "${Name & string}" defaults to GET, which requires kind "read"`>;
+  : Op extends { method: infer Method extends string }
+    ? Op extends { kind: infer Kind }
+      ? Kind extends RequiredKind<Method>
+        ? unknown
+        : {
+            method: ConfigTypeError<`HTTP method "${Method}" requires kind "${RequiredKind<Method>}"`>;
           }
-        : unknown
-      : unknown;
+      : unknown
+    : Name extends AllBuiltinOpName
+      ? unknown
+      : Op extends { kind: infer Kind }
+        ? Kind extends "write"
+          ? {
+              kind: ConfigTypeError<`custom operation "${Name & string}" defaults to GET, which requires kind "read"`>;
+            }
+          : unknown
+        : unknown;
 
-type EffectiveKind<Name, Op> = Op extends { method: infer Method extends string }
+type EffectiveKind<Name, Op> = Op extends { readOnly: true } ? "read" : MethodKind<Name, Op>;
+type MethodKind<Name, Op> = Op extends { method: infer Method extends string }
   ? RequiredKind<Method>
   : Name extends AllBuiltinOpName
     ? Conventions[Name]["access"]
@@ -1407,25 +1414,46 @@ type ValidateIdempotency<Name, Op> = Op extends { idempotency: infer I }
   : unknown;
 
 type ValidateDataFormat<Name, Op> = Op extends { dataFormat: unknown }
-  ? [EffectiveKind<Name, Op>] extends ["write"]
+  ? [MethodKind<Name, Op>] extends ["write"]
     ? unknown
     : { dataFormat: ConfigTypeError<`dataFormat is only for write operations`> }
   : unknown;
+
+type IsUnion<T, U = T> = [T] extends [never]
+  ? false
+  : T extends unknown
+    ? [U] extends [T]
+      ? false
+      : true
+    : never;
+type StrategyName<Mode> = Mode extends `${infer S extends PaginationStrategy}?` ? S : Mode;
+/**
+ * `true` when the type no longer says which strategy the configuration uses (a variable annotated as
+ * `ResourcePagination`, F-014). The result type would be wrong, so such a configuration is refused.
+ */
+type StrategyLost<P> = [Extract<P, object>] extends [never]
+  ? IsUnion<StrategyName<Exclude<PaginationModeOf<P>, undefined>>>
+  : undefined extends PaginationModeOf<Extract<P, object>>
+    ? true
+    : IsUnion<StrategyName<Exclude<PaginationModeOf<P>, undefined>>>;
+type StrategyLostError =
+  ConfigTypeError<`the pagination strategy is not a literal type, so the result type cannot be inferred; write the configuration inline or declare it with "as const satisfies ResourcePagination"`>;
+type PaginationSetting<P, Key extends string> = [P] extends [ResourcePagination | undefined]
+  ? true extends StrategyLost<P>
+    ? { [K in Key]: StrategyLostError }
+    : unknown
+  : { [K in Key]: ConfigTypeError<`invalid pagination setting`> };
 
 type ValidateOpPagination<Name, Op> = Op extends { pagination: infer P }
   ? [P] extends [undefined]
     ? unknown
     : Name extends AllBuiltinOpName
       ? Name extends "getAll" | "getMany"
-        ? [P] extends [ResourcePagination | undefined]
-          ? unknown
-          : { pagination: ConfigTypeError<`invalid pagination setting`> }
+        ? PaginationSetting<P, "pagination">
         : {
             pagination: ConfigTypeError<`pagination is only supported on list operations (getAll, getMany, or custom declarative operations)`>;
           }
-      : [P] extends [ResourcePagination | undefined]
-        ? unknown
-        : { pagination: ConfigTypeError<`invalid pagination setting`> }
+      : PaginationSetting<P, "pagination">
   : unknown;
 
 type SchemaFields = "body" | "query" | "response";
@@ -1491,9 +1519,7 @@ type ValidateResourcePagination<R> = R extends { pagination: unknown }
       pagination: ConfigTypeError<`renamed to paginationConfig; operation pagination stays the on/off switch`>;
     }
   : R extends { paginationConfig: infer P }
-    ? [P] extends [ResourcePagination | undefined]
-      ? unknown
-      : { paginationConfig: ConfigTypeError<`invalid pagination setting`> }
+    ? PaginationSetting<P, "paginationConfig">
     : unknown;
 
 type ValidateOperation<Name, Op> = Op extends (...args: never[]) => unknown
@@ -1538,7 +1564,7 @@ type ValidateMiddlewareHooks<M> = [M] extends [undefined]
       : ConfigTypeError<"middleware must be an object { onRequest?, onAttempt?, onAttemptResponse?, onResponse?, onError? }">;
 
 type ValidateOperationShape<Name, Op> = Op extends { run: unknown }
-  ? Exact<Op, { kind: unknown; run: unknown; presigned?: unknown }> &
+  ? Exact<Op, { kind: unknown; run: unknown; presigned?: unknown; readOnly?: unknown }> &
       (Name extends AllBuiltinOpName
         ? unknown
         : Op extends { kind: "read" | "write" }

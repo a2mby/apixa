@@ -136,7 +136,7 @@ describe("presigned stream: maxResponseSize keeps its ValidationError", () => {
     );
     const error = await settle(api.files.stream!({ presigned: { url } }));
     expect(error).toBeInstanceOf(ValidationError);
-    expect((error as ValidationError).code).toBe("VALIDATION");
+    expect((error as ValidationError).code).toBe("RESPONSE_TOO_LARGE");
     expect((error as ValidationError).violations).toEqual([violation(50)]);
     expectNoSecrets("pre-check", error);
   });
@@ -159,7 +159,7 @@ describe("presigned stream: maxResponseSize keeps its ValidationError", () => {
     const error = await drain(stream);
     expect(error).toBeInstanceOf(ValidationError);
     expect(error).not.toBeInstanceOf(NetworkError);
-    expect((error as ValidationError).code).toBe("VALIDATION");
+    expect((error as ValidationError).code).toBe("RESPONSE_TOO_LARGE");
     expect((error as ValidationError).violations).toEqual([violation(12)]);
     expect((error as ValidationError).message).toContain("larger than maxResponseSize");
     expectNoSecrets("mid-stream overflow", error);

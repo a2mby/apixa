@@ -137,7 +137,7 @@ export function buildResourceQueryOptions(
   options: RuntimeQueryOptions,
 ): GeneratedQueryOptions<unknown> {
   if (Object.prototype.hasOwnProperty.call(options, "readOperations")) {
-    throw new Error('readOperations was removed; declare kind: "read" on the Core operation.');
+    throw new Error("readOperations was removed; declare readOnly: true on the Core operation.");
   }
   const {
     queryKey,
@@ -157,7 +157,7 @@ export function buildResourceQueryOptions(
   }
   const info = describeOperations(resource).get(operation)!;
   if (info.kind !== "read") {
-    throw new Error(`Operation ${operation} is not a read; declare kind: "read" in Core.`);
+    throw new Error(`Operation ${operation} is not a read; declare readOnly: true in Core.`);
   }
   if (typeof args === "function" && keyParts === undefined) {
     throw new Error("Argument-builder queries require keyParts.");
@@ -605,7 +605,7 @@ export function buildResourceInfiniteQueryOptions(
   if (typeof run !== "function") throw new Error(`Resource has no ${operation} operation.`);
   const info = describeOperations(resource).get(operation)!;
   if (info.kind !== "read") {
-    throw new Error(`Operation ${operation} is not a read; declare kind: "read" in Core.`);
+    throw new Error(`Operation ${operation} is not a read; declare readOnly: true in Core.`);
   }
   if (infinite.query !== undefined && info.optionsIndex !== 0) {
     if (info.optionsIndex === null && operation !== "getAll") {

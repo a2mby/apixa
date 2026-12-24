@@ -206,6 +206,9 @@ export interface PreparedOperation {
   redirectOrigins?: readonly string[];
   /** Accepted response `Content-Type`s, normalized. */
   responseAccept?: readonly string[];
+  /** Declared retry / replay safety; absent → the method decides (F-008, F-009). */
+  safeToRetry?: boolean;
+  safeToReplay?: boolean;
   /** Opt-in idempotency header for writes (resolved at construction). */
   idempotency?: { header: string; generate: () => string };
   /** Standard Schema validators (`schema` option): body and query before dispatch, response last. */
@@ -1241,6 +1244,8 @@ export async function runOperation(
                 retry: op.retry,
                 timeout: op.timeout,
                 headers: op.headers,
+                maxResponseSize: op.maxResponseSize,
+                responseAccept: op.responseAccept,
                 transfer: undefined,
                 idempotency: undefined,
                 // Steps keep the outer retry, timeout, and headers above. They do not inherit
@@ -1797,9 +1802,11 @@ export async function runOperation(
       signal.aborted ||
       delegated ||
       call.replayAllowed === false ||
+      op.safeToReplay === false ||
       !safeTransferReplay ||
       !isReplayable(request?.body) ||
-      (!SAFE_REPLAY_METHODS.includes(request?.method ?? op.method) &&
+      (op.safeToReplay !== true &&
+        !SAFE_REPLAY_METHODS.includes(request?.method ?? op.method) &&
         !op.transfer &&
         !op.idempotency &&
         !(
@@ -1975,8 +1982,13 @@ function describeNetworkFailure(
 
 async function sendWithRetry(input: SendInput) {
   const { client, op, request, options, signal, session, limits, limitState } = input;
-  const retry =
+  const policy =
     options.retry !== undefined ? resolveRetryConfig(options.retry, "options.retry") : op.retry;
+  // `safeToRetry` answers for this operation what `retry.methods` answers per verb.
+  const retry =
+    policy && op.safeToRetry !== undefined
+      ? { ...policy, methods: op.safeToRetry ? [...policy.methods, request.method] : [] }
+      : policy;
   const baseHeaders = new Headers(request.headers);
   const body = serializeBody(input.wireBody, baseHeaders, {
     dataFormat: op.dataFormat,
@@ -2155,15 +2167,18 @@ async function sendWithRetry(input: SendInput) {
       error: failure,
     };
     // A hook-requested attempt (for example after a token refresh on 401): at most one per
-    // logical call, only for a replayable body, and never for an unsafe write.
+    // logical call and only for a replayable body. A 401 was refused before it had any effect, so
+    // every operation may be sent again; after another status an unsafe write may not.
     const hookRetry =
       retryRequested &&
       !hookRetryUsed &&
       replayable &&
       !signal.aborted &&
-      (SAFE_REPLAY_METHODS.includes(request.method) ||
-        retry?.methods.includes(request.method) === true ||
-        input.idempotencyKey !== undefined);
+      (failedResponse?.status === 401 ||
+        (op.safeToRetry ??
+          (SAFE_REPLAY_METHODS.includes(request.method) ||
+            retry?.methods.includes(request.method) === true ||
+            input.idempotencyKey !== undefined)));
     const retryAfter =
       retry?.respectRetryAfter && failedResponse
         ? parseRetryAfter(failedResponse.headers.get("retry-after"))

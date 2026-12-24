@@ -4,6 +4,7 @@ import { validateAdvanced } from "../transfer/advanced.js";
 import { validatePresignedPolicy } from "../http/url.js";
 import type { AdvancedTransferConfig, PresignedPolicy } from "../types/advanced-transfer.js";
 import { ConfigError } from "../errors/index.js";
+import { validateAuth } from "./auth.js";
 import { validatePagination } from "./pagination.js";
 import { BUILTIN_CONVENTIONS, isBuiltinName } from "../operation/conventions.js";
 import { resolveRetryConfig } from "../request/retry.js";
@@ -36,6 +37,9 @@ export const ROOT_KEYS = new Set([
   "querySerializer",
   "resources",
   "settings",
+  "auth",
+  "maxResponseSize",
+  "responseAccept",
 ]);
 
 export const RESOURCE_KEYS = new Set([
@@ -56,6 +60,9 @@ export const RESOURCE_KEYS = new Set([
   "multipart",
   "settings",
   "schema",
+  "auth",
+  "maxResponseSize",
+  "responseAccept",
 ]);
 
 export const OPERATION_KEYS = new Set([
@@ -84,29 +91,42 @@ export const OPERATION_KEYS = new Set([
   "responseAccept",
   "pagination",
   "schema",
+  "auth",
+  "readOnly",
+  "safeToRetry",
+  "safeToReplay",
 ]);
 
-export const RUN_KEYS = new Set(["kind", "run", "presigned"]);
+export const RUN_KEYS = new Set(["kind", "run", "presigned", "readOnly"]);
 
 const METHODS = new Set<HttpMethod>(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 export function requiredKind(method: HttpMethod): "read" | "write" {
   return method === "GET" || method === "HEAD" || method === "OPTIONS" ? "read" : "write";
 }
 
+/** Read or write: the method decides, unless the operation declares itself `readOnly` (F-043). */
+export function operationKind(method: HttpMethod, readOnly?: boolean): "read" | "write" {
+  return readOnly === true ? "read" : requiredKind(method);
+}
+
 export function validateMethodKind(
   where: string,
   kind: "read" | "write",
   method: HttpMethod,
+  readOnly?: boolean,
 ): void {
   if (!METHODS.has(method)) {
     throw new ConfigError(
       `${where}: HTTP method "${String(method)}" is invalid. Use GET, HEAD, OPTIONS, POST, PUT, PATCH, or DELETE.`,
     );
   }
-  const required = requiredKind(method);
+  const required = operationKind(method, readOnly);
   if (kind !== required) {
+    if (readOnly === true) {
+      throw new ConfigError(`${where}: readOnly: true makes a read, so kind cannot be "${kind}".`);
+    }
     throw new ConfigError(
-      `${where}: Operation kind "${kind}" is incompatible with HTTP method "${method}". ${method} requires kind "${required}". Change the method or kind.`,
+      `${where}: Operation kind "${kind}" is incompatible with HTTP method "${method}". ${method} requires kind "${required}". Change the method or kind${required === "write" ? ", or set readOnly: true when the request changes nothing" : ""}.`,
     );
   }
 }
@@ -196,6 +216,7 @@ export function validateRoot(
     throw new ConfigError(`querySerializer must be a function.`);
   }
   validateLayer("defineApi config", config);
+  validateAuth("defineApi config", config.auth, true);
 }
 
 const QUERY_OPTION_KEYS = new Set(["nulls", "emptyArrays", "booleans"]);
@@ -285,6 +306,32 @@ export function validateLayer(where: string, layer: Record<string, unknown>): vo
   if (middleware !== undefined) validateHooks(`${where}.middleware`, middleware);
   if (transforms !== undefined) validateTransforms(`${where}.transforms`, transforms);
   if (response !== undefined) validateResponseOptions(`${where}.response`, response);
+  validateResponseLimits(where, layer);
+}
+
+function validateResponseLimits(where: string, layer: Record<string, unknown>): void {
+  const { maxResponseSize: size, responseAccept: accept } = layer;
+  if (size !== undefined && size !== false) {
+    if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 0) {
+      throw new ConfigError(
+        `${where}.maxResponseSize must be a non-negative integer or false (got ${String(size)}).`,
+      );
+    }
+  }
+  if (accept === undefined || accept === false) return;
+  if (!Array.isArray(accept) || accept.length === 0) {
+    throw new ConfigError(
+      `${where}.responseAccept must be a non-empty array of MIME types, or false.`,
+    );
+  }
+  accept.forEach((entry, i) => {
+    const normalized = normalizeAcceptEntry(`${where}.responseAccept[${i}]`, entry);
+    if (normalized.startsWith(".")) {
+      throw new ConfigError(
+        `${where}.responseAccept[${i}] must be a MIME type or wildcard, not an extension.`,
+      );
+    }
+  });
 }
 
 export function validateHooks(where: string, value: unknown): asserts value is MiddlewareHooks {
@@ -425,6 +472,7 @@ export function validateResource(
       throw new ConfigError((cause as Error).message, { cause });
     }
   }
+  validateAuth(where, value.auth, false);
   validateFileFields(where, value.fileFields);
   validateFileLimits(where, value.fileLimits);
   validateMultipart(where, value.multipart);
@@ -492,7 +540,15 @@ function validateOperation(where: string, name: string, value: unknown): void {
         `${where}.kind must be explicitly set to "read" or "write" (got ${JSON.stringify(value.kind)}).`,
       );
   }
+  for (const key of ["readOnly", "safeToRetry", "safeToReplay"] as const) {
+    if (value[key] !== undefined && typeof value[key] !== "boolean") {
+      throw new ConfigError(`${where}.${key} must be a boolean (got ${typeName(value[key])}).`);
+    }
+  }
   if ("run" in value) {
+    if (value.readOnly === true && value.kind === "write") {
+      throw new ConfigError(`${where}: readOnly: true makes a read, so kind cannot be "write".`);
+    }
     if (Object.hasOwn(value, "schema")) {
       throw new ConfigError(
         `${where}.schema: a { kind, run } operation executes your function, so Apixa cannot place a schema around it. Validate inside run, or use a declarative operation ({ method, path, schema }).`,
@@ -512,12 +568,17 @@ function validateOperation(where: string, name: string, value: unknown): void {
   }
   const method = (value.method ??
     (builtin ? BUILTIN_CONVENTIONS[name].method : "GET")) as HttpMethod;
-  const operationKind = builtin
-    ? requiredKind(method)
-    : ((value.kind as "read" | "write" | undefined) ?? requiredKind(method));
+  const readOnly = value.readOnly as boolean | undefined;
+  const kind = builtin
+    ? operationKind(method, readOnly)
+    : ((value.kind as "read" | "write" | undefined) ?? operationKind(method, readOnly));
   if (value.transfer !== undefined) {
+    if (value.safeToRetry !== undefined || value.safeToReplay !== undefined)
+      throw new ConfigError(
+        `${where}: safeToRetry and safeToReplay do not apply to an advanced transfer; its protocol declares which parts are safe to repeat.`,
+      );
     validateAdvanced(value.transfer as AdvancedTransferConfig);
-    if (operationKind !== "write" || value.dataFormat !== undefined)
+    if (kind !== "write" || value.dataFormat !== undefined)
       throw new ConfigError(
         "Advanced transfers require a write operation without outer dataFormat.",
       );
@@ -538,13 +599,14 @@ function validateOperation(where: string, name: string, value: unknown): void {
       );
     }
   }
-  validateMethodKind(where, operationKind, method);
+  validateMethodKind(where, kind, method, readOnly);
+  validateAuth(where, value.auth, false);
   if (value.path !== undefined && typeof value.path !== "string")
     throw new ConfigError(`${where}.path must be a string.`);
   if (typeof value.path === "string") assertNoDotDotSegments(`${where}.path`, value.path);
   if (value.hasBody !== undefined && typeof value.hasBody !== "boolean")
     throw new ConfigError(`${where}.hasBody must be a boolean.`);
-  validateIdempotency(where, value.idempotency, operationKind);
+  validateIdempotency(where, value.idempotency, kind);
   if (value.onTransfer !== undefined && typeof value.onTransfer !== "function") {
     throw new ConfigError(
       `${where}.onTransfer must be a function (got ${typeName(value.onTransfer)}).`,
@@ -561,7 +623,7 @@ function validateOperation(where: string, name: string, value: unknown): void {
   }
   if (value.dataFormat !== undefined) {
     assertDataFormat(`${where}.dataFormat`, value.dataFormat);
-    if (operationKind !== "write") {
+    if (requiredKind(method) !== "write") {
       throw new ConfigError(`${where}.dataFormat: only write operations have a body to encode.`);
     }
   }
@@ -674,32 +736,10 @@ function validateFileLimits(where: string, value: unknown): void {
   assertLimits(at, value);
 }
 
-/** Operation-level `fileFields` (rule overrides), `fileLimits`, `maxResponseSize`, `responseAccept`. */
+/** Operation-level `fileFields` (rule overrides), `fileLimits` and `redirectOrigins`. */
 function validateOperationFileConfig(where: string, value: Record<string, unknown>): void {
   validateFileLimits(where, value.fileLimits);
-  if (value.maxResponseSize !== undefined) {
-    const n = value.maxResponseSize;
-    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
-      throw new ConfigError(
-        `${where}.maxResponseSize must be a non-negative integer (got ${String(n)}).`,
-      );
-    }
-  }
   if (value.redirectOrigins !== undefined) assertRedirectOrigins(where, value.redirectOrigins);
-  if (value.responseAccept !== undefined) {
-    const list = value.responseAccept;
-    if (!Array.isArray(list) || list.length === 0) {
-      throw new ConfigError(`${where}.responseAccept must be a non-empty array of MIME types.`);
-    }
-    list.forEach((entry, i) => {
-      const normalized = normalizeAcceptEntry(`${where}.responseAccept[${i}]`, entry);
-      if (normalized.startsWith(".")) {
-        throw new ConfigError(
-          `${where}.responseAccept[${i}] must be a MIME type or wildcard, not an extension.`,
-        );
-      }
-    });
-  }
   if (value.fileFields === undefined) return;
   const at = `${where}.fileFields`;
   if (!isPlainObject(value.fileFields)) {

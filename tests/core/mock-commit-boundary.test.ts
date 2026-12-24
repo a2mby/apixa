@@ -185,7 +185,7 @@ describe("after commit: client-side response failures leave the mutation in plac
 
   it("a response larger than maxResponseSize, with its managed file reference intact", async () => {
     const { api } = setup();
-    await expect(api.users.tooBig({})).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(api.users.tooBig({})).rejects.toMatchObject({ code: "RESPONSE_TOO_LARGE" });
     const rows = (await api.users.getAll()) as { id: number; avatar?: string }[];
     expect(rows.map((row) => row.id)).toEqual([1, 13]);
     const ref = rows[1]!.avatar!;

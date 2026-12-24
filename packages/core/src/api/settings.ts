@@ -4,6 +4,7 @@ import { RESPONSE_STAGES, type LayerOptions, type ResponseStage } from "../types
 import type { QueryParams } from "../types/http.js";
 import type { RetryOption, TimeoutOption } from "../types/retry.js";
 import { resolveRetryConfig, resolveTimeout } from "../request/retry.js";
+import type { AuthHooks } from "./auth.js";
 import { validateHooks, validateQueryOptions, validateResponseOptions } from "./validate.js";
 
 /**
@@ -13,6 +14,10 @@ import { validateHooks, validateQueryOptions, validateResponseOptions } from "./
 export interface LayerInput extends LayerOptions {
   responseOrder?: readonly ResponseStage[];
   strict?: boolean;
+  /** `false` on a resource or operation: no token and no refresh. */
+  auth?: unknown;
+  /** The API's `auth`, compiled once per client. */
+  authHooks?: AuthHooks;
 }
 
 export interface ResolvedSerialization {
@@ -345,6 +350,9 @@ export function resolveScopeSettings(
     middleware: middleware as LayerOptions["middleware"],
     transforms: raw.transforms as LayerOptions["transforms"],
     response,
+    maxResponseSize: raw.maxResponseSize as LayerOptions["maxResponseSize"],
+    responseAccept: raw.responseAccept as LayerOptions["responseAccept"],
+    ...(raw.auth === false ? { auth: false } : {}),
     ...(responseSettings?.order !== undefined
       ? {
           responseOrder: parseResponseOrder(

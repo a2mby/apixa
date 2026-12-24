@@ -19,9 +19,6 @@ Each hook takes an **array** of functions. A single function is rejected at comp
 ```ts
 import { defineApi, isHttpError } from "apixa";
 
-declare function getToken(): Promise<string>;
-declare function refreshToken(): Promise<void>;
-
 const api = defineApi({
   baseURL: "https://api.example.com",
   retry: 2,
@@ -32,30 +29,60 @@ const api = defineApi({
         request.headers.set("X-Trace", crypto.randomUUID());
       },
     ],
-    // Before every attempt: the token is read again on a retry.
+    // Before every attempt, retries included.
     onAttempt: [
-      async ({ request }) => {
-        request.headers.set("Authorization", `Bearer ${await getToken()}`);
+      ({ request, attempt }) => {
+        request.headers.set("X-Attempt", String(attempt));
       },
     ],
-    // On a 401, refresh once and let Apixa send one more attempt.
-    onAttemptResponse: [
-      async ({ response, retry }) => {
-        if (response.status === 401) {
-          await refreshToken();
-          retry();
-        }
-      },
-    ],
-    // When the call still fails with a 401, replay it once.
+    // When the call finally fails: log it and keep the error.
     onError: [
-      async (error, { replay }) =>
-        isHttpError(error) && error.status === 401 && replay ? replay() : undefined,
+      (error) => {
+        if (isHttpError(error)) console.error(error.status);
+      },
     ],
   },
   resources: { users: { path: "/users" } },
 });
 ```
+
+## Bearer tokens and refresh
+
+Use `auth` instead of writing the refresh yourself. It is built from `onAttempt` and `onAttemptResponse`.
+
+```ts
+import { defineApi } from "apixa";
+
+declare function refreshToken(): Promise<string>;
+
+const session = { access: "" };
+
+const api = defineApi({
+  baseURL: "https://api.example.com",
+  auth: {
+    // Read before every attempt.
+    token: () => session.access,
+    // Runs once for all calls that got a 401 together.
+    refresh: async () => {
+      session.access = await refreshToken();
+    },
+  },
+  resources: {
+    users: { path: "/users" },
+    // Sends no token and never refreshes.
+    status: { path: "/status", auth: false },
+  },
+});
+```
+
+- A `401` refreshes once and sends the request one more time, for every method. The call then ends with its result.
+- A call whose token was replaced while it was in flight only retries. It does not refresh again.
+- When `refresh` fails, each waiting call ends with its own `401` `HttpError`.
+- An `Authorization` header set by the call or by `headers` is left alone and never refreshed.
+- If `refreshToken()` goes through the same client, set `auth: false` on its operation. Otherwise its own `401` would wait for itself.
+- The state belongs to the client. On a server, build one client per request.
+
+`retry()` in your own `onAttemptResponse` hook is always allowed after a `401`, because the server refused the request. For other statuses it follows the method, unless the operation sets `safeToRetry`. `safeToReplay` does the same for `replay()` in `onError`.
 
 ## Where it applies
 

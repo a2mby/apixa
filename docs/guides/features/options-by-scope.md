@@ -26,6 +26,9 @@ here.
 | `query`            |                        | yes           |          |           |                                    |
 | `querySerializer`  |                        | yes           |          |           |                                    |
 | `resources`        |                        | yes           |          |           |                                    |
+| `auth`             |                        | yes           | yes      | yes       |                                    |
+| `maxResponseSize`  |                        | yes           | yes      | yes       |                                    |
+| `responseAccept`   |                        | yes           | yes      | yes       |                                    |
 | `path`             |                        |               | yes      | yes       |                                    |
 | `idKey`            |                        |               | yes      |           |                                    |
 | `operations`       |                        |               | yes      |           |                                    |
@@ -45,10 +48,11 @@ here.
 | `dataFormat`       |                        |               |          | yes       |                                    |
 | `responseType`     |                        |               |          | yes       |                                    |
 | `onTransfer`       |                        |               |          | yes       |                                    |
-| `maxResponseSize`  |                        |               |          | yes       |                                    |
 | `redirectOrigins`  |                        |               |          | yes       |                                    |
-| `responseAccept`   |                        |               |          | yes       |                                    |
 | `pagination`       |                        |               |          | yes       |                                    |
+| `readOnly`         |                        |               |          | yes       | yes                                |
+| `safeToRetry`      |                        |               |          | yes       |                                    |
+| `safeToReplay`     |                        |               |          | yes       |                                    |
 | `run`              |                        |               |          |           | yes                                |
 
 | `settings` category | Keys                                           | `defineApis()` options | `defineApi()` | resource |

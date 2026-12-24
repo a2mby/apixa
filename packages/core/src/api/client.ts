@@ -1,4 +1,6 @@
 import { ConfigError } from "../errors/index.js";
+import type { AuthOptions } from "../types/auth.js";
+import { createAuthHooks } from "./auth.js";
 import { parseBaseURL } from "../http/url.js";
 import { MockFileStorage, type MockStore } from "../mock/index.js";
 import type { ClientRuntime } from "../request/index.js";
@@ -45,7 +47,10 @@ export function buildClient(
     querySerializer: serialization.querySerializer,
     files: new MockFileStorage(),
   };
-  const baseLayers = [collection?.layer, apiScope.layer].filter(
+  const authLayer = config.auth
+    ? { authHooks: createAuthHooks(config.auth as AuthOptions) }
+    : undefined;
+  const baseLayers = [authLayer, collection?.layer, apiScope.layer].filter(
     (layer): layer is NonNullable<typeof layer> => layer !== undefined,
   );
 

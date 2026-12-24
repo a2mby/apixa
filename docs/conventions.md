@@ -62,21 +62,21 @@ that hasn't implemented it 404s, the same as calling any unconfigured endpoint �
 pretend the route exists, it just doesn't require you to opt in by name first. (`getBySlug`, `upsert`,
 and `search` were removed in v3; define custom operations when a backend exposes them.)
 
-| Name         | Method | Default path       | Basis                                                              |
-| ------------ | ------ | ------------------ | ------------------------------------------------------------------ |
-| `getAll`     | GET    | _(resource path)_  | convention                                                         |
-| `getById`    | GET    | `/:id`             | convention                                                         |
-| `create`     | POST   | _(resource path)_  | convention                                                         |
-| `update`     | PUT    | `/:id`             | convention — `(id, body, options?)`                                |
-| `delete`     | DELETE | `/:id`             | convention                                                         |
-| `patch`      | PATCH  | `/:id`             | convention — `(id, body, options?)`                                |
-| `count`      | GET    | `/count`           | convention — normalizes finite integer / `{ count }` / `{ total }` |
-| `createMany` | POST   | `/bulk`            | convention                                                         |
-| `deleteMany` | DELETE | `/bulk`            | convention                                                         |
-| `getMany`    | GET    | _(resource path)_  | own request with repeated identity-key query values; strict batch  |
-| `exists`     | GET    | `/:id`             | own request; maps 404 → `false`                                    |
-| `findFirst`  | GET    | _(resource path)_  | own list request; returns first result or `null`                   |
-| `getBy`      | GET    | _(given per call)_ | own request; `getBy(field, value)` or `getBy("/path/:x", value)`   |
+| Name         | Method | Default path       | Basis                                                                     |
+| ------------ | ------ | ------------------ | ------------------------------------------------------------------------- |
+| `getAll`     | GET    | _(resource path)_  | convention                                                                |
+| `getById`    | GET    | `/:id`             | convention                                                                |
+| `create`     | POST   | _(resource path)_  | convention                                                                |
+| `update`     | PUT    | `/:id`             | convention — `(id, body, options?)`                                       |
+| `delete`     | DELETE | `/:id`             | convention                                                                |
+| `patch`      | PATCH  | `/:id`             | convention — `(id, body, options?)`                                       |
+| `count`      | GET    | `/count`           | convention — normalizes finite integer / `{ count }` / `{ total }`        |
+| `createMany` | POST   | `/bulk`            | convention                                                                |
+| `deleteMany` | DELETE | `/bulk`            | convention                                                                |
+| `getMany`    | GET    | _(resource path)_  | own request with repeated identity-key query values; strict batch         |
+| `exists`     | GET    | `/:id`             | own request; maps 404 → `false`                                           |
+| `findFirst`  | GET    | _(resource path)_  | own list request; returns first result or `null`                          |
+| `getBy`      | GET    | _(given per call)_ | own request; `getBy(field, value)`, or a template in the operation `path` |
 
 `createMany` and `deleteMany` are the public names for the former bulk operations. Their default
 wire path remains `/bulk`; `deleteMany` sends its ID array in the DELETE body.

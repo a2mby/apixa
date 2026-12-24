@@ -92,7 +92,7 @@ describe("failure at each stage of a managed write leaves records and files unch
 
   it("after a file was allocated and committed, a failing client response check keeps record and file together", async () => {
     const { api } = setup();
-    await expect(api.docs.late({})).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(api.docs.late({})).rejects.toMatchObject({ code: "RESPONSE_TOO_LARGE" });
     // The write committed (as on a server); only the client rejected the reply. No orphan or dangling ref.
     expect(mockFiles(api)!.size).toBe(1);
     const rows = (await api.docs.getAll()) as unknown as Doc[];

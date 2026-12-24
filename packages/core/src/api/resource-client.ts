@@ -41,7 +41,7 @@ import {
   type OperationDescription,
   type ResourceDescription,
 } from "./describe.js";
-import { requiredKind, validateMethodKind } from "./validate.js";
+import { operationKind, validateMethodKind } from "./validate.js";
 import type {
   FileFieldOptions,
   FileLimits,
@@ -96,13 +96,25 @@ function prepareLayers(
   const rawParse = pick(...present.map((l) => l.response?.parse));
   const rawValidate = pick(...present.map((l) => l.response?.validate));
   const strict = pick(...present.map((l) => l.strict));
+  const auth =
+    pick(...present.map((l) => l.auth)) === false
+      ? undefined
+      : pick(...present.map((l) => l.authHooks));
+  const maxResponseSize = pick(...present.map((l) => l.maxResponseSize));
+  const responseAccept = pick(...present.map((l) => l.responseAccept));
   return {
     headers: present.map((l) => l.headers).filter((h): h is HeadersSource => h !== undefined),
     timeout: resolveTimeout(pick(...present.map((l) => l.timeout)), `${where}.timeout`),
     retry: resolveRetryConfig(retry, `${where}.retry`, defaultRetryMethods),
     onRequest: present.flatMap((layer) => layer.middleware?.onRequest ?? []),
-    onAttempt: present.flatMap((layer) => layer.middleware?.onAttempt ?? []),
-    onAttemptResponse: present.flatMap((layer) => layer.middleware?.onAttemptResponse ?? []),
+    onAttempt: [
+      ...(auth ? [auth.onAttempt] : []),
+      ...present.flatMap((layer) => layer.middleware?.onAttempt ?? []),
+    ],
+    onAttemptResponse: [
+      ...(auth?.onAttemptResponse ? [auth.onAttemptResponse] : []),
+      ...present.flatMap((layer) => layer.middleware?.onAttemptResponse ?? []),
+    ],
     onResponse: present.flatMap((layer) => layer.middleware?.onResponse ?? []),
     onError: present.flatMap((layer) => layer.middleware?.onError ?? []),
     requestTransform: rawReqTransform === false ? undefined : rawReqTransform,
@@ -112,6 +124,8 @@ function prepareLayers(
     responseValidate: rawValidate === false ? undefined : rawValidate,
     responseOrder: canonicalResponseOrder(pick(...present.map((l) => l.responseOrder))),
     strict: strict === true,
+    maxResponseSize: maxResponseSize === false ? undefined : maxResponseSize,
+    responseAccept: responseAccept === false ? undefined : resolveResponseAccept(responseAccept),
   };
 }
 
@@ -129,13 +143,7 @@ function prepareFiles(
   where?: string,
 ): Pick<
   PreparedOperation,
-  | "dataFormat"
-  | "multipart"
-  | "fileFields"
-  | "fileRules"
-  | "maxResponseSize"
-  | "redirectOrigins"
-  | "responseAccept"
+  "dataFormat" | "multipart" | "fileFields" | "fileRules" | "redirectOrigins"
 > {
   const wire = (field: string) => (requestKeys ? convertKey(field, requestKeys) : field);
   const config = def.fileFields as readonly string[] | Record<string, FileFieldOptions> | undefined;
@@ -184,15 +192,12 @@ function prepareFiles(
     ...stripUndefined(declared?.fileLimits),
   };
   const hasLimits = Object.values(limits).some((v) => v !== undefined);
-  const maxResponseSize = declared?.maxResponseSize;
   return {
     dataFormat: declared?.dataFormat,
     multipart,
     fileFields: fields.length > 0 ? fields.map(wire) : undefined,
     fileRules: resolved.size > 0 || hasLimits ? { fields: resolved, partNames, limits } : undefined,
-    maxResponseSize,
     redirectOrigins: declared?.redirectOrigins,
-    responseAccept: resolveResponseAccept(declared?.responseAccept),
   };
 }
 
@@ -302,6 +307,7 @@ export function createResourceClient(
         typeof definition === "object"
           ? (definition as OperationRunDefinition).presigned
           : undefined,
+        typeof definition === "object" && (definition as OperationRunDefinition).readOnly === true,
       );
       described[opName] = describeFunctionOperation(
         opName,
@@ -377,6 +383,8 @@ export function createResourceClient(
         READ_ONLY_RETRY_METHODS,
       );
     }
+    if (declared.safeToRetry !== undefined) op.safeToRetry = declared.safeToRetry;
+    if (declared.safeToReplay !== undefined) op.safeToReplay = declared.safeToReplay;
     if (declared.presigned !== undefined) op.presigned = declared.presigned;
     if (declared.responseType !== undefined) op.responseType = declared.responseType;
     const entityMode = convention ? ENTITY_SCHEMA_MODE[opName] : undefined;
@@ -452,9 +460,10 @@ export function createResourceClient(
         `${where}: hasBody is unsupported on ${opName} (it has no body mapping).`,
       );
     }
-    described[opName] = describeOperation(op, convention !== undefined, requiredKind(method));
+    const kind = operationKind(method, declared.readOnly);
+    described[opName] = describeOperation(op, convention !== undefined, kind);
     metadata[opName] = Object.freeze({
-      kind: requiredKind(method),
+      kind,
       builtin: convention !== undefined,
       implementation: "request",
       optionsIndex: optionsIndexOf(opName, op),
@@ -596,6 +605,9 @@ function declarativeOperation(
   };
 }
 
+/** `getBy("/path/:x", value)`: a path where the field name belongs (F-020). */
+const CALL_SITE_TEMPLATE = /^\/|\/:/;
+
 /**
  * Every builtin builds its own request (HTTP) and its own store intent (mock). None calls
  * another public operation, so disabling or overriding one never changes another.
@@ -696,6 +708,13 @@ function builtinOperation(
       return (fieldOrName, value, input) => {
         const options = input as RequestOptions | undefined;
         const field = String(fieldOrName);
+        if (CALL_SITE_TEMPLATE.test(field)) {
+          return Promise.reject(
+            new ConfigError(
+              `${op.name}: the first argument is a field name, not a path (got ${JSON.stringify(field)}). Set the path once in the definition, for example operations: { getBy: { path: "/by/:field/:value" } }.`,
+            ),
+          );
+        }
         const wireField = keyName(field);
         const encoded = encodeURIComponent(String(value));
         const hasTemplate = /:field\b|:value\b/.test(op.path);
@@ -811,6 +830,7 @@ function functionOperation(
   layers: ReturnType<typeof prepareLayers>,
   def: Record<string, unknown>,
   presigned?: import("../types/advanced-transfer.js").PresignedPolicy,
+  readOnly?: boolean,
 ): Fn {
   const resourceError = toErrorSchemaTable(isRecord(def.schema) ? def.schema.error : undefined);
   const base: PreparedOperation = {
@@ -846,7 +866,12 @@ function functionOperation(
       // A kind/method mismatch rejects like every other `ctx.request()` failure (and like
       // `ctx.transfer()` above), so `ctx.request(...).catch(...)` always sees it.
       try {
-        validateMethodKind(`resources.${runtime.name}.operations.${opName}`, kind, method);
+        validateMethodKind(
+          `resources.${runtime.name}.operations.${opName}`,
+          kind,
+          method,
+          readOnly,
+        );
       } catch (error) {
         return Promise.reject(error);
       }
@@ -869,6 +894,8 @@ function functionOperation(
         query: init.query,
         body: init.body,
         responseType: init.responseType,
+        // Definition code, not a caller: it may set its own ceiling over an inherited one.
+        maxResponseSize: init.maxResponseSize,
         redirectOrigins: init.redirectOrigins,
         dataFormat: init.dataFormat,
         hasBody: init.body !== undefined,

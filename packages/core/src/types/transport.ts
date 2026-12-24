@@ -139,7 +139,8 @@ export interface TransportRequest {
   responseType?: ResponseType;
   /**
    * Opt-in response limits (`maxResponseSize`, `responseAccept`). A transport may enforce them while
-   * reading; the pipeline checks again, so one that ignores them still gets a consistent result.
+   * reading. The pipeline checks the headers and every non-JSON body again; a JSON body arrives here
+   * already parsed, so a transport that reads JSON itself has to count it.
    */
   limits?: { maxResponseBytes?: number; accept?: readonly string[] };
   /**
