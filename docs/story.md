@@ -8,7 +8,7 @@ The owner asked for all of R2 in one coordinated cycle (#231), and decided that 
 
 Security and correctness came first. The documented token refresh did nothing for `POST` and `PATCH`; `auth` now does it once for all concurrent `401`s. `ApixaProvider identity` stops a second user from seeing the first user's cached rows, and `sensitive: true` keeps filter values out of query keys and out of `dehydrate()`. A review on the way found that a token could appear in the message of a header error, and that `auth: false` was ignored by the steps of an advanced transfer; both are fixed.
 
-Most of the rest are options at a scope that lacked them. Six things change for a client that sets no new option; the plan of [`versions/v3.9.0/`](../versions/v3.9.0/) lists them. The contract profile is 1.1.0, because `readOnly`, `safeToRetry` and paths such as `/cards:batchDelete` now travel through export and import.
+Most of the rest are options at a scope that lacked them. A few things change for a client that sets no new option; the plan of [`versions/v3.9.0/`](../versions/v3.9.0/) lists them. The contract profile is 1.1.0, because `readOnly`, `safeToRetry` and paths such as `/cards:batchDelete` now travel through export and import.
 
 `apixa/lite` is the same engine with fewer capabilities: 41.2 KB gzipped for one `getAll`, against 57.9 KB for `apixa`. ADR 014 aimed at under 20 KB, and that is not met. What is left is the request pipeline, the config validation and pagination. Going lower would need a second engine, which the ADR rules out. The size budgets of `apixa` and `apixa/react` were raised by about 2 KB each for the new options.
 

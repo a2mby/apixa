@@ -16,11 +16,12 @@ code, types, tests and documentation are committed.
 
 ## Behaviour changes for an existing client
 
-| Change                                                                                 | Finding |
-| -------------------------------------------------------------------------------------- | ------- |
-| `retry()` after a `401` works for `POST` and `PATCH`                                   | F-008   |
-| An oversized response has `error.code` `RESPONSE_TOO_LARGE`, not `VALIDATION`          | F-039   |
-| `getBy("/path/:x", value)` throws `ConfigError`                                        | F-020   |
-| `schema.error` on an operation that does not read JSON is ignored, not a `ConfigError` | F-024   |
-| `apixa generate` keeps a colon in a contract path literal                              | F-021   |
-| A `paginationConfig` with a widened `strategy` does not compile                        | F-014   |
+| Change                                                                                            | Finding |
+| ------------------------------------------------------------------------------------------------- | ------- |
+| `retry()` after a `401` works for `POST` and `PATCH`                                              | F-008   |
+| An oversized response has `error.code` `RESPONSE_TOO_LARGE`, not `VALIDATION`                     | F-039   |
+| `getBy("/path/:x", value)` throws `ConfigError`                                                   | F-020   |
+| `schema.error` on an operation that does not read JSON is ignored, not a `ConfigError`            | F-024   |
+| `apixa generate` keeps a colon in a contract path literal                                         | F-021   |
+| The development warning for an operation named like a builtin also offers `signature: "declared"` | F-007   |
+| A `paginationConfig` with a widened `strategy` does not compile                                   | F-014   |

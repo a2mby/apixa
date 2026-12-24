@@ -54,6 +54,7 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
   `getAll()` a plain array in the types and a page at runtime. Use `satisfies ResourcePagination` (F-014).
 - **`schema.error` on an operation that does not read JSON is ignored** instead of a `ConfigError`, so a resource can set one
   for all its operations (F-024).
+- **The development warning for an operation named like a builtin** also offers `signature: "declared"` (F-007).
 - **A colon in a contract path is literal.** `apixa generate` wrote `/users/x:y` as a path parameter named `y`.
 
 ### Changed
