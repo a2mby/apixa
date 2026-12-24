@@ -2,7 +2,7 @@
 
 > **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** Every rule of the specification, traced to what proves it. A test (`tests/contract-spike/spec-conformance.test.ts`) runs the behaviors against `@apixa/contract` and fails if a rule exists in the specification and not here, if the tags disagree, or if a diagnostic code is undocumented. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 ([Approved decisions](#approved-decisions)); an evidence tag says what proves a rule, never whether it is approved.
 
-**258 rules:** 113 `E` enforced with a diagnostic · 64 `T` pinned by a test · 13 `P` probed once · 68 `D` definitions and decisions · 0 `F` future requirements (23 gaps, all closed).
+**260 rules:** 113 `E` enforced with a diagnostic · 66 `T` pinned by a test · 13 `P` probed once · 68 `D` definitions and decisions · 0 `F` future requirements (23 gaps, all closed).
 
 ## Legend
 
@@ -321,6 +321,8 @@ Everything from CP to AR runs the Phase 1 spike and stays as its record; the pac
 | XA-28 | T   | SP  | The generator carries `pagination` verbatim in the sidecar (`contractResources`) and emits no Core pagination configuration.                           | SC (the generated config has no pagination)                                             |
 | XA-29 | E   | SP  | The value grammar of `pagination` is fixed in 1.0.0 and violations are `APX071`; decision Q-14.                                                        | APX071 · SC GAP-9                                                                       |
 | XA-30 | D   | SP  | Page indexing and response validation are unspecified in 1.x; a MINOR may add optional keys, never make `pagination` executable under this name.       | ADR9 §8 · decision O-3                                                                  |
+| XA-31 | T   | SP  | `readOnly` MUST be a boolean and is emitted as Core's `readOnly`; profile 1.1.0.                                                                       | `tests/contract/r2-export.test.ts`                                                      |
+| XA-32 | T   | SP  | `safeToRetry` MUST be a boolean, a fact about the API and not a retry policy; profile 1.1.0.                                                           | `tests/contract/r2-export.test.ts`                                                      |
 
 ### Names
 

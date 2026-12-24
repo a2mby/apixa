@@ -28,6 +28,7 @@ export default defineConfig({
       { find: /^apixa\/react\/advanced$/, replacement: resolve(root, "src/react/advanced.ts") },
       { find: /^apixa\/react$/, replacement: resolve(root, "src/react/index.ts") },
       { find: /^apixa\/validation$/, replacement: resolve(root, "src/validation.ts") },
+      { find: /^apixa\/contract$/, replacement: resolve(root, "src/contract.ts") },
       { find: /^apixa\/core$/, replacement: resolve(root, "src/core.ts") },
       { find: /^apixa$/, replacement: resolve(root, "src/index.ts") },
       {
@@ -35,6 +36,10 @@ export default defineConfig({
         replacement: resolve(root, "packages/mocking/src/dataset-modules/$1.ts"),
       },
       { find: "@apixa/core", replacement: resolve(root, "packages/core/src/index.ts") },
+      {
+        find: "@apixa/contract/verify",
+        replacement: resolve(root, "packages/contract/src/verify.ts"),
+      },
       { find: "@apixa/contract/bin", replacement: resolve(root, "packages/contract/src/bin.ts") },
       { find: "@apixa/contract/node", replacement: resolve(root, "packages/contract/src/node.ts") },
       { find: "@apixa/contract", replacement: resolve(root, "packages/contract/src/index.ts") },

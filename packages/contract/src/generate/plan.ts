@@ -51,6 +51,10 @@ export interface PlannedOperation {
   resource: string;
   name: string;
   builtin?: string;
+  /** The operation reads although its method writes (XA-31). */
+  readOnly?: boolean;
+  /** Whether sending the request twice is safe (XA-32). */
+  safeToRetry?: boolean;
   query?: { export: string; optional: boolean };
   body?: { export: string; optional: boolean };
   response?: { export: string; schema: Obj; status: string };
@@ -310,6 +314,8 @@ function plan(
       resource: resource.name,
       name: operationName(hint, id),
       ...(hint.builtin !== undefined ? { builtin: hint.builtin } : {}),
+      ...(hint.readOnly === true ? { readOnly: true } : {}),
+      ...(hint.safeToRetry !== undefined ? { safeToRetry: hint.safeToRetry } : {}),
       idempotent: params.some(
         (p) => p.in === "header" && String(p.name).toLowerCase() === "idempotency-key",
       ),
@@ -630,7 +636,7 @@ export function emitApiModule(
   w("  resources: {");
   for (const r of plan.resources) {
     w(`    ${r.name}: {`);
-    w(`      path: ${JSON.stringify(r.path)},`);
+    w(`      path: ${JSON.stringify(toCorePath(r.path))},`);
     if (r.idKey) w(`      idKey: ${JSON.stringify(r.idKey)},`);
     const rs: string[] = [];
     if (r.entity) rs.push(`response: ${varOf(r.entity, "required")}`);
@@ -659,6 +665,10 @@ export function emitApiModule(
       const props: string[] = [];
       if (!o.builtin)
         props.push(`method: ${JSON.stringify(o.method)}`, `path: ${JSON.stringify(o.rel)}`);
+      // `/cards:batchDelete` continues the resource path without a slash.
+      if (!o.builtin && o.rel.startsWith("\\:")) props.push('join: "append"');
+      if (o.readOnly) props.push("readOnly: true");
+      if (o.safeToRetry !== undefined) props.push(`safeToRetry: ${o.safeToRetry}`);
       if (o.idempotent) props.push("idempotency: true");
       if (schema.length) props.push(`schema: { ${schema.join(", ")} }`);
       w(`        ${o.name}: ${o.builtin && !props.length ? "true" : `{ ${props.join(", ")} }`},`);

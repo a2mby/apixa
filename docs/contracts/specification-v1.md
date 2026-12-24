@@ -390,7 +390,7 @@ x-apixa:
 - **XA-8** `T` A resource `path` SHOULD NOT be `/` or contain an empty segment (`//`). Neither makes sense: no operation can then sit under it.
 - **XA-9** `E` `idKey`, when present, MUST be a non-empty string (`APX071`).
 - **XA-10** `E` `idKey` MUST NOT be `__proto__`, `constructor` or `prototype`, and SHOULD name a property of the resource's entity schema.
-- **XA-11** `E` An operation belongs to the resource it names, and its path MUST equal the resource `path` or continue it after a `/` (`/users` and `/users/{id}`, not `/users-archive`) (`APX021`). Prefix matching respects segment boundaries.
+- **XA-11** `E` An operation belongs to the resource it names, and its path MUST equal the resource `path` or continue it after a `/` (`/users` and `/users/{id}`, not `/users-archive`) (`APX021`), or, since profile 1.1.0, after a `:` (`/cards:batchDelete`). A colon in a path is literal: it never starts a parameter. Prefix matching respects segment boundaries.
 - **XA-12** `T` `idKey` is **Apixa configuration**, not a client option chosen per call, and it is emitted into the generated client configuration. Because it is also a fact about the API (the identity property), it is allowed in the contract.
 - **XA-13** `E` A resource that no operation names is a **warning** (`APX072`). Such a resource produces no client code.
 - **XA-14** `E` The resources map MAY be empty only if there is no operation; in practice every operation names a resource, so a contract needs at least one (`APX021`). A document with no `x-apixa` is rejected here and by **XA-2**.
@@ -411,15 +411,19 @@ paths:
 | ------------- | ----------- | ----------------------------------------------------------------------------------------------------------------- |
 | `resource`    | REQUIRED    | The name of a resource declared in `x-apixa.resources`                                                            |
 | `builtin`     | Optional    | One of Core's builtin names (Appendix B). Selects Core's convention for this operation                            |
+| `readOnly`    | Optional    | `true`: the operation changes nothing, whatever its method (**XA-31**). Since profile 1.1.0                       |
+| `safeToRetry` | Optional    | Whether sending the request twice is safe (**XA-32**). Since profile 1.1.0                                        |
 | `name`        | Optional    | The name of the Core operation when it is **not** a builtin. A valid name (section 11). Defaults to `operationId` |
 | anything else | Rejected    | `APX004`                                                                                                          |
 
-- **XA-15** `E` `x-apixa` on an operation MUST be an object with only `resource`, `builtin` and `name` (`APX004`). `resource` MUST be a string naming a declared resource (`APX021`).
+- **XA-15** `E` `x-apixa` on an operation MUST be an object with only `resource`, `builtin` and `name`, and since profile 1.1.0 `readOnly` and `safeToRetry` (`APX004`). `resource` MUST be a string naming a declared resource (`APX021`).
 - **XA-16** `E` `builtin`, when present, MUST be a builtin name from Core's convention table (Appendix B), and the operation's method and its path **relative to the resource** MUST be exactly the convention's (`APX022`). This specification MUST NOT, and does not, define builtin names of its own: the table is Core's, copied from `BUILTIN_CONVENTIONS`.
 - **XA-17** `E` `name`, when present, MUST be a valid contract name (**NAM-1**, **NAM-2**, `APX023`); the mangled name MUST be unique in its resource (`APX024`, **OPS-13**).
 - **XA-18** `D` **Custom operations are first-class.** An operation without `builtin` is a custom operation with its own method and path. It is the normal case for anything that is not one of Core's conventions (`archive`, `cancel`, `search`) and is never second class.
 - **XA-19** `T` The profile checks the method and path of a builtin hint only. It does **not** check that the operation's query parameters, request body and response have the shape Core's builtin of that name sends and expects (for example `getAll` returning an object is accepted). Authors MUST declare a builtin only for an operation that really has the builtin's wire shape. Whether a builtin takes a body is checked (**BOD-7**). Only `getAll`, `getById`, `create`, `update` and `delete` are run end to end; the other eight are verified at the method-and-path level.
 - **XA-20** `E` Execution policy is never expressed under `x-apixa` (`APX004`, execution-policy key): no retry, timeout, transform, mock, middleware, token provider or function.
+- **XA-31** `T` `readOnly`, when present, MUST be a boolean (`APX004`). `true` states a fact about the API: the operation reads, although its method (`POST` for a search, for example) would say otherwise. The generator emits Core's `readOnly: true`, so the client treats the call as a read. `false` says nothing: the method decides. It has nothing to do with the JSON Schema keyword `readOnly`. Added in profile 1.1.0.
+- **XA-32** `T` `safeToRetry`, when present, MUST be a boolean (`APX004`). It states a fact about the API, whether the same request may be sent twice, and not a retry policy (**XA-20**): how often and when to retry stays with the application. The generator emits it as Core's `safeToRetry`. Added in profile 1.1.0.
 
 ### 9.4 Envelope metadata
 

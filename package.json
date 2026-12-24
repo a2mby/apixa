@@ -68,6 +68,10 @@
       "types": "./dist/validation.d.ts",
       "import": "./dist/validation.js"
     },
+    "./contract": {
+      "types": "./dist/contract.d.ts",
+      "import": "./dist/contract.js"
+    },
     "./react": {
       "types": "./dist/react/index.d.ts",
       "import": "./dist/react/index.js"

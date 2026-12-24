@@ -17,6 +17,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./verify": {
+      "types": "./dist/verify.d.ts",
+      "import": "./dist/verify.js"
+    },
     "./node": {
       "types": "./dist/node.d.ts",
       "import": "./dist/node.js"
@@ -34,7 +38,7 @@
     "./dist/bin.js"
   ],
   "scripts": {
-    "build": "tsup src/index.ts src/node.ts src/bin.ts --format esm --dts --clean --external @apixa/core --external yaml --external ajv --external ajv-formats --external esbuild --external openapi-typescript --external typescript && cp src/generate/adapter.ts dist/adapter.ts",
+    "build": "tsup src/index.ts src/verify.ts src/node.ts src/bin.ts --format esm --dts --clean --external @apixa/core --external yaml --external ajv --external ajv-formats --external esbuild --external openapi-typescript --external typescript && cp src/generate/adapter.ts dist/adapter.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {},

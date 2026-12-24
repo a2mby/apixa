@@ -128,6 +128,28 @@ The commands are not a library export: nothing new is importable from `apixa`, a
 [Phase 3 plan](./contracts/phase-3-plan.md) are met; the owner approved this public API and the packaging on 2026-12-24. The
 commands are not released yet.
 
+### Checking a backend: `apixa/contract`
+
+`verifyContract(api)` runs `getBy`, `findFirst` and `getMany` of every resource against the real backend and reports the ones
+whose filter the backend ignores. A server that drops an unknown query parameter answers `200` with its first record, so no
+single response shows it. It sends reads only, with the client's own configuration, and needs two records per resource.
+
+```ts
+import { defineApi } from "apixa";
+import { verifyContract } from "apixa/contract";
+
+const api = defineApi({
+  baseURL: "https://staging.example.com",
+  resources: { users: { path: "/users" } },
+});
+
+const { ok, checks } = await verifyContract(api, { resources: { users: { field: "email" } } });
+if (!ok) console.table(checks); // resource, operation, status, message
+```
+
+`status` is `ok`, `ignored`, `failed` or `skipped` (a mocked resource, no `getAll`, or fewer than two different records). Pass
+`params` or `query` per resource when its requests need them, or `false` to leave a resource out.
+
 ## Entry points
 
 | Import path                                                                                        | Exposes                                                                                                                                      | Loads React/TanStack? | Side effect |
@@ -139,6 +161,7 @@ commands are not released yet.
 | `apixa/mocking/datasets` (+ `/users`, `/products`, `/companies`, `/orders`, `/posts`, `/comments`) | Typed records and `loadDataset`; each module on its own                                                                                      | no                    | none        |
 | `apixa/mocking/node`                                                                               | Filesystem dataset loaders (`node:fs`)                                                                                                       | no                    | none        |
 | `apixa/validation`                                                                                 | Zod-friendly `defineApi` (plain-object shapes become `z.object`) and `z`. Needs the optional peer `zod` (`^4`); only this entry loads it     | no                    | none        |
+| `apixa/contract`                                                                                   | `verifyContract` and its types                                                                                                               | no                    | none        |
 | `apixa/react`                                                                                      | `ApixaProvider`, `QueryClient`, `ApixaHydrationBoundary`, `useResource`, `useResourceQuery`, `useResourceMutation` and types. `"use client"` | yes                   | none        |
 | `apixa/react/advanced`                                                                             | `QueryClient`, `dehydrate`, prefetch helpers, controllers, query options, optimistic layers. Server-safe: never reaches `react`              | TanStack only         | none        |
 

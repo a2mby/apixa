@@ -15,6 +15,7 @@ const entries: Record<string, string> = {
   "mocking/datasets/posts": "src/mocking/datasets/posts.ts",
   "mocking/datasets/comments": "src/mocking/datasets/comments.ts",
   validation: "src/validation.ts",
+  contract: "src/contract.ts",
   "react/index": "src/react/index.ts",
   "react/advanced": "src/react/advanced.ts",
   cli: "src/cli.ts",

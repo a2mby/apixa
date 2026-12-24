@@ -56,8 +56,8 @@ const PACKAGES = {
     external: ["yaml", "ajv", "ajv-formats", "esbuild", "openapi-typescript", "typescript"],
     publishable: false,
   },
-  // The facade is the repository root package. It may only re-export the public packages, and `src/cli.ts` starts the
-  // `apixa` bin from the contract package (nothing else of the contract package is public).
+  // The facade is the repository root package. It may only re-export the public packages. Of the contract package it
+  // reaches `verify` (public as `apixa/contract`) and the `apixa` bin that `src/cli.ts` starts, and nothing else.
   apixa: {
     dir: ".",
     workspace: [
@@ -87,6 +87,7 @@ const FRAMEWORK_FREE_ENTRIES = {
 const FACADE_FRAMEWORK_FREE = [
   "src/index.ts",
   "src/core.ts",
+  "src/contract.ts",
   "src/mocking/index.ts",
   "src/mocking/register.ts",
   ...readdirSync(join(root, "src/mocking/datasets")).map((f) => `src/mocking/datasets/${f}`),
@@ -428,6 +429,16 @@ for (const [file, { edges }] of graph) {
 }
 
 // --- Rule: no accidental public exposure of internals ----------------------------------------------
+
+for (const [file, { pkg, edges }] of graph) {
+  if (pkg !== "apixa") continue;
+  for (const { spec, workspace } of edges)
+    if (workspace === "@apixa/contract" && !/^@apixa\/contract\/(verify|bin)$/.test(spec))
+      fail(
+        "public-exposure",
+        `${rel(file)} imports ${spec}: only its verify and bin entries are public`,
+      );
+}
 
 const publicEntries = new Set();
 for (const [name, info] of Object.entries(PACKAGES)) {
