@@ -43,7 +43,37 @@ async function adapterSource(): Promise<string> {
   throw new Error("the adapter source (adapter.ts) was not found next to the package");
 }
 
-/** A tool this step needs is an optional peer: a missing one is a diagnostic, never a crash. */
+/** Node's error for a package (or a file of it) that is not there, also when a loader wraps it. */
+function isNotFound(cause: unknown): boolean {
+  if (!(cause instanceof Error)) return false;
+  const { code } = cause as { code?: unknown };
+  return (
+    code === "ERR_MODULE_NOT_FOUND" ||
+    code === "MODULE_NOT_FOUND" ||
+    /^Cannot find (package|module) /.test(cause.message) ||
+    isNotFound(cause.cause)
+  );
+}
+
+/** The version of TypeScript that `openapi-typescript` loads, or `undefined` when it cannot be read. */
+function typescriptVersion(): string | undefined {
+  try {
+    const peer = createRequire(import.meta.url).resolve("openapi-typescript");
+    return (createRequire(peer)("typescript/package.json") as { version: string }).version;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Why an installed peer does not load. The known cause: TypeScript 7 has no JavaScript API for `openapi-typescript`. */
+function loadProblem(name: string): string {
+  const version = name === "openapi-typescript" ? typescriptVersion() : undefined;
+  return version === undefined || version.startsWith("5.")
+    ? ""
+    : `. It needs TypeScript 5 and finds ${version}: run generate where TypeScript 5 is installed; the generated client itself compiles with TypeScript 7`;
+}
+
+/** A tool this step needs is an optional peer: one that is missing or does not load is a diagnostic, never a crash. */
 async function need<T>(
   name: string,
   load: () => Promise<T>,
@@ -52,11 +82,14 @@ async function need<T>(
   try {
     return await load();
   } catch (cause) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
     diagnostics.push(
-      diagnostic(
-        "APX200",
-        `generating needs the optional peer "${name}" (${cause instanceof Error ? cause.message : String(cause)})`,
-      ),
+      isNotFound(cause)
+        ? diagnostic("APX200", `generating needs the optional peer "${name}" (${reason})`)
+        : diagnostic(
+            "APX203",
+            `the optional peer "${name}" is installed but cannot be loaded (${reason})${loadProblem(name)}`,
+          ),
     );
     return undefined;
   }
@@ -101,7 +134,7 @@ export async function generateClient(
   const files = new Map<string, string>();
 
   // 1. Types: an existing tool reads the contract AS PLAIN OPENAPI.
-  // A schema a tool refuses is a finding about the contract (SCH-10), never a raw exception.
+  // A schema a tool refuses is a diagnostic, never a raw exception. `validate` runs no tool, so it cannot report it.
   const refused = (what: string, cause: unknown): GeneratedFiles => ({
     files: new Map(),
     diagnostics: [

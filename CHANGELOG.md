@@ -86,11 +86,12 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
   and become `list_users`, `v1_items` and `class_` in the generated client. The wire keeps the contract's
   names, `<name>Names` maps each changed name to its original, and two names that become one are an error.
 - **`apixa validate` and `apixa generate`.** Two more commands of the `apixa` bin, beside `export`.
-  `apixa validate <contract>...` checks `.yaml`, `.yml` or `.json` OpenAPI contracts against the Apixa
+  `apixa validate <contract>... [--name <identifier>]` checks `.yaml`, `.yml` or `.json` OpenAPI contracts against the Apixa
   profile. `apixa generate <contract> [-o <dir>] [--name <identifier>]` writes a typed client
   (`<name>.api.ts` with its types and validators) and `<name>.openapi.json`, the contract without
   `x-apixa` and other extensions, to `./generated` by default. `generate` needs the optional peers
-  `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript` and `typescript`; a missing one is named, and
+  `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript` and `typescript`; a missing one is named, one
+  that does not load is `APX203` (running `generate` needs TypeScript 5; its output compiles with 7 too), and
   `import "apixa"`, `export` and `validate` load none of them. Exit codes: 0 done, 1 the contract or a
   tool failed, 2 the command line is wrong.
 - **`apixa generate -b laravel|express|fastapi`.** Also generates a backend from `<name>.openapi.json`

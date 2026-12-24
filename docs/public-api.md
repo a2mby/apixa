@@ -59,14 +59,21 @@ parameter of a real API, a server URL on `example.com` and pagination or file up
 ### `apixa validate` and `apixa generate`
 
 ```text
-apixa validate <contract>...
+apixa validate <contract>... [--name <identifier>]
 apixa generate <contract> [-o <dir>] [--name <identifier>] [--allow-unbounded] [-b laravel|express|fastapi] [--generator-version <x.y.z>]
 ```
 
 A contract is OpenAPI 3.1 in the Apixa profile, as `.yaml`, `.yml` or `.json`; the format comes from the extension and is
 never guessed from the contents (YAML needs the optional peer `yaml`). `validate` prints each file's diagnostics with their
-code and JSON pointer, then `<file>: valid`, and exits 1 when any file has an error. It runs the same checks as `generate`,
-so a contract it accepts can be generated. Neither command follows a reference out of the contract.
+code and JSON pointer, then `<file>: valid`, and exits 1 when any file has an error. Neither
+command follows a reference out of the contract.
+
+`validate` answers one question: does the contract follow the profile? It applies every check `generate` makes before it
+runs its tools, with the secure profile (the one without `--allow-unbounded`) and the same client name: from the file name,
+or `--name`. A file name that gives no client name (`my-api.yaml`, `class.yaml`) is no error, but collisions with the client's
+own names (`StoreApi`, `storeConfig`) are then not checked; pass the `--name` you will generate with. `validate` loads and runs
+no generator tool, so a valid contract can still fail to generate: a tool is missing (`APX200`) or does not load
+(`APX203`), a tool refuses a schema (`APX201`, `APX202`), the files cannot be written, or the `-b` backend tool fails.
 
 `generate` writes to `<dir>` (default `./generated`, never the contract's own folder):
 
@@ -80,8 +87,13 @@ so a contract it accepts can be generated. Neither command follows a reference o
 `<name>` comes from the file name (`store.apixa.yaml` gives `store`) or `--name`. A contract the profile rejects writes
 nothing. `generate` needs the optional peers `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript` and `typescript`
 (`npm install -D ajv ajv-formats esbuild openapi-typescript typescript`); a missing one is named and the command exits 1.
-`import "apixa"`, `export` and `validate` load none of them. Running `generate` needs TypeScript 5, because
-`openapi-typescript` does; the client it writes compiles with TypeScript 5.5 or later, 7 included.
+`import "apixa"`, `export` and `validate` load none of them.
+
+**TypeScript versions.** Running `generate` is supported with TypeScript 5 only, because `openapi-typescript` 7 needs it: npm
+refuses to install the two with TypeScript 6 or 7, and beside TypeScript 7 `generate` stops with `APX203`. Everything else
+works in a TypeScript 7 project: `import "apixa"`, `validate`, and the generated client, which compiles with TypeScript 5.5
+or later, 7 included. In such a project, install `apixa`, the packages above and `typescript@5` in a separate folder, run
+`generate` there and write the client into the project with `-o`.
 
 A contract name that is not a TypeScript identifier is changed in the client only: `list-users` becomes `list_users`, `class`
 becomes `class_`. The wire keeps the contract's names, and `<name>.api.ts` then also exports `<name>Names`, which maps each

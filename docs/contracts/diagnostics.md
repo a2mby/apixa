@@ -435,6 +435,9 @@ The profile catalog above is the reader's. The private package `@apixa/contract`
 | `APX200` | generating needs an optional peer (`openapi-typescript`, `ajv`, `ajv-formats` or `esbuild`) that is not installed |
 | `APX201` | a schema is rejected by Ajv's secure meta-schema                                                                  |
 | `APX202` | the validators or the types cannot be generated from a schema                                                     |
+| `APX203` | an optional peer is installed but cannot be loaded (`openapi-typescript` beside TypeScript 7)                     |
+
+Only `generate` raises these, because only `generate` runs the tools: `validate` reports the contract, not the environment.
 
 ### Exporter (`APX3xx`)
 

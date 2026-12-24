@@ -329,6 +329,36 @@ export const same: Equal<Account, Written> = true;
     );
   }
 
+  // ---- 7c. generate beside TypeScript 7: the real cause, not "install the packages" ----------------------------------
+  // npm refuses this combination (openapi-typescript needs ^5.x), so it is reached only by overriding the conflict.
+  const seven = join(temporary, "typescript-7");
+  mkdirSync(seven);
+  writeFileSync(join(seven, "package.json"), '{"private":true,"type":"module"}');
+  // An ordinary TypeScript 7 project installs apixa and validates without any override.
+  run("npm", ["install", "--no-audit", "--no-fund", tarball, "typescript@7.1.2"], seven);
+  writeFileSync(join(seven, "store.json"), readFileSync(join(project, "store.json")));
+  assert.equal(apixa(seven, ["validate", "store.json"]).code, 0, "validate needs no TypeScript 5");
+  run(
+    "npm",
+    [
+      "install",
+      "--legacy-peer-deps",
+      "--no-audit",
+      "--no-fund",
+      "ajv@8.20.0",
+      "ajv-formats@3.0.1",
+      "esbuild@0.25.12",
+      "openapi-typescript@7.13.0",
+    ],
+    seven,
+  );
+  const unsupported = apixa(seven, ["generate", "store.json"]);
+  assert.equal(unsupported.code, 1);
+  assert.match(unsupported.err, /APX203 .*needs TypeScript 5 and finds 7\.1\.2/);
+  assert.doesNotMatch(unsupported.err, /APX200|npm install/);
+  assert.ok(!existsSync(join(seven, "generated")), "nothing is written");
+  console.log("generate beside TypeScript 7 names the cause; install and validate work there");
+
   // ---- 8. -b runs a pinned OpenAPI Generator (a fake one on PATH records what it was given) ----------------------------
   const fakeBin = join(temporary, "fake-bin");
   mkdirSync(fakeBin);

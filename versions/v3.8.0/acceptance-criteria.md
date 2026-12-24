@@ -11,6 +11,10 @@ Only check a criterion when a test or a recorded run is the evidence.
       (GAP-15) and `tests/contract/loader.test.ts` (GAP-16).
 - [x] The reader and Ajv strict mode agree on typing. Evidence: `tests/contract/typing.test.ts`.
 - [x] No regular expression of a contract runs while it is validated. Evidence: `tests/contract/typing.test.ts`.
+- [x] `validate` and `generate` report the same name collisions for the same file and `--name`. Evidence:
+      `tests/contract/public-commands.test.ts`.
+- [x] A tool that is installed but does not load is not reported as missing. Evidence: `tests/contract/unloadable-peer.test.ts` and
+      the TypeScript 7 project of `scripts/verify-cli-consumer.mjs`.
 - [x] A changed document never makes the reader throw. Evidence: the mutation test of `tests/contract/profile.test.ts`.
 - [x] A contract whose names are identifiers generates the same files as before. Evidence: `tests/contract/generated/store` and `edge`
       are unchanged.

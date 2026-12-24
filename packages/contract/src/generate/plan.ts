@@ -165,9 +165,22 @@ function jsonEntry(content: unknown): [string, Obj] | undefined {
   return [media, entry.schema];
 }
 
-export function planContract(
-  doc: any,
+/** Can the generated module be named `name`? Not when it is a reserved word or a name the module itself declares. */
+export const isClientName = (name: string): boolean =>
+  /^[a-z][A-Za-z0-9_]*$/.test(name) &&
+  !RESERVED_WORDS.has(name) &&
+  !GENERATED_IDENTIFIERS.has(name);
+
+export const planContract = (
+  doc: unknown,
   options: PlanOptions,
+): { diagnostics: Diagnostic[]; plan?: ContractPlan } => plan(doc, options, options.name);
+
+/** With no `clientName` every rule applies but the ones about that name; only `validateContract` leaves it out. */
+function plan(
+  doc: any,
+  options: ProfileOptions,
+  clientName: string | undefined,
 ): { diagnostics: Diagnostic[]; plan?: ContractPlan } {
   const diagnostics = validateProfile(doc, options);
   // From here on the plan reads the contract without its extensions and dialect identifiers; it carries them aside.
@@ -181,15 +194,11 @@ export function planContract(
       path,
       pointer: pointerFromDisplay(doc, path),
     });
-  if (
-    !/^[a-z][A-Za-z0-9_]*$/.test(options.name) ||
-    RESERVED_WORDS.has(options.name) ||
-    GENERATED_IDENTIFIERS.has(options.name)
-  )
+  if (clientName !== undefined && !isClientName(clientName))
     bad(
       "APX025",
       "$",
-      `contract name ${JSON.stringify(options.name)} must be an identifier starting with a lower-case letter that is not reserved or one the generated module declares (operationMeta, contractServers, defineApi, ...)`,
+      `contract name ${JSON.stringify(clientName)} must be an identifier starting with a lower-case letter that is not reserved or one the generated module declares (operationMeta, contractServers, defineApi, ...)`,
     );
 
   const server = doc?.servers?.[0]?.url;
@@ -201,8 +210,6 @@ export function planContract(
     );
   if (errorsOf(diagnostics).length) return { diagnostics };
 
-  const apiName = `${pascal(options.name)}Api`;
-  const configName = `${options.name}Config`;
   const components = Object.keys(doc.components?.schemas ?? {});
   const resourceHints = (doc["x-apixa"]?.resources ?? {}) as Obj;
   const operations = listOperations(doc);
@@ -218,21 +225,25 @@ export function planContract(
     if (name !== original) names.operations[`${mangled(hint.resource)}.${name}`] = original;
   }
   // Names of the module that come from the contract name; `<name>Names` is declared only when a name was mangled.
-  const taken = new Set<string>([
-    apiName,
-    configName,
-    options.name,
-    ...(hasNames(names) ? [`${options.name}Names`] : []),
-  ]);
+  const own =
+    clientName === undefined
+      ? []
+      : [
+          `${pascal(clientName)}Api`,
+          `${clientName}Config`,
+          clientName,
+          ...(hasNames(names) ? [`${clientName}Names`] : []),
+        ];
+  const taken = new Set<string>(own);
   for (const c of components)
     if (taken.has(mangled(c)))
       bad(
         "APX025",
         `$.components.schemas.${c}`,
-        `component name ${JSON.stringify(c)} collides with an identifier of the generated module (${apiName}, ${configName}, ${options.name}, ...)`,
+        `component name ${JSON.stringify(c)} collides with an identifier of the generated module (${own.join(", ")})`,
       );
   for (const r of Object.keys(resourceHints))
-    if (taken.has(mangled(r)) && mangled(r) !== options.name)
+    if (taken.has(mangled(r)) && mangled(r) !== clientName)
       bad(
         "APX025",
         `$.x-apixa.resources.${r}`,
@@ -434,7 +445,7 @@ export function planContract(
   return {
     diagnostics,
     plan: {
-      name: options.name,
+      name: clientName ?? "",
       baseURL: server,
       resources: [...byResource.values()],
       components,
@@ -470,13 +481,14 @@ const hasNames = (names: ContractPlan["names"]): boolean =>
   Object.values(names).some((group) => Object.keys(group).length > 0);
 
 /**
- * What `apixa validate` reports: every rule `apixa generate` applies before its tools run, the planner's included, so a
- * contract that validates is one that generates. The name of the client is an option of `generate`, not a fact of the
- * contract, so a fixed one is used and a collision with it cannot come from the contract.
+ * What `apixa validate` reports: every rule `apixa generate` applies before its tools run, the planner's included. It
+ * runs none of those tools, so it says nothing about them (`APX2xx`). `name` is the client name `generate` would use:
+ * the generated module declares names made from it (NAM-4). Without one, only collisions with those are not checked.
  */
-export const validateContract = (doc: unknown, options: ProfileOptions): Diagnostic[] =>
-  planContract(doc, { ...options, name: "apixaContract", adapterImport: "", typesImport: "" })
-    .diagnostics;
+export const validateContract = (
+  doc: unknown,
+  options: ProfileOptions & { name?: string },
+): Diagnostic[] => plan(doc, options, options.name).diagnostics;
 
 /**
  * Core's resource-level `schema.response` is applied to a builtin per EntitySchemaMode (resource-client.ts,

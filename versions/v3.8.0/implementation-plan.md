@@ -9,8 +9,8 @@ Six steps, one pull request (owner's assignment, #229).
 2. [x] **Crashes.** The planner stops after reader errors; `reader/typing.ts` reports untyped schemas.
 3. [x] **Reader rules.** `reader/checks.ts` holds one table of fields and their types per OpenAPI object; `reader/profile.ts`
        holds the cross-field rules.
-4. [x] **Names and one path.** `mangle()` in `reader/profile.ts`; `generate/plan.ts` writes the names; `validateContract()` is what
-       both commands run.
+4. [x] **Names and one path.** `mangle()` in `reader/profile.ts`; `generate/plan.ts` writes the names; `validateContract()` runs
+       the planner of `generate`, with the client name of the file or of `--name`.
 5. [x] **Gates.** `scripts/verify-cli-consumer.mjs`, `verify-browser.mjs`, `verify-edge.mjs`, `scripts/lib/contract-scenario.mjs`, the
        acceptance fixture and its runtime and type tests.
 6. [x] **Documentation.** `docs/contracts/`, `docs/public-api.md`, roadmap, story, changelog, pointers.
@@ -24,8 +24,15 @@ Six steps, one pull request (owner's assignment, #229).
 | NAM-4      | `<name>Names` joins the names derived from the contract name                                                          |
 | SCH-4      | A `discriminator.mapping` value follows the reference rule, and a pointer into data is not a schema reference         |
 
+The independent review of #230 recommends accepting all four. The owner has not confirmed them yet.
+
 ## Design decisions locked here
 
+- **`validate` takes the client name `generate` takes** (the file name or `--name`), because NAM-4 forbids collisions with names
+  made from it. A fixed name reported collisions that do not exist and missed real ones.
+- **`validate` never runs a generator tool.** Failures of the tools are `APX2xx` and belong to `generate`.
+- **The peer range stays `typescript >=5.4.0`.** With `^5`, npm refuses to install `apixa` in a TypeScript 7 project, also for
+  users who never generate (measured with npm on an optional peer). `APX203` names the limit instead.
 - **`APX085` for an untyped schema.** The specification reserved `APX2xx` for it because it expected the generator to report it.
   The reader reports it, so it takes a reader code. `APX202` is the backstop for a schema a generator tool still refuses.
 - **The reader mirrors Ajv strict mode without loading it**, so `validate` still needs no optional peer. A test compares both.
