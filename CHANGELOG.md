@@ -37,6 +37,9 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **A literal colon in a path (`"\\:batchDelete"`) and `join: "append"`** (F-021).
 - **`exists: { falseOn: [404, 410] }`** (F-064).
 - **`apixa/contract` with `verifyContract(api)`** finds backends that ignore the filters of `getBy`, `findFirst` and `getMany`.
+- **`apixa/lite`** with `withPlugins()`, and `apixa/plugins/mock`, `apixa/plugins/transfers` and
+  `apixa/plugins/presets/strapi`: the same engine, with only the capabilities a client uses (F-061).
+- **`apixa doctor`** checks a project's TypeScript strictness, peer versions, query keys and cache scopes.
 - **Contract profile 1.1.0:** `x-apixa.readOnly`, `x-apixa.safeToRetry` and paths such as `/cards:batchDelete`. `apixa export`
   describes `request.envelope` and `schema.input` in the request body, and refuses a `bulk` operation (`APX317`).
 

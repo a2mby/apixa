@@ -286,6 +286,22 @@
       "WireHazards"
     ]
   },
+  "@apixa/core/lite": {
+    "values": ["defineApi", "withPlugins"],
+    "types": ["ApixaPlugin"]
+  },
+  "@apixa/core/plugins/mock": {
+    "values": ["mock", "mockEngine", "mockFiles", "resetMock"],
+    "types": []
+  },
+  "@apixa/core/plugins/presets/strapi": {
+    "values": ["strapi"],
+    "types": []
+  },
+  "@apixa/core/plugins/transfers": {
+    "values": ["transferEngine", "transfers"],
+    "types": []
+  },
   "@apixa/mocking": {
     "values": [
       "MockFileStorage",
@@ -1030,6 +1046,10 @@
       "WireHazards"
     ]
   },
+  "apixa/lite": {
+    "values": ["defineApi", "withPlugins"],
+    "types": ["ApixaPlugin"]
+  },
   "apixa/mocking": {
     "values": [
       "MockFileStorage",
@@ -1132,6 +1152,18 @@
   },
   "apixa/mocking/register": {
     "values": [],
+    "types": []
+  },
+  "apixa/plugins/mock": {
+    "values": ["mock", "mockFiles", "resetMock"],
+    "types": []
+  },
+  "apixa/plugins/presets/strapi": {
+    "values": ["strapi"],
+    "types": []
+  },
+  "apixa/plugins/transfers": {
+    "values": ["transfers"],
     "types": []
   },
   "apixa/react": {

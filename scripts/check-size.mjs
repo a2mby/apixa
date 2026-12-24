@@ -33,6 +33,11 @@ const entries = {
     const api = defineApi({ baseURL: "http://x", resources: { items: { path: "/items" } } });
     console.log(await api.items.getAll());
   `,
+  "apixa/lite: defineApi with one resource": `
+    import { defineApi } from "apixa/lite";
+    const api = defineApi({ baseURL: "http://x", resources: { items: { path: "/items" } } });
+    console.log(await api.items.getAll());
+  `,
   "apixa: one error guard": `
     import { isHttpError } from "apixa";
     console.log(isHttpError(globalThis.lastError));

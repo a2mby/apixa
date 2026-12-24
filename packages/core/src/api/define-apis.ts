@@ -9,6 +9,7 @@ import type {
   StructuralApisInput,
   ValidateApisConfig,
 } from "../types/inference.js";
+import { ALL_CAPABILITIES } from "../plugins/all.js";
 import { buildClient } from "./client.js";
 import { resolveApisOptions } from "./settings.js";
 import { assertSafeName, isPlainObject } from "./validate.js";
@@ -30,7 +31,7 @@ function build(configs: unknown, options?: unknown): unknown {
   for (const [name, config] of Object.entries(configs)) {
     assertSafeName(`defineApis.${name}`, name);
     try {
-      out[name] = buildClient(config, collection);
+      out[name] = buildClient(config, ALL_CAPABILITIES, collection);
     } catch (error) {
       if (error instanceof ApiError && error.code === "CONFIG") {
         throw new ConfigError(`defineApis.${name}: ${error.message}`, { cause: error });

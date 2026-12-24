@@ -1,7 +1,7 @@
-import { attachMockFiles } from "../mock/transaction.js";
 import { ConfigError, ResponseShapeError, ValidationError } from "../errors/index.js";
 import { extractPathParamNames, joinPath } from "../http/path.js";
-import { MockStore, normalizeMockSource, type BuiltinIntent } from "../mock/index.js";
+import type { BuiltinIntent, MockStore } from "../mock/index.js";
+import { requireCapability, type Capabilities } from "../plugins/capabilities.js";
 import { DEFAULT_MULTIPART, type MultipartRuntime } from "../http/multipart.js";
 import { warnOnce } from "../diagnostics.js";
 import { BUILTIN_CONVENTIONS, expandOperations, isBuiltinName } from "../operation/index.js";
@@ -28,11 +28,7 @@ import { normalizeCount, prepareBatchIds, finalizeBatch } from "../operation/res
 import { READ_ONLY_RETRY_METHODS, resolveTimeout } from "../request/retry.js";
 import { controlQueryKeys } from "./pagination-request.js";
 import type { HttpMethod, QueryParams } from "../types/http.js";
-import {
-  resolveFieldRules,
-  resolveResponseAccept,
-  type ResolvedFieldRules,
-} from "../validation/index.js";
+import { resolveResponseAccept, type ResolvedFieldRules } from "../validation/rules.js";
 import type { OperationFn, OperationFnContext, OperationFnRequestInit } from "../types/builtins.js";
 import {
   describeFunctionOperation,
@@ -66,7 +62,7 @@ import {
   type ResolvedSerialization,
   type SettingsInspection,
 } from "./settings.js";
-import { readPath, resolveOperationPagination, resolvePagination } from "./pagination.js";
+import { buildPagination, readPath, resolveOperationPagination } from "./pagination.js";
 import {
   OPERATION_METADATA,
   registerIdempotencyGenerators,
@@ -160,6 +156,7 @@ function stripUndefined<T extends object>(value: T | undefined): Partial<T> {
 }
 
 function prepareFiles(
+  capabilities: Capabilities,
   def: Record<string, unknown>,
   declared: OperationDefinition | undefined,
   requestKeys: import("../transform/keys.js").KeyCase | undefined,
@@ -207,7 +204,10 @@ function prepareFiles(
     partNames.set(wireName, wireName);
     const alias = aliases.get(wireName);
     if (alias !== undefined) partNames.set(alias, wireName);
-    const rules = resolveFieldRules(wireName, [resourceConfig[field], overrides[field]]);
+    const rules = capabilities.transfers?.resolveFieldRules(wireName, [
+      resourceConfig[field],
+      overrides[field],
+    ]);
     if (rules) resolved.set(wireName, rules);
   }
   const limits = {
@@ -284,17 +284,29 @@ export function createResourceClient(
     path: resourcePath,
   };
   const resourcePagination = def.paginationConfig as ResourcePagination | undefined;
-  const sharedPagination = resolvePagination(name, resourcePagination);
+  const sharedPagination = buildPagination(
+    name,
+    resourcePagination,
+    undefined,
+    client.capabilities.presets,
+  );
   if (sharedPagination) runtime.pagination = sharedPagination;
   const resourceEffective = prepareLayers(name, [...baseLayers, resourceLayer]);
   if (def.mock !== undefined) {
-    const source = normalizeMockSource(name, def.mock, def.idKey as string | undefined);
-    runtime.mock = { source, store: new MockStore(source), files: client.files };
-    const seedFiles = prepareFiles(def, undefined, resourceEffective.requestTransform?.keys);
-    attachMockFiles(
+    const engine = requireCapability(client.capabilities, "mock", `resources.${name}.mock`);
+    const files = (client.files ??= new engine.MockFileStorage());
+    const source = engine.normalizeMockSource(name, def.mock, def.idKey as string | undefined);
+    runtime.mock = { source, store: new engine.MockStore(source), files };
+    const seedFiles = prepareFiles(
+      client.capabilities,
+      def,
+      undefined,
+      resourceEffective.requestTransform?.keys,
+    );
+    engine.attachMockFiles(
       runtime.mock.store,
       source,
-      client.files,
+      files,
       name,
       seedFiles.fileFields ?? [],
       seedFiles.fileRules,
@@ -381,6 +393,7 @@ export function createResourceClient(
         opName,
         declared.pagination,
         convention !== undefined,
+        client.capabilities.presets ?? {},
       ),
       ...prepareLayers(
         where,
@@ -397,7 +410,10 @@ export function createResourceClient(
       op.schema = prepareSchemas(where, declared, op, hasBody);
       op.emptyResponse = isEmptyResponse(declared.schema.response);
     }
-    Object.assign(op, prepareFiles(def, declared, op.requestTransform?.keys, where));
+    Object.assign(
+      op,
+      prepareFiles(client.capabilities, def, declared, op.requestTransform?.keys, where),
+    );
     if (declared.transfer !== undefined) {
       op.transfer = declared.transfer;
       if (typeof declared.transfer.source === "string") {
@@ -934,7 +950,7 @@ function functionOperation(
     relativePath: "",
     hasBody: false,
     ...layers,
-    ...prepareFiles(def, undefined, layers.requestTransform?.keys),
+    ...prepareFiles(client.capabilities, def, undefined, layers.requestTransform?.keys),
     ...(resourceError ? { errorSchema: resourceError } : {}),
   };
   const ctx: OperationFnContext = {

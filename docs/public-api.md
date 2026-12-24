@@ -14,8 +14,8 @@ names are for development; the public distribution imports none of those names. 
 
 ## Command line
 
-`apixa` publishes one `bin`, `apixa`, with three commands: `export` (v3.3.0), `validate` and `generate` (v3.7.0). All
-three are **implemented** and not yet released.
+`apixa` publishes one `bin`, `apixa`, with four commands: `export` (v3.3.0), `validate` and `generate` (v3.7.0) and
+`doctor` (v3.9.0). All four are **implemented** and not yet released.
 
 ### `apixa export`
 
@@ -119,11 +119,30 @@ ignore it. `-b` starts `openapi-generator-cli` directly, without a shell, so on 
 shim that Node does not start without a shell, it reports that the program could not be run: use WSL there. The client
 itself (`generate` without `-b`) works on every platform.
 
-Exit codes for all three commands: 0 done, 1 the contract or a tool failed, 2 the command line is wrong.
+Exit codes for these commands: 0 done, 1 the contract or a tool failed, 2 the command line is wrong.
+
+### `apixa doctor`
+
+```text
+apixa doctor [directory]
+```
+
+It checks a project that uses Apixa (default: the current directory). It reads files and runs none of them. It needs the
+project's own `typescript` for the checks marked with a star.
+
+| Check                                                                                         | Result  |
+| --------------------------------------------------------------------------------------------- | ------- |
+| `strict` or `strictNullChecks` is off \*: inference of `apixa` is wrong without it            | error   |
+| An installed `react`, `@tanstack/react-query`, `zod` or other peer has an unsupported version | error   |
+| Two resources write the same `queryKey` \*: the hooks would share their cache entries         | warning |
+| Hooks of a client that sends a token have no `scope`, and no provider has an `identity` \*    | warning |
+
+It cannot see a key or a scope that is computed at runtime. Exit codes: 0 no error, 1 at least one error, 2 the command line
+is wrong.
 
 ### What is not public
 
-The commands are not a library export: nothing new is importable from `apixa`, and there is no programmatic
+The commands are not a library export: none is importable from `apixa`, and there is no programmatic
 `generateClient`. The external PHP and Python client generators stay internal. All gates (G-1 to G-6) of the
 [Phase 3 plan](./contracts/phase-3-plan.md) are met; the owner approved this public API and the packaging on 2026-12-24. The
 commands are not released yet.
@@ -150,12 +169,34 @@ if (!ok) console.table(checks); // resource, operation, status, message
 `status` is `ok`, `ignored`, `failed` or `skipped` (a mocked resource, no `getAll`, or fewer than two different records). Pass
 `params` or `query` per resource when its requests need them, or `false` to leave a resource out.
 
+### A smaller client: `apixa/lite`
+
+`defineApi` of `apixa/lite` has the types, the engine and the errors of `apixa`, without mocks, advanced transfers, file rules
+and pagination presets. `withPlugins()` adds back what an application uses:
+
+```ts
+import { withPlugins } from "apixa/lite";
+import { mock } from "apixa/plugins/mock";
+import { strapi } from "apixa/plugins/presets/strapi";
+
+const defineApi = withPlugins(mock, strapi);
+```
+
+An option whose plugin is missing is a `ConfigError` that names the plugin, when the client is built. `apixa/plugins/transfers`
+holds the `transfer` option and the file rules (`fileLimits`, and limits in `fileFields`). The `laravel` preset needs `apixa`.
+Measured with one `getAll`, minified and gzipped: 41.2 KB for `apixa/lite` and 57.9 KB for `apixa`. Both share one set of
+classes, so `instanceof HttpError` works across them.
+
 ## Entry points
 
 | Import path                                                                                        | Exposes                                                                                                                                      | Loads React/TanStack? | Side effect |
 | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------- |
 | `apixa`                                                                                            | Curated: `defineApi`, `defineApis`, errors, transport, retry and transform helpers, operation metadata, essential types                      | no                    | none        |
 | `apixa/core`                                                                                       | Everything `@apixa/core` exports                                                                                                             | no                    | none        |
+| `apixa/lite`                                                                                       | `defineApi` without the optional capabilities, `withPlugins`, type `ApixaPlugin`                                                             | no                    | none        |
+| `apixa/plugins/mock`                                                                               | `mock` for `withPlugins`, `mockFiles`, `resetMock`                                                                                           | no                    | none        |
+| `apixa/plugins/transfers`                                                                          | `transfers` for `withPlugins`: advanced transfers and file rules                                                                             | no                    | none        |
+| `apixa/plugins/presets/strapi`                                                                     | `strapi` for `withPlugins`                                                                                                                   | no                    | none        |
 | `apixa/mocking`                                                                                    | Everything `@apixa/mocking` exports                                                                                                          | no                    | none        |
 | `apixa/mocking/register`                                                                           | Lets `mock: "<dataset-id>"` load named datasets                                                                                              | no                    | **yes**     |
 | `apixa/mocking/datasets` (+ `/users`, `/products`, `/companies`, `/orders`, `/posts`, `/comments`) | Typed records and `loadDataset`; each module on its own                                                                                      | no                    | none        |

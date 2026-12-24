@@ -1,7 +1,7 @@
 import { ConfigError, defineApi, ParseError } from "@apixa/core";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { PAGINATION_PRESET_NAMES } from "../../packages/core/src/api/pagination.js";
+import { PAGINATION_PRESET_NAMES } from "../../packages/core/src/api/presets.js";
 import type {
   LaravelCursorPagination,
   LaravelPaginatorPagination,

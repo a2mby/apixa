@@ -2,7 +2,8 @@ import { ConfigError } from "../errors/index.js";
 import type { AuthOptions } from "../types/auth.js";
 import { createAuthHooks } from "./auth.js";
 import { parseBaseURL } from "../http/url.js";
-import { MockFileStorage, type MockStore } from "../mock/index.js";
+import type { MockFileStorage, MockStore } from "../mock/index.js";
+import type { Capabilities } from "../plugins/capabilities.js";
 import type { ClientRuntime } from "../request/index.js";
 import { createFetchTransport } from "../transport/fetch.js";
 import type { Transport } from "../types/transport.js";
@@ -34,6 +35,7 @@ export const mockEntries = new WeakMap<object, readonly MockEntry[]>();
  */
 export function buildClient(
   config: unknown,
+  capabilities: Capabilities,
   collection?: ResolvedScope,
 ): Record<string, Record<string, unknown>> {
   validateRoot(config);
@@ -46,7 +48,7 @@ export function buildClient(
     queryArrayFormat: serialization.queryArrayFormat ?? "repeat",
     query: serialization.query,
     querySerializer: serialization.querySerializer,
-    files: new MockFileStorage(),
+    capabilities,
   };
   const authLayer = config.auth
     ? { authHooks: createAuthHooks(config.auth as AuthOptions) }
@@ -63,7 +65,7 @@ export function buildClient(
   const all: MockEntry[] = [];
   const described: Record<string, ResourceDescription> = {};
   for (const [name, definition] of Object.entries(config.resources)) {
-    validateResource(name, definition);
+    validateResource(name, definition, capabilities);
     const built = createResourceClient(runtime, {
       name,
       definition,
@@ -75,7 +77,7 @@ export function buildClient(
     rememberSettings(resource, built.inspection);
     described[name] = built.description;
     if (built.store) {
-      const entry = { store: built.store, resource: name, files: runtime.files };
+      const entry = { store: built.store, resource: name, files: runtime.files! };
       mockEntries.set(resource, [entry]);
       all.push(entry);
     }

@@ -15,7 +15,7 @@ export type {
 export { inspectSettings } from "./settings.js";
 export type { SettingsInspection } from "./settings.js";
 export { resetMock, mockFiles } from "./reset.js";
-export { validatePagination, resolvePagination } from "./pagination.js";
+export { validatePagination, resolvePagination } from "./presets.js";
 export type { ResolvedPagination } from "./pagination.js";
 export { nextPageInput, previousPageInput, paginationContextKey } from "./pagination-nav.js";
 export type { PaginationNavigation, PaginationNavOptions } from "./pagination-nav.js";

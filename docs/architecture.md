@@ -570,12 +570,15 @@ Rules (each is checked, except where noted):
 13. `pnpm verify:consumers`, `verify:browser` and `verify:edge` install one root tarball. Private
     module builds remain available for independent development and source tests, but are never packed
     for consumer verification or release. `pnpm verify:publish` only reads npm state and dry-runs one tarball.
-14. The `apixa` bin (`dist/cli.js`, from `packages/contract/src/bin.ts`) runs `export`, `validate` and `generate`. Neither
+14. The `apixa` bin (`dist/cli.js`, from `packages/contract/src/bin.ts`) runs `export`, `validate`, `generate` and `doctor`. Neither
     its source closure nor the static closure of `dist/cli.js` imports the generator or its optional peers (`ajv`,
     `ajv-formats`, `esbuild`, `openapi-typescript`, `typescript`): `generate` reaches them through one dynamic import, and
     no public entry's closure reaches them at all. The generated adapter is shipped as `dist/generate/adapter.ts` and
     copied beside each generated client. `-b` runs a pinned OpenAPI Generator through `spawn` with an argument list and
-    no shell, on the split contract only.
+    no shell, on the split contract only. `doctor` loads the checked project's own TypeScript and executes no project file.
+15. `apixa` and `apixa/lite` build clients through one `buildClient(config, capabilities)`. Mocks, advanced transfers, file
+    rules and pagination presets are values in `packages/core/src/plugins/`; `apixa` passes all of them, `apixa/lite` those
+    given to `withPlugins()`. The modules `apixa/lite` reaches must not import a plugin; `pnpm check:size` holds its size.
 
 ### Where does new code go?
 

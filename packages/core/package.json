@@ -20,6 +20,22 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./lite": {
+      "types": "./dist/lite.d.ts",
+      "import": "./dist/lite.js"
+    },
+    "./plugins/mock": {
+      "types": "./dist/plugins/mock.d.ts",
+      "import": "./dist/plugins/mock.js"
+    },
+    "./plugins/transfers": {
+      "types": "./dist/plugins/transfers.d.ts",
+      "import": "./dist/plugins/transfers.js"
+    },
+    "./plugins/presets/strapi": {
+      "types": "./dist/plugins/presets/strapi.d.ts",
+      "import": "./dist/plugins/presets/strapi.js"
     }
   },
   "files": [
@@ -27,7 +43,7 @@
   ],
   "sideEffects": false,
   "scripts": {
-    "build": "tsup src/index.ts --format esm --dts --clean",
+    "build": "tsup src/index.ts src/lite.ts src/plugins/mock.ts src/plugins/transfers.ts src/plugins/presets/strapi.ts --format esm --dts --clean",
     "dev": "tsup src/index.ts --format esm --dts --watch",
     "typecheck": "tsc --noEmit"
   },

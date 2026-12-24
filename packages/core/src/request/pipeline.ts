@@ -1,10 +1,9 @@
 import type { AdvancedTransferConfig, PresignedPolicy } from "../types/advanced-transfer.js";
 import { assertRedirectOrigins } from "../http/redirect-origins.js";
 import { isEmptyBody as isEmptyBodyValue } from "../schema/empty-response.js";
-import { runAdvanced } from "../transfer/advanced.js";
+import { requireCapability, type Capabilities } from "../plugins/capabilities.js";
 import { assertPresigned } from "../http/url.js";
 import { joinPath } from "../http/path.js";
-import { runManagedMock } from "../mock/transaction.js";
 import {
   AbortError,
   ApiError,
@@ -40,24 +39,16 @@ import {
   bodyByteSize,
   checkResponseHead,
   responseTooLarge,
-  streamLimit,
-  validateRequestFiles,
   type ResolvedFileRules,
 } from "../validation/index.js";
-import {
-  paginateList,
-  routeToIntent,
-  runBuiltin,
-  runMockHandler,
-  finalizeMockResponse,
-  runMockWithFiles,
-  type BuiltinIntent,
-  type MockFileStorage,
-  type MockHandlerContext,
-  type MockResult,
-  type MockSource,
-  type MockStore,
-  type PaginationMode,
+import type {
+  BuiltinIntent,
+  MockFileStorage,
+  MockHandlerContext,
+  MockResult,
+  MockSource,
+  MockStore,
+  PaginationMode,
 } from "../mock/index.js";
 import { transformKeys } from "../transform/keys.js";
 import type {
@@ -125,8 +116,9 @@ export interface ClientRuntime {
   queryArrayFormat: QueryArrayFormat;
   query?: QueryOptions;
   querySerializer?: (query: QueryParams) => string;
-  /** Virtual file store shared by this client's mocked resources. */
-  files: MockFileStorage;
+  capabilities: Capabilities;
+  /** Virtual file store shared by this client's mocked resources. Created with the first of them. */
+  files?: MockFileStorage;
 }
 
 /** Resource-wide state, fixed at construction (mock store state is the only mutable part). */
@@ -1193,12 +1185,13 @@ export async function runOperation(
     const limitState: { error?: ValidationError } = {};
     let sendBody = hasBody ? wireBody : undefined;
     if (op.fileRules && hasBody) {
-      const violations = validateRequestFiles(wireBody, op.fileRules, undefined, {
+      const rules = requireCapability(client.capabilities, "transfers", op.name);
+      const violations = rules.validateRequestFiles(wireBody, op.fileRules, undefined, {
         records: call.bulk === true,
       });
       if (violations.length > 0) throw fileValidationError(violations, { request });
       if (typeof ReadableStream !== "undefined" && wireBody instanceof ReadableStream) {
-        const cap = streamLimit(op.fileRules);
+        const cap = rules.streamLimit(op.fileRules);
         if (cap) {
           // Counted as it flows (pull-based, nothing buffered); over the limit it errors the body.
           sendBody = countedStream(wireBody as ReadableStream<Uint8Array>, {
@@ -1241,7 +1234,11 @@ export async function runOperation(
           "MOCK_UNSUPPORTED",
           "Advanced transfer sessions require an explicit protocol transport; mocked resources never use the network.",
         );
-      const advanced = await runAdvanced(
+      const advanced = await requireCapability(
+        client.capabilities,
+        "transfers",
+        op.name,
+      ).runAdvanced(
         op.transfer,
         request.body,
         {
@@ -1368,6 +1365,7 @@ export async function runOperation(
       // transport, whatever the URL looks like after middleware.
       const mockRequest = request;
       const { store, source: mockSource, files } = resource.mock;
+      const engine = requireCapability(client.capabilities, "mock", resource.name);
       if (delegated) {
         // A presigned descriptor addresses a destination outside the resource, which a store cannot
         // simulate. Its empty relative path would otherwise be mistaken for the collection route
@@ -1400,7 +1398,7 @@ export async function runOperation(
           },
         );
       const relative = interpolatePath(call.relativePath ?? op.relativePath, call.params);
-      const managed = await runManagedMock(
+      const managed = await engine.runManagedMock(
         store,
         mockSource,
         files,
@@ -1419,7 +1417,7 @@ export async function runOperation(
                   `Add a \`mock\` handler to the operation, or implement it as a function operation ({ kind, run }) that uses ctx.request().`,
               );
             }
-            result = await runMockHandler(op.mockHandler, store, {
+            result = await engine.runMockHandler(op.mockHandler, store, {
               resource: resource.name,
               operation: op.name,
               method: mockRequest.method,
@@ -1434,7 +1432,7 @@ export async function runOperation(
             if (op.pagination && Array.isArray(result.data)) {
               result = {
                 ...result,
-                data: paginateList(
+                data: engine.paginateList(
                   mockSource.label,
                   result.data,
                   op.pagination.mode,
@@ -1450,7 +1448,7 @@ export async function runOperation(
               : wire;
             const intent = call.intent
               ? call.intent(mockWire)
-              : routeToIntent(
+              : engine.routeToIntent(
                   mockRequest.method,
                   relative,
                   mockWire.query,
@@ -1459,7 +1457,7 @@ export async function runOperation(
                 );
             result =
               op.fileFields?.length || containsBinary(intent.body)
-                ? await runMockWithFiles(
+                ? await engine.runMockWithFiles(
                     store,
                     mockSource,
                     intent,
@@ -1468,7 +1466,7 @@ export async function runOperation(
                     op.fileFields ?? [],
                     { resource: resource.name, signal },
                   )
-                : await runBuiltin(store, mockSource, intent, paginationMode);
+                : await engine.runBuiltin(store, mockSource, intent, paginationMode);
           }
           return result;
         },
@@ -1478,7 +1476,7 @@ export async function runOperation(
           // Mocked and live resources return the same type: coerce to `responseType` and give the
           // response the headers a real one would carry (content type, length, disposition).
           // Still before commit: this is the mock's stand-in for the server serializing its reply.
-          const finalized = await finalizeMockResponse(result.data, responseType);
+          const finalized = await engine.finalizeMockResponse(result.data, responseType);
           // `responseAccept` stays on this side of the commit until its semantics are reviewed (it may
           // belong to content negotiation, which a server settles before running a mutation).
           const rejectedType = checkResponseHead(

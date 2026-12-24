@@ -1,11 +1,11 @@
 import { resolveTimeout } from "../request/retry.js";
 import { assertRedirectOrigins } from "../http/redirect-origins.js";
-import { validateAdvanced } from "../transfer/advanced.js";
+import { requireCapability, type Capabilities } from "../plugins/capabilities.js";
 import { validatePresignedPolicy } from "../http/url.js";
 import type { AdvancedTransferConfig, PresignedPolicy } from "../types/advanced-transfer.js";
 import { ConfigError } from "../errors/index.js";
 import { validateAuth } from "./auth.js";
-import { validatePagination } from "./pagination.js";
+import { checkPagination } from "./pagination.js";
 import {
   BUILTIN_CONVENTIONS,
   isBuiltinName,
@@ -18,7 +18,7 @@ import type { HttpMethod } from "../types/http.js";
 import type { MiddlewareHooks } from "../types/middleware.js";
 import type { TransformsConfig } from "../types/transform.js";
 import { assertResourceSlice } from "../utils/slice.js";
-import { assertLimits, assertRules, normalizeAcceptEntry } from "../validation/rules.js";
+import { normalizeAcceptEntry } from "../validation/rules.js";
 import { validateErrorSchemaOption } from "../schema/error-schemas.js";
 import { isStandardSchema } from "../schema/validate.js";
 
@@ -485,6 +485,7 @@ export function assertSafeName(where: string, name: string): void {
 export function validateResource(
   name: string,
   value: unknown,
+  capabilities: Capabilities,
 ): asserts value is Record<string, unknown> & { path: string } {
   const where = `resources.${name}`;
   assertSafeName(where, name);
@@ -504,7 +505,7 @@ export function validateResource(
     throw new ConfigError(`${where}.idKey must be a non-empty string.`);
   }
   if (value.idKey !== undefined) assertSafeName(`${where}.idKey`, value.idKey);
-  validatePagination(where, value.paginationConfig, "paginationConfig");
+  checkPagination(where, value.paginationConfig, "paginationConfig", capabilities.presets);
   if (value.slice !== undefined) {
     const getAllOverride = isPlainObject(value.operations)
       ? isPlainObject(value.operations.getAll)
@@ -526,8 +527,8 @@ export function validateResource(
     }
   }
   validateAuth(where, value.auth, false);
-  validateFileFields(where, value.fileFields);
-  validateFileLimits(where, value.fileLimits);
+  validateFileFields(where, value.fileFields, capabilities);
+  validateFileLimits(where, value.fileLimits, capabilities);
   validateMultipart(where, value.multipart);
   if (value.schema !== undefined) validateResourceSchema(`${where}.schema`, value.schema);
   if (value.list !== undefined) {
@@ -557,7 +558,7 @@ export function validateResource(
       for (const [op, definition] of Object.entries(operations)) {
         if (op === "preset") continue;
         assertSafeName(`${where}.operations.${op}`, op);
-        validateOperation(`${where}.operations.${op}`, op, definition);
+        validateOperation(`${where}.operations.${op}`, op, definition, capabilities);
       }
     } else {
       throw new ConfigError(`${where}.operations must be a preset, builtin list, or object.`);
@@ -612,7 +613,12 @@ function validateWireOptions(
     throw new ConfigError(`${where}.bulk.okStatuses must be an array of statuses.`);
 }
 
-function validateOperation(where: string, name: string, value: unknown): void {
+function validateOperation(
+  where: string,
+  name: string,
+  value: unknown,
+  capabilities: Capabilities,
+): void {
   const builtin = isBuiltinOperation(name, value);
   if (value === undefined || value === false) return;
   if (typeof value === "function") {
@@ -683,7 +689,9 @@ function validateOperation(where: string, name: string, value: unknown): void {
       throw new ConfigError(
         `${where}: safeToRetry and safeToReplay do not apply to an advanced transfer; its protocol declares which parts are safe to repeat.`,
       );
-    validateAdvanced(value.transfer as AdvancedTransferConfig);
+    requireCapability(capabilities, "transfers", `${where}.transfer`).validateAdvanced(
+      value.transfer as AdvancedTransferConfig,
+    );
     if (kind !== "write" || value.dataFormat !== undefined)
       throw new ConfigError(
         "Advanced transfers require a write operation without outer dataFormat.",
@@ -741,9 +749,9 @@ function validateOperation(where: string, name: string, value: unknown): void {
         `${where}.pagination: pagination is only supported on list operations (getAll, getMany, or custom declarative operations).`,
       );
     }
-    validatePagination(where, value.pagination);
+    checkPagination(where, value.pagination, undefined, capabilities.presets);
   }
-  validateOperationFileConfig(where, value);
+  validateOperationFileConfig(where, value, capabilities);
   validateLayer(where, value);
 }
 
@@ -827,7 +835,7 @@ const FILE_RULE_KEYS = [
 const FILE_FIELD_KEYS = new Set(["name", ...FILE_RULE_KEYS]);
 const FILE_LIMIT_KEYS = new Set(["maxTotalSize", "maxFiles", "maxBodySize"]);
 
-function validateFileLimits(where: string, value: unknown): void {
+function validateFileLimits(where: string, value: unknown, capabilities: Capabilities): void {
   if (value === undefined) return;
   const at = `${where}.fileLimits`;
   if (!isPlainObject(value)) {
@@ -836,12 +844,16 @@ function validateFileLimits(where: string, value: unknown): void {
     );
   }
   assertKnownKeys(at, value, FILE_LIMIT_KEYS);
-  assertLimits(at, value);
+  requireCapability(capabilities, "transfers", at).assertLimits(at, value);
 }
 
 /** Operation-level `fileFields` (rule overrides), `fileLimits` and `redirectOrigins`. */
-function validateOperationFileConfig(where: string, value: Record<string, unknown>): void {
-  validateFileLimits(where, value.fileLimits);
+function validateOperationFileConfig(
+  where: string,
+  value: Record<string, unknown>,
+  capabilities: Capabilities,
+): void {
+  validateFileLimits(where, value.fileLimits, capabilities);
   if (value.redirectOrigins !== undefined) assertRedirectOrigins(where, value.redirectOrigins);
   if (value.fileFields === undefined) return;
   const at = `${where}.fileFields`;
@@ -853,12 +865,15 @@ function validateOperationFileConfig(where: string, value: Record<string, unknow
   for (const [field, rules] of Object.entries(value.fileFields)) {
     if (!isPlainObject(rules)) throw new ConfigError(`${at}.${field} must be a rules object.`);
     assertKnownKeys(`${at}.${field}`, rules, new Set(FILE_RULE_KEYS));
-    assertRules(`${at}.${field}`, rules);
+    requireCapability(capabilities, "transfers", `${at}.${field}`).assertRules(
+      `${at}.${field}`,
+      rules,
+    );
   }
 }
 const MULTIPART_KEYS = new Set(["jsonFields", "nulls", "arrays"]);
 
-function validateFileFields(where: string, value: unknown): void {
+function validateFileFields(where: string, value: unknown, capabilities: Capabilities): void {
   if (value === undefined) return;
   const at = `${where}.fileFields`;
   const names: string[] = [];
@@ -878,7 +893,12 @@ function validateFileFields(where: string, value: unknown): void {
       if (options.name !== undefined && (typeof options.name !== "string" || options.name === "")) {
         throw new ConfigError(`${at}.${field}.name must be a non-empty string.`);
       }
-      assertRules(`${at}.${field}`, options);
+      // The wire name of a field is part of every upload; only its rules need the capability.
+      if (Object.keys(options).some((key) => key !== "name"))
+        requireCapability(capabilities, "transfers", `${at}.${field}`).assertRules(
+          `${at}.${field}`,
+          options,
+        );
     }
   } else {
     throw new ConfigError(

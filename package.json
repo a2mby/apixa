@@ -68,6 +68,22 @@
       "types": "./dist/validation.d.ts",
       "import": "./dist/validation.js"
     },
+    "./lite": {
+      "types": "./dist/lite.d.ts",
+      "import": "./dist/lite.js"
+    },
+    "./plugins/mock": {
+      "types": "./dist/plugins/mock.d.ts",
+      "import": "./dist/plugins/mock.js"
+    },
+    "./plugins/transfers": {
+      "types": "./dist/plugins/transfers.d.ts",
+      "import": "./dist/plugins/transfers.js"
+    },
+    "./plugins/presets/strapi": {
+      "types": "./dist/plugins/presets/strapi.d.ts",
+      "import": "./dist/plugins/presets/strapi.js"
+    },
     "./contract": {
       "types": "./dist/contract.d.ts",
       "import": "./dist/contract.js"
