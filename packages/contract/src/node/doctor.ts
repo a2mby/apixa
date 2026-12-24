@@ -95,11 +95,24 @@ async function sources(directory: string, out: string[] = []): Promise<string[]>
   return out;
 }
 
-/** TypeScript 6 turned `strict` on by default. */
-function checkStrict(ts: Ts, directory: string): Finding[] {
+/**
+ * The TypeScript beside apixa itself. The checked directory is data: loading its copy would run its code.
+ * TypeScript 7 has no compiler API to load, so it counts as absent.
+ */
+function ownTypeScript(): Ts | undefined {
+  try {
+    const ts = createRequire(import.meta.url)("typescript") as Partial<Ts>;
+    return typeof ts.createSourceFile === "function" && ts.sys ? (ts as Ts) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `version` is the project's own TypeScript: version 6 turned `strict` on by default. */
+function checkStrict(ts: Ts, directory: string, version = ts.version): Finding[] {
   const root = ts.findConfigFile(directory, ts.sys.fileExists, "tsconfig.json");
   if (!root) return [{ level: "info", message: "strict: no tsconfig.json, nothing to check" }];
-  const strictByDefault = Number(ts.versionMajorMinor.split(".")[0]) >= 6;
+  const strictByDefault = Number(version.split(".")[0]) >= 6;
   const seen = new Set<string>();
   const loose: string[] = [];
   const broken: string[] = [];
@@ -297,6 +310,7 @@ async function checkPeers(
 export async function runDoctorCommand(
   args: readonly string[],
   io: DoctorIo,
+  loadTypeScript: () => Ts | undefined = ownTypeScript,
 ): Promise<ExportExitCode> {
   if (args.includes("-h") || args.includes("--help")) return (io.out(`${DOCTOR_USAGE}\n`), 0);
   const unknown = args.find((arg, i) => arg.startsWith("-") || i > 0);
@@ -315,13 +329,7 @@ export async function runDoctorCommand(
     return 2;
   }
 
-  // The project's own TypeScript, so that its defaults and syntax are the ones that count.
-  let ts: Ts | undefined;
-  try {
-    ts = createRequire(join(directory, "package.json"))("typescript") as Ts;
-  } catch {
-    ts = undefined;
-  }
+  const ts = loadTypeScript();
   const findings: Finding[] = [];
   let imports: ReadonlySet<string> = new Set();
   if (ts) {
@@ -332,11 +340,14 @@ export async function runDoctorCommand(
     }
     const found = scan(ts, files, directory);
     imports = found.imports;
-    findings.push(...checkStrict(ts, directory), ...checkHooks(found));
+    findings.push(
+      ...checkStrict(ts, directory, (await installed("typescript", directory))?.version),
+      ...checkHooks(found),
+    );
   } else
     findings.push({
       level: "info",
-      message: "strict, query keys, scope: not checked, they need typescript in the project",
+      message: "strict, query keys, scope: not checked, they need typescript 5 or 6 beside apixa",
     });
   findings.push(...(await checkPeers(project, directory, imports)), {
     level: "info",

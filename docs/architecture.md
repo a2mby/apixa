@@ -575,7 +575,7 @@ Rules (each is checked, except where noted):
     `ajv-formats`, `esbuild`, `openapi-typescript`, `typescript`): `generate` reaches them through one dynamic import, and
     no public entry's closure reaches them at all. The generated adapter is shipped as `dist/generate/adapter.ts` and
     copied beside each generated client. `-b` runs a pinned OpenAPI Generator through `spawn` with an argument list and
-    no shell, on the split contract only. `doctor` loads the checked project's own TypeScript and executes no project file.
+    no shell, on the split contract only. `doctor` loads the TypeScript beside `apixa` and executes nothing of the checked directory.
 15. `apixa` and `apixa/lite` build clients through one `buildClient(config, capabilities)`. Mocks, advanced transfers, file
     rules and pagination presets are values in `packages/core/src/plugins/`; `apixa` passes all of them, `apixa/lite` those
     given to `withPlugins()`. The modules `apixa/lite` reaches must not import a plugin; `pnpm check:size` holds its size.

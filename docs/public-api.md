@@ -128,7 +128,7 @@ apixa doctor [directory]
 ```
 
 It checks a project that uses Apixa (default: the current directory). It reads files and runs none of them. It needs the
-project's own `typescript` for the checks marked with a star.
+optional peer `typescript` (5 or 6) beside `apixa` for the checks marked with a star.
 
 | Check                                                                                         | Result  |
 | --------------------------------------------------------------------------------------------- | ------- |

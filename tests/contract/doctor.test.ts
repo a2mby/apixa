@@ -1,16 +1,15 @@
 import { runDoctorCommand, satisfies } from "@apixa/contract/node";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 const made: string[] = [];
 afterEach(() => made.splice(0).forEach((path) => rmSync(path, { recursive: true, force: true })));
 
-const typescript = resolve(import.meta.dirname, "../../node_modules/typescript");
 type Files = Record<string, string | object>;
 
-function project(files: Files, { ts = true } = {}): string {
+function project(files: Files): string {
   const root = mkdtempSync(join(tmpdir(), "apixa-doctor-"));
   made.push(root);
   const all: Files = { "package.json": { name: "app" }, ...files };
@@ -21,15 +20,13 @@ function project(files: Files, { ts = true } = {}): string {
       typeof content === "string" ? content : JSON.stringify(content),
     );
   }
-  mkdirSync(join(root, "node_modules"), { recursive: true });
-  if (ts) symlinkSync(typescript, join(root, "node_modules/typescript"));
   return root;
 }
-async function doctor(...args: string[]) {
+async function doctor(directory: string, load?: () => undefined) {
   let out = "";
   let err = "";
   const io = { out: (t: string) => void (out += t), err: (t: string) => void (err += t) };
-  const code = await runDoctorCommand(args, io);
+  const code = await runDoctorCommand([directory], io, load);
   return { code, out, err };
 }
 const strict = { "tsconfig.json": { compilerOptions: { strict: true }, include: ["src"] } };
@@ -112,14 +109,25 @@ describe("apixa doctor (ADR 014 C12)", () => {
   });
 
   it("does without TypeScript, and refuses a wrong command line", async () => {
-    // A module that cannot load: under a test runner, NODE_PATH would find another TypeScript.
-    const none = { "node_modules/typescript/index.js": 'throw new Error("not installed");' };
-    const plain = await doctor(project(none, { ts: false }));
-    expect(plain.out).toContain("they need typescript in the project");
+    const plain = await doctor(project({}), () => undefined);
+    expect(plain.out).toContain("they need typescript 5 or 6 beside apixa");
     expect(plain.code).toBe(0);
     expect((await doctor("--fix")).code).toBe(2);
     expect((await doctor(join(tmpdir(), "apixa-no-such-project"))).code).toBe(2);
     expect((await doctor("--help")).out).toContain("usage: apixa doctor");
+  });
+
+  it("runs no code of the checked project, and reads its TypeScript version as data", async () => {
+    const files = (version: string) => ({
+      "tsconfig.json": { include: ["src"] },
+      "src/a.ts": 'import "apixa";',
+      "node_modules/typescript/package.json": { name: "typescript", version, main: "index.js" },
+      "node_modules/typescript/index.js": "globalThis.doctorRanProjectCode = true;",
+    });
+    // `strict` is on by default from TypeScript 6.
+    expect((await doctor(project(files("5.9.3")))).out).toContain("strictNullChecks is off");
+    expect((await doctor(project(files("6.0.0")))).out).toContain("strict null checks are on");
+    expect("doctorRanProjectCode" in globalThis).toBe(false);
   });
 
   it("compares versions the way apixa's ranges are written", () => {
