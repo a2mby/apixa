@@ -14,6 +14,7 @@ import {
   resolveScopeSettings,
   type ResolvedScope,
 } from "./settings.js";
+import { inheritErrorSchemas } from "../schema/index.js";
 import { validateResource, validateRoot } from "./validate.js";
 
 /** Mock state of one mocked resource: its records and the client's shared file store. */
@@ -54,6 +55,10 @@ export function buildClient(
     (layer): layer is NonNullable<typeof layer> => layer !== undefined,
   );
 
+  const rootError = inheritErrorSchemas(
+    undefined,
+    (config.schema as { error?: unknown } | undefined)?.error,
+  );
   const client: Record<string, Record<string, unknown>> = {};
   const all: MockEntry[] = [];
   const described: Record<string, ResourceDescription> = {};
@@ -63,6 +68,7 @@ export function buildClient(
       name,
       definition,
       baseLayers,
+      rootError,
       serialization,
     });
     const resource = Object.freeze(built.client);

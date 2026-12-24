@@ -286,8 +286,8 @@ describe("per-status error schemas", () => {
       expect(configMessage(build({}))).toContain("at least one");
     });
 
-    it("rejects false on a resource but accepts it on an operation", () => {
-      expect(configMessage(build(false))).toContain("false");
+    it("accepts false on a resource and on an operation (ADR 014, F-002)", () => {
+      expect(build(false)).not.toThrow();
       expect(build(NotFound, false)).not.toThrow();
     });
 
@@ -295,27 +295,27 @@ describe("per-status error schemas", () => {
       expect(configMessage(build(undefined, { "9XX": NotFound }))).toContain("9XX");
     });
 
-    it("still requires a JSON response when any entry resolves", () => {
-      const message = configMessage(() =>
-        defineApi({
-          baseURL,
-          transport: createFakeTransport(() => ({ body: {} })),
-          resources: {
-            products: {
-              path: "/products",
-              operations: {
-                download: {
-                  path: "/file",
-                  method: "GET",
-                  responseType: "text",
-                  schema: { error: { 404: NotFound } },
-                },
+    it("is ignored, not refused, for an operation without a JSON response (ADR 014, F-024)", async () => {
+      const api = defineApi({
+        baseURL,
+        transport: createFakeTransport(() => ({ status: 404, body: "gone" })),
+        resources: {
+          products: {
+            path: "/products",
+            operations: {
+              download: {
+                path: "/file",
+                method: "GET",
+                responseType: "text",
+                schema: { error: { 404: NotFound } },
               },
             },
           },
-        } as never),
-      );
-      expect(message).toContain("JSON response");
+        },
+      });
+      const error = await api.products.download().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(HttpError);
+      expect(error).toMatchObject({ status: 404, data: "gone" });
     });
   });
 

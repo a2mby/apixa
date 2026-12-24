@@ -29,6 +29,9 @@ here.
 | `auth`             |                        | yes           | yes      | yes       |                                    |
 | `maxResponseSize`  |                        | yes           | yes      | yes       |                                    |
 | `responseAccept`   |                        | yes           | yes      | yes       |                                    |
+| `schema`           |                        | yes           | yes      | yes       |                                    |
+| `request`          |                        | yes           | yes      | yes       |                                    |
+| `credentials`      |                        | yes           | yes      | yes       |                                    |
 | `path`             |                        |               | yes      | yes       |                                    |
 | `idKey`            |                        |               | yes      |           |                                    |
 | `operations`       |                        |               | yes      |           |                                    |
@@ -38,7 +41,7 @@ here.
 | `fileFields`       |                        |               | yes      | yes       |                                    |
 | `fileLimits`       |                        |               | yes      | yes       |                                    |
 | `multipart`        |                        |               | yes      | yes       |                                    |
-| `schema`           |                        |               | yes      | yes       |                                    |
+| `list`             |                        |               | yes      |           |                                    |
 | `transfer`         |                        |               |          | yes       |                                    |
 | `presigned`        |                        |               |          | yes       | yes                                |
 | `kind`             |                        |               |          | yes       | yes                                |
@@ -53,6 +56,11 @@ here.
 | `readOnly`         |                        |               |          | yes       | yes                                |
 | `safeToRetry`      |                        |               |          | yes       |                                    |
 | `safeToReplay`     |                        |               |          | yes       |                                    |
+| `signature`        |                        |               |          | yes       |                                    |
+| `join`             |                        |               |          | yes       |                                    |
+| `falseOn`          |                        |               |          | yes       |                                    |
+| `notModified`      |                        |               |          | yes       |                                    |
+| `bulk`             |                        |               |          | yes       |                                    |
 | `run`              |                        |               |          |           | yes                                |
 
 | `settings` category | Keys                                           | `defineApis()` options | `defineApi()` | resource |

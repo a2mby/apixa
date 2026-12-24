@@ -1,4 +1,6 @@
 import { ConfigError } from "../errors/config-error.js";
+import { isStandardSchema } from "../schema/validate.js";
+import type { StandardSchemaV1 } from "../types/standard-schema.js";
 import { ParseError } from "../errors/parse-error.js";
 import type {
   PaginatedResult,
@@ -36,6 +38,11 @@ export interface ResolvedPagination {
   ) => PaginationRequestParts;
   /** Decode a live response body into the normalized contract (throws `ParseError`). */
   parse: (body: unknown, ctx: PaginationResponseContext) => PaginatedResult;
+  /** Adds the parsed `extras` to a live page; the contract's own keys always win. */
+  extras?: {
+    schema: StandardSchemaV1;
+    add: (page: PaginatedResult, parsed: unknown) => PaginatedResult;
+  };
   /** Validate the final contract (after parse/validate hooks; throws `ParseError`). */
   validate: (data: unknown) => PaginatedResult;
 }
@@ -240,6 +247,7 @@ export function validatePagination(
     "maxPageSize",
     "parseList",
     "buildRequest",
+    "extras",
   ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
@@ -297,6 +305,11 @@ export function validatePagination(
   }
   if (value.parseList !== undefined && typeof value.parseList !== "function") {
     throw new ConfigError(`${where}.${key}.parseList must be a function.`);
+  }
+  if (value.extras !== undefined && !isStandardSchema(value.extras)) {
+    throw new ConfigError(
+      `${where}.${key}.extras: Expected a Standard Schema V1-compatible validator.`,
+    );
   }
   if (value.buildRequest !== undefined) {
     if (typeof value.buildRequest !== "function") {
@@ -481,6 +494,21 @@ export function resolvePagination(
       ...(value.defaultPageSize !== undefined ? { defaultPageSize: value.defaultPageSize } : {}),
       ...(value.maxPageSize !== undefined ? { maxPageSize: value.maxPageSize } : {}),
       ...(value.buildRequest ? { buildRequest: value.buildRequest } : {}),
+      ...(value.extras
+        ? {
+            extras: {
+              schema: value.extras,
+              add: (page, parsed) => {
+                const own: readonly string[] = ALL_KEYS[mode];
+                const added = Object.entries(isRecord(parsed) ? parsed : {});
+                return {
+                  ...page,
+                  ...Object.fromEntries(added.filter(([key]) => !own.includes(key))),
+                } as PaginatedResult;
+              },
+            },
+          }
+        : {}),
       parse,
       validate,
     },

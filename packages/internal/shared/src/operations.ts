@@ -63,13 +63,18 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return proto === Object.prototype || proto === null;
 }
 
-/** Throw if the Core `RequestOptions` slot asks for `full: true` (raw `ApiResponse` breaks typing). */
+/** Throw if the Core `RequestOptions` slot asks for a result the hook does not type: `full: true` or `select`. */
 export function assertNoFullResponse(args: readonly unknown[], info: OperationInfo): void {
   if (info.optionsIndex === null) return;
   const options = args[info.optionsIndex];
   if (isPlainObject(options) && options.full === true) {
     throw new Error(
       "Apixa React hooks return raw payloads; full: true needs the Core client directly.",
+    );
+  }
+  if (isPlainObject(options) && options.select !== undefined) {
+    throw new Error(
+      "Apixa React hooks cache whole records; a select in the operation's own options would cache partial ones. Use the hook's select option.",
     );
   }
 }

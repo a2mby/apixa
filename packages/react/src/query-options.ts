@@ -180,6 +180,8 @@ export function buildResourceQueryOptions(
   if (info.kind !== "read") {
     throw new Error(`Operation ${operation} is not a read; declare readOnly: true in Core.`);
   }
+  // `signature: "declared"` keeps the name only: such a `getById` has no identifier argument.
+  const isDetail = operation === "getById" && info.builtin;
   if (typeof args === "function" && keyParts === undefined) {
     throw new Error("Argument-builder queries require keyParts.");
   }
@@ -226,14 +228,14 @@ export function buildResourceQueryOptions(
           : listQuery !== undefined
             ? keys.list(listQuery)
             : keys.list(identity);
-  } else if (operation === "getById") {
+  } else if (isDetail) {
     generatedKey = keys.detail(identity[0], identity.slice(1));
   } else {
     generatedKey = keys.operation(operation, identity);
   }
 
   const missingDetailId =
-    operation === "getById" && typeof args !== "function" && missingIdentifier(staticArgs?.[0]);
+    isDetail && typeof args !== "function" && missingIdentifier(staticArgs?.[0]);
   const enabled = missingDetailId ? false : nativeOptions.enabled;
 
   return queryOptions({
@@ -242,7 +244,7 @@ export function buildResourceQueryOptions(
     queryKey: generatedKey,
     queryFn: (context) => {
       const callArgs = typeof args === "function" ? args(context) : (staticArgs ?? []);
-      if (operation === "getById" && missingIdentifier(callArgs[0])) {
+      if (isDetail && missingIdentifier(callArgs[0])) {
         throw new Error("getById requires a valid identifier.");
       }
       assertNoFullResponse(callArgs, info);

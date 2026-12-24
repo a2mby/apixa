@@ -53,7 +53,9 @@ export async function fetchSafely(
       body: hop.body,
       signal: input.signal,
       redirect: "manual",
-      ...(bare ? { credentials: "omit" as const } : {}),
+      ...(bare || input.credentials
+        ? { credentials: bare ? ("omit" as const) : input.credentials }
+        : {}),
       ...(hop.duplex ? ({ duplex: "half" } as RequestInit) : {}),
     });
     if (response.type === "opaqueredirect")

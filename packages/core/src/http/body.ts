@@ -19,6 +19,8 @@ export function isJsonContentType(headers: Headers): boolean {
 export interface BodyEncoding {
   dataFormat?: DataFormat;
   multipart?: MultipartRuntime;
+  /** Keys a JSON body is wrapped in, outermost first. */
+  envelope?: readonly string[];
 }
 
 function invalidJson(path: string, what: string, cause?: unknown): never {
@@ -159,6 +161,8 @@ export function serializeBody(
   headers: Headers,
   encoding: BodyEncoding = {},
 ): BodyInit | null | undefined {
+  const wrap = (value: unknown) =>
+    (encoding.envelope ?? []).reduceRight((inner, key) => ({ [key]: inner }), value);
   switch (planBody(body, encoding)) {
     case "empty":
       return body as null | undefined;
@@ -173,7 +177,7 @@ export function serializeBody(
     }
     case "json-string":
       if (!headers.has("content-type")) headers.set("content-type", "application/json");
-      return JSON.stringify(body);
+      return JSON.stringify(wrap(body));
     case "text":
       if (!headers.has("content-type")) headers.set("content-type", "text/plain");
       return body as string;
@@ -185,7 +189,7 @@ export function serializeBody(
         headers.set("content-type", "application/json");
       }
       try {
-        return JSON.stringify(body);
+        return JSON.stringify(wrap(body));
       } catch (cause) {
         return invalidJson("$", "an unserializable value", cause);
       }

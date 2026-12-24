@@ -44,6 +44,12 @@ export type RetryConfig = {
   jitter?: RetryJitter;
   /** Honor a valid `Retry-After` header (seconds or HTTP date). Default `true`. */
   respectRetryAfter?: boolean;
+  /**
+   * The wait in ms a failed response asks for, for limits announced in other headers
+   * (`X-RateLimit-Reset`). It wins over `Retry-After`; `undefined` keeps the default wait. As with
+   * `Retry-After`, a wait longer than `maxDelay` stops retrying.
+   */
+  delayFrom?: (response: ApiResponse<unknown>) => number | undefined;
   /** Override the retry decision (never consulted after the total timeout or cancellation). */
   shouldRetry?: (ctx: RetryHookContext) => boolean;
   /** Called before waiting for the next attempt. */
@@ -62,6 +68,7 @@ export type ResolvedRetryConfig = {
   maxDelay: number;
   jitter: RetryJitter;
   respectRetryAfter: boolean;
+  delayFrom?: (response: ApiResponse<unknown>) => number | undefined;
   shouldRetry?: (ctx: RetryHookContext) => boolean;
   onRetry?: (ctx: RetryHookContext) => void | Promise<void>;
 };

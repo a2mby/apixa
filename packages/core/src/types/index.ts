@@ -39,6 +39,10 @@ export type {
   LayerOptions,
   ResponseHookContext,
   ResponseOptions,
+  RequestBodyOptions,
+  BulkItem,
+  BulkOptions,
+  BulkResult,
   QueryOptions,
   MockData,
   MockOption,
@@ -124,6 +128,7 @@ export type { ApiErrorCode, FileViolation, FileViolationCode } from "./errors.js
 export type {
   KeyCase,
   KeyTransformConfig,
+  RequestTransformTargets,
   TransformsConfig,
   TransformKeys,
   ConvertKey,

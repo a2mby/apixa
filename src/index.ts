@@ -61,6 +61,10 @@ export type {
   LayerOptions,
   QueryOptions,
   ResponseOptions,
+  RequestBodyOptions,
+  BulkItem,
+  BulkOptions,
+  BulkResult,
   ResponseHookContext,
   ApiState,
   ApiStateOf,
@@ -197,6 +201,7 @@ export type {
   // Transforms and errors.
   KeyCase,
   KeyTransformConfig,
+  RequestTransformTargets,
   TransformsConfig,
   TransformKeys,
   ConvertKey,

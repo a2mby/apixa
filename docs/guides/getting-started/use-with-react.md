@@ -42,7 +42,7 @@ export function Providers({ userId, children }: { userId: string | null; childre
 }
 ```
 
-Give the id on the first render. A later change from `null` to an id clears hydrated data too. Local component state below the provider is lost on a change. With your own `client`, the mutations that are still running keep that client, so let them finish or use the provider's own client.
+Give the id on the first render. A later change from `null` to an id clears hydrated data too. Local component state below the provider is lost on a change. With your own `client`, that client is cleared but stays in use: a callback of a mutation that is still running, or a component React has not replaced yet, can still write to it. When users switch on the same page, let the provider create the client, or pass a new `client` together with the new `identity`.
 
 ## Personal data
 

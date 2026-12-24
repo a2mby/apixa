@@ -34,11 +34,14 @@ export type SchemaDeclaration = StandardSchemaV1 | SchemaShape;
 /** The `schema` option under `apixa/validation`: same explicit object, shorthand-capable values. */
 export interface ShorthandOperationSchema {
   body?: SchemaDeclaration;
-  query?: SchemaDeclaration;
+  query?: SchemaDeclaration | "infer";
+  item?: SchemaDeclaration;
   response?: SchemaDeclaration;
   error?: SchemaDeclaration | false;
   entity?: false;
 }
+
+type ResolveError<E> = [E] extends [false] ? false : ResolveShape<E>;
 
 type ResolveValue<V> = V extends z.ZodType ? V : V extends SchemaShape ? ResolveShape<V> : never;
 
@@ -51,12 +54,10 @@ export type ResolveShape<D> = D extends StandardSchemaV1
 
 type ResolveSchema<S> = S extends object
   ? {
-      -readonly [K in keyof S]: K extends "body" | "query" | "response"
+      -readonly [K in keyof S]: K extends "body" | "query" | "item" | "response"
         ? ResolveShape<S[K]>
         : K extends "error"
-          ? [S[K]] extends [false]
-            ? false
-            : ResolveShape<S[K]>
+          ? ResolveError<S[K]>
           : S[K];
     }
   : S;
@@ -71,7 +72,11 @@ type ResolveOperations<Ops> = Ops extends string | readonly unknown[]
 
 type ResolveResourceSchema<S> = S extends object
   ? {
-      -readonly [K in keyof S]: K extends "response" | "error" ? ResolveShape<S[K]> : S[K];
+      -readonly [K in keyof S]: K extends "input" | "response"
+        ? ResolveShape<S[K]>
+        : K extends "error"
+          ? ResolveError<S[K]>
+          : S[K];
     }
   : S;
 
@@ -127,7 +132,7 @@ function resolveDeclaration(value: unknown, where: string): unknown {
 function resolveOperation(value: unknown, where: string): unknown {
   if (!isPlainObject(value) || !isPlainObject(value.schema)) return value;
   const schema: Record<string, unknown> = { ...value.schema };
-  for (const key of ["body", "query", "response", "error"] as const) {
+  for (const key of ["body", "query", "item", "response", "error"] as const) {
     if (schema[key] !== undefined && schema[key] !== false) {
       schema[key] = resolveDeclaration(schema[key], `${where}.schema.${key}`);
     }
@@ -140,8 +145,8 @@ function resolveResource(value: unknown, where: string): unknown {
   let next = value;
   if (isPlainObject(value.schema)) {
     const schema: Record<string, unknown> = { ...value.schema };
-    for (const key of ["response", "error"] as const) {
-      if (schema[key] !== undefined) {
+    for (const key of ["input", "response", "error"] as const) {
+      if (schema[key] !== undefined && schema[key] !== false) {
         schema[key] = resolveDeclaration(schema[key], `${where}.schema.${key}`);
       }
     }
@@ -162,7 +167,10 @@ function resolveConfig(config: unknown): unknown {
   for (const [name, resource] of Object.entries(config.resources)) {
     resources[name] = resolveResource(resource, `resources.${name}`);
   }
-  return { ...config, resources };
+  const { schema } = config;
+  if (!isPlainObject(schema) || schema.error === undefined) return { ...config, resources };
+  const error = resolveDeclaration(schema.error, "defineApi config.schema.error");
+  return { ...config, resources, schema: { ...schema, error } };
 }
 
 // ---------------------------------------------------------------------------------------------

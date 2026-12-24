@@ -10,7 +10,7 @@ import type { RetryOption, TimeoutOption } from "./retry.js";
 import type { ResponseType, TransferObserver, ApiRequest } from "./transport.js";
 import type { TransformsConfig } from "./transform.js";
 import type { Transport } from "./transport.js";
-import type { OperationSchema, ResourceSchema } from "./standard-schema.js";
+import type { OperationSchema, ResourceSchema, StandardSchemaV1 } from "./standard-schema.js";
 
 /**
  * A plain object keyed by the known builtin operation names (suggested for autocomplete/override)
@@ -126,6 +126,17 @@ export interface ApisCollectionOptions {
   settings?: AdvancedSettings;
 }
 
+/** How the request body is built on the wire (inherited root → resource → operation). */
+export interface RequestBodyOptions {
+  /**
+   * Key (or dot-path) a JSON body is wrapped in: `"data"` sends `{ "data": body }`. The counterpart of
+   * `response.unwrap`. Applied last, after `schema.body`, middleware, key transforms and file rules, so
+   * all of them see the plain body. Multipart, text and binary bodies are sent as they are.
+   * `false` removes an inherited envelope.
+   */
+  envelope?: string | false;
+}
+
 /** Settings shared by root, resource, and operation levels (most specific wins). */
 export interface LayerOptions extends MiddlewareOptions {
   headers?: HeadersSource;
@@ -136,7 +147,15 @@ export interface LayerOptions extends MiddlewareOptions {
   timeout?: TimeoutOption;
   retry?: RetryOption;
   transforms?: TransformsConfig;
-  response?: ResponseOptions;
+  request?: RequestBodyOptions;
+  /** `false` turns off every inherited `response` hook. */
+  response?: ResponseOptions | false;
+  /**
+   * Cookies and HTTP authentication, as in `fetch`. Default: what the runtime does (`"same-origin"`).
+   * A redirect to another origin never carries them. A custom `transport` must declare
+   * `capabilities.credentials`.
+   */
+  credentials?: "include" | "same-origin" | "omit";
   /**
    * Largest accepted response body in bytes. Rejected early from a trustworthy `Content-Length`
    * and otherwise counted while reading (nothing is buffered beyond the limit), as a
@@ -311,6 +330,28 @@ export interface OperationDefinition<S = OperationSchema> extends LayerOptions {
   kind?: OperationKind;
   /** Path relative to the resource `path`, or an absolute URL on the API origin. */
   path?: string;
+  /**
+   * `"append"` adds `path` to the resource path without a slash, for custom methods such as
+   * `POST /cards:batchDelete` (`path: "\\:batchDelete"`; `\\:` is a literal colon).
+   */
+  join?: "append";
+  /**
+   * `"declared"`: an operation named like a builtin (`update`, `createMany`) takes its arguments,
+   * method, path and result from this definition only, like any other custom operation.
+   */
+  signature?: "declared";
+  /** `exists` only: statuses that mean `false`. Default `[404]`. */
+  falseOn?: readonly number[];
+  /**
+   * Reads only. `"result"`: with `{ full: true }`, a `304 Not Modified` resolves to
+   * `{ status: 304, data: undefined }` instead of throwing. Without `full` it still throws.
+   */
+  notModified?: "result";
+  /**
+   * `createMany`, `deleteMany` and custom operations: the response reports one status per item
+   * (`207 Multi-Status`). The operation resolves to a {@link BulkResult}.
+   */
+  bulk?: BulkOptions;
   /** Override body presence. Default: `true` for POST / PUT / PATCH / DELETE (and `deleteMany`), `false` for GET / HEAD / OPTIONS (and builtin `delete`). */
   hasBody?: boolean;
   /**
@@ -335,6 +376,32 @@ export interface OperationDefinition<S = OperationSchema> extends LayerOptions {
    * middleware; `emptyResponse` declares an intentionally empty body. Not available on `run` operations.
    */
   schema?: S;
+}
+
+/** Where a bulk response keeps its items and their statuses (names after `transforms.response`). */
+export interface BulkOptions {
+  /** Dot-path of the item array. Omitted: the response body is the array. */
+  itemsPath?: string;
+  /** Dot-path of the status inside one item. Default `"status"`. */
+  statusPath?: string;
+  /** Statuses that mean success. Default: 200 to 299. */
+  okStatuses?: readonly (number | string)[];
+}
+
+/** One item of a {@link BulkResult}, in response order. */
+export interface BulkItem<T = unknown> {
+  index: number;
+  ok: boolean;
+  status: number | string;
+  /** The item as the backend sent it (validated by `schema.item` when declared). */
+  item: T;
+}
+
+/** Result of an operation with `bulk`. A failed item is data, not an exception. */
+export interface BulkResult<T = unknown> {
+  /** `true` when every item succeeded. */
+  ok: boolean;
+  items: BulkItem<T>[];
 }
 
 /** A function operation with metadata — same execution as passing the function directly. */
@@ -379,6 +446,11 @@ export type MockOption =
       seed?: { limit?: number; offset?: number };
     };
 
+/** {@link ResourceSchema} with the values `S` accepts (`apixa/validation` also takes plain shapes). */
+type ResourceSchemaOf<S> = S extends { response?: infer Value; error?: infer Failure }
+  ? { [K in keyof ResourceSchema]: K extends "error" ? Failure : Value }
+  : ResourceSchema;
+
 /** Runtime resource definition under `resources`. */
 export interface ResourceDefinition<S = OperationSchema> extends LayerOptions {
   path: string;
@@ -388,7 +460,12 @@ export interface ResourceDefinition<S = OperationSchema> extends LayerOptions {
    * Entity `response` schema and optional HTTP `error` schema. Not `body` or `query`.
    * The entity schema applies to builtins that return that entity; list operations validate items.
    */
-  schema?: ResourceSchema;
+  schema?: ResourceSchemaOf<S>;
+  /**
+   * Response hooks of the builtins that read a collection (`getAll`, `getMany`, `findFirst`, `getBy`),
+   * for a backend that wraps only its lists. More specific than `response`, less than an operation's.
+   */
+  list?: Pick<ResponseOptions, "unwrap" | "parse">;
   /** `false`: send no token and never refresh for this resource. */
   auth?: false;
   /** Entity identity field. Default: `"id"`. */
@@ -420,6 +497,8 @@ export interface ApiRootConfig<S = OperationSchema> extends LayerOptions {
   /** Advanced defaults for every resource of this API. */
   settings?: AdvancedSettings;
   transport?: Transport;
+  /** `error`: the error body schema every resource inherits (see `schema.error` of an operation). */
+  schema?: Pick<ResourceSchemaOf<S>, "error">;
   /** Bearer token and single-flight refresh; see {@link AuthOptions}. */
   auth?: AuthOptions | false;
   /** Array encoding for query strings. Default: `"repeat"`. */
@@ -574,6 +653,11 @@ export type ResourcePagination =
        * logical (one-based page) values using the contract field names.
        */
       parseList?: (body: any, ctx: PaginationResponseContext) => unknown;
+      /**
+       * Schema for what the backend sends beside the rows (`facets`, totals per status). It receives the
+       * raw response body; its output is added to the result and typed. Live only: a mock has no such keys.
+       */
+      extras?: StandardSchemaV1;
       /**
        * Request adapter (live only): receives the validated logical input and decides placement in
        * query, body or headers. Replaces `params` (use one or the other).

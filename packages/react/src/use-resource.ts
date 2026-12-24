@@ -183,7 +183,12 @@ export function useResource(resource: object, options: RuntimeResourceOptions): 
       resource: object,
       options: RuntimeResourceMutationOptions,
     ) => Record<string, unknown>
-  )(resource, { mutations: options.mutations, queryKey, scope });
+  )(resource, {
+    mutations: options.mutations,
+    queryKey,
+    scope,
+    sensitive: options.query?.sensitive === true,
+  });
   const operations = {
     ...(mutation.operations as Record<string, unknown>),
     ...(query.operations as Record<string, unknown>),

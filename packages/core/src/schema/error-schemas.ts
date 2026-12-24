@@ -30,7 +30,7 @@ export function validateErrorSchemaOption(
   if (value === false) {
     if (allowFalse) return;
     throw new ConfigError(
-      `${where}: Expected a Standard Schema V1-compatible validator or a status map. false is only accepted on an operation.`,
+      `${where}: Expected a Standard Schema V1-compatible validator or a status map. false is only accepted on a resource or an operation.`,
     );
   }
   if (isStandardSchema(value)) return;
@@ -77,8 +77,21 @@ export function toErrorSchemaTable(value: unknown): ErrorSchemaTable | undefined
   return table;
 }
 
-/** An operation map merged over the resource's table: the operation's key wins, other keys stay. */
-export function mergeErrorSchemaTables(
+/**
+ * One scope's `schema.error` over the inherited table: `false` turns it off, a validator replaces it
+ * and a status map is merged key by key.
+ */
+export function inheritErrorSchemas(
+  base: ErrorSchemaTable | undefined,
+  value: unknown,
+): ErrorSchemaTable | undefined {
+  if (value === undefined) return base;
+  const own = value === false ? undefined : toErrorSchemaTable(value);
+  return own && !isStandardSchema(value) ? mergeErrorSchemaTables(base, own) : own;
+}
+
+/** A deeper scope's map merged over the inherited table: its keys win, other keys stay. */
+function mergeErrorSchemaTables(
   base: ErrorSchemaTable | undefined,
   override: ErrorSchemaTable,
 ): ErrorSchemaTable {

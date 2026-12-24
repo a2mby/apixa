@@ -91,6 +91,32 @@ Presets name one concrete envelope each (not a whole framework):
 
 No new preset ships without a documented real-world contract. For anything else use `fields`, or the adapters below.
 
+### Extra keys beside the page
+
+A mapped page has only the pagination fields. `extras` is a schema for the raw body, and its output is added to the page:
+
+```ts
+import { defineApi } from "apixa";
+import { z } from "zod";
+
+const api = defineApi({
+  baseURL: "https://api.example.com",
+  resources: {
+    products: {
+      path: "/products",
+      paginationConfig: {
+        strategy: "page",
+        extras: z.object({ facets: z.record(z.string(), z.number()) }),
+      },
+    },
+  },
+});
+
+const { data, facets } = await api.products.getAll();
+```
+
+A body that does not match is a `SchemaValidationError`. Mocks have no extras, so on a mocked resource the keys are optional.
+
 ## Request input and collisions
 
 Logical keys (`{ page, pageSize, cursor, before, offset }`) can be passed in `options.pagination` or

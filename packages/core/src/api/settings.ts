@@ -67,6 +67,7 @@ export interface SettingsInspection {
     maxDelay: number;
     jitter: string | false;
     respectRetryAfter: boolean;
+    delayFrom?: true;
     shouldRetry?: true;
     onRetry?: true;
   };
@@ -291,7 +292,13 @@ export function resolveScopeSettings(
   const request = settings && isPlainObject(settings.request) ? settings.request : undefined;
   const responseSettings =
     settings && isPlainObject(settings.response) ? settings.response : undefined;
-  const legacyResponse = isPlainObject(raw.response) ? raw.response : undefined;
+  // `response: false` turns every hook off, the same as writing the three of them.
+  const legacyResponse =
+    raw.response === false
+      ? { unwrap: false, parse: false, validate: false }
+      : isPlainObject(raw.response)
+        ? raw.response
+        : undefined;
   const serial =
     settings && isPlainObject(settings.serialization) ? settings.serialization : undefined;
 
@@ -349,6 +356,8 @@ export function resolveScopeSettings(
     retry,
     middleware: middleware as LayerOptions["middleware"],
     transforms: raw.transforms as LayerOptions["transforms"],
+    request: raw.request as LayerOptions["request"],
+    credentials: raw.credentials as LayerOptions["credentials"],
     response,
     maxResponseSize: raw.maxResponseSize as LayerOptions["maxResponseSize"],
     responseAccept: raw.responseAccept as LayerOptions["responseAccept"],
@@ -459,6 +468,7 @@ export function inspectLayer(
       maxDelay: number;
       jitter: string | false;
       respectRetryAfter: boolean;
+      delayFrom?: unknown;
       shouldRetry?: unknown;
       onRetry?: unknown;
     };
@@ -485,6 +495,7 @@ export function inspectLayer(
         maxDelay: prepared.retry.maxDelay,
         jitter: prepared.retry.jitter,
         respectRetryAfter: prepared.retry.respectRetryAfter,
+        ...(prepared.retry.delayFrom ? { delayFrom: true as const } : {}),
         ...(prepared.retry.shouldRetry ? { shouldRetry: true as const } : {}),
         ...(prepared.retry.onRetry ? { onRetry: true as const } : {}),
       }

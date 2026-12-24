@@ -13,6 +13,7 @@ import {
 import { ApixaHydrationBoundary } from "../../packages/react/src/hydration-boundary.js";
 import { ApixaProvider } from "../../packages/react/src/provider.js";
 import { useResource } from "../../packages/react/src/use-resource.js";
+import { useResourceMutation } from "../../packages/react/src/use-resource-mutation.js";
 import { useResourceQuery } from "../../packages/react/src/use-resource-query.js";
 import { createFakeTransport } from "../helpers/fake-transport.js";
 import { newClient, wrap } from "../helpers/query.js";
@@ -44,6 +45,7 @@ function backend() {
         operations: {
           getAll: true,
           getById: true,
+          update: true,
           search: { method: "POST", path: "/search", readOnly: true },
         },
       },
@@ -240,6 +242,35 @@ describe("sensitive (F-035)", () => {
     expect(detail?.state.isInvalidated).toBe(true);
   });
 
+  it("optimistic updates of the facade and of useResourceMutation reach the opaque entries", async () => {
+    const { api } = backend();
+    const client = newClient();
+    const update = {
+      optimistic: {
+        detail: ([id]: [string, ...unknown[]]) => id,
+        update: (row: Row) => ({ ...row, owner: "draft" }),
+      },
+      invalidate: false,
+    } as const;
+    const { result } = renderHook(
+      () => ({
+        facade: useResource(api.rows, {
+          queryKey: ["rows"],
+          query: { sensitive: true },
+          mutations: { update },
+        }),
+        only: useResourceMutation(api.rows, { queryKey: ["rows"], sensitive: true }),
+      }),
+      { wrapper: wrap(client) },
+    );
+    await act(() => result.current.facade.getById(ssn));
+    await act(() => result.current.facade.update(ssn, { owner: "bob" }));
+    const key = result.current.facade.keys.detail(ssn);
+    expect(client.getQueryData(key)).toMatchObject({ owner: "draft" });
+    expect(result.current.only.keys.detail(ssn)).toEqual(key);
+    expect(JSON.stringify(key)).not.toContain(ssn);
+  });
+
   it("a controller takes it for all its reads", () => {
     const { api } = backend();
     const controller = createResourceQueryController(api.rows, {
@@ -367,5 +398,25 @@ describe("a read-only POST in the hooks (F-043)", () => {
     expect(requests).toHaveLength(3);
     expect(spy).not.toHaveBeenCalled();
     expect(facade.result.current.states).not.toHaveProperty("search");
+  });
+});
+
+describe('a builtin name with signature: "declared" in the hooks (F-007)', () => {
+  it("runs a declared getById without an identifier", async () => {
+    const api = defineApi({
+      baseURL: "https://x.dev",
+      transport: createFakeTransport((request) => ({ body: { url: request.url } })),
+      resources: {
+        me: {
+          path: "/me",
+          operations: { preset: [], getById: { signature: "declared", method: "GET" } },
+        },
+      },
+    });
+    const { result } = renderHook(
+      () => useResourceQuery(api.me, { queryKey: ["me"], operation: "getById" }),
+      { wrapper: wrap(newClient()) },
+    );
+    await waitFor(() => expect(result.current.data).toEqual({ url: "https://x.dev/me" }));
   });
 });
