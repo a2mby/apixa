@@ -7,9 +7,9 @@ Frozen milestone context. Living direction: [`docs/context.md`](../../docs/conte
 
 ## Goal
 
-`apixa validate` and `apixa generate` do what the approved specification says, for every contract. A document that
-`validate` accepts can be generated, type-checked and run; anything else is a diagnostic, never a crash and never a silent
-guess.
+`apixa validate` and `apixa generate` do what the approved specification says, for every contract. A contract
+that `validate` accepts breaks no rule `generate` checks; whatever a generator tool still refuses is a diagnostic of
+`generate`, never a crash and never a silent guess.
 
 ## Why now
 
@@ -25,12 +25,13 @@ refused although the specification accepts them. Gates G-1, G-2 and G-3 had only
 
 ## Principles
 
-- The specification is approved, so the code moves to the text. Four rules changed with the code and need the owner's
-  confirmation: SCH-4, SCH-10, NAM-4 and Appendix A (see the implementation plan).
+- The specification is approved, so the code moves to the text. Four rules changed with the code, and the owner
+  approved them on 2026-12-24: SCH-4, SCH-10, NAM-4 and Appendix A (see the implementation plan).
 - Existing diagnostics are reused; a new code exists only where none fits.
 - No new package, no new runtime dependency, no change to what `import "apixa"` loads.
 - A gate is met only with a recorded run.
 
 ## Not a release
 
-Nothing is published, tagged or versioned here. The public API, the packaging and the release stay the owner's decisions.
+Nothing is published, tagged or versioned here. The owner approved the public API and the packaging on 2026-12-24;
+merging and releasing stay the owner's separate decisions.

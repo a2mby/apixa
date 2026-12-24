@@ -15,7 +15,7 @@ Six steps, one pull request (owner's assignment, #229).
        acceptance fixture and its runtime and type tests.
 6. [x] **Documentation.** `docs/contracts/`, `docs/public-api.md`, roadmap, story, changelog, pointers.
 
-## Specification text changed, for the owner to confirm
+## Specification text changed, approved by the owner on 2026-12-24
 
 | Rule       | Change                                                                                                                |
 | ---------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -24,7 +24,7 @@ Six steps, one pull request (owner's assignment, #229).
 | NAM-4      | `<name>Names` joins the names derived from the contract name                                                          |
 | SCH-4      | A `discriminator.mapping` value follows the reference rule, and a pointer into data is not a schema reference         |
 
-The independent review of #230 recommends accepting all four. The owner has not confirmed them yet.
+The independent review of #230 recommended all four, and the owner approved them.
 
 ## Design decisions locked here
 

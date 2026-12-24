@@ -124,8 +124,9 @@ Exit codes for all three commands: 0 done, 1 the contract or a tool failed, 2 th
 ### What is not public
 
 The commands are not a library export: nothing new is importable from `apixa`, and there is no programmatic
-`generateClient`. The external PHP and Python client generators stay internal. The gates G-1 to G-5 of the
-[Phase 3 plan](./contracts/phase-3-plan.md) are met. G-6 waits for the owner's approval of this page and the packaging.
+`generateClient`. The external PHP and Python client generators stay internal. All gates (G-1 to G-6) of the
+[Phase 3 plan](./contracts/phase-3-plan.md) are met; the owner approved this public API and the packaging on 2026-12-24. The
+commands are not released yet.
 
 ## Entry points
 

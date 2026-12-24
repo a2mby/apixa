@@ -458,4 +458,13 @@ The owner approved all of the following on **2026-12-16** (Q-13 to Q-18 on the o
 | Q-17 | Names use `A-Z a-z 0-9 _ . -` (the OpenAPI component-name set), which narrows `operationId`; widening it later is a MINOR change                                                                          | NAM-1                                                                                           | rejects names that are not identifiers (GAP-22)                        |
 | Q-18 | The names that mangling avoids (Appendix A) are frozen with the algorithm, and a generator declares no other module-level name                                                                            | NAM-8, NAM-6                                                                                    | mangles nothing (GAP-22)                                               |
 
+On **2026-12-24** the owner approved four changes to the text that v3.8.0 made with the code:
+
+| Rule       | Approved change                                                                                                            |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| SCH-4      | A `discriminator.mapping` value follows the reference rule, and a pointer into data is not a schema reference              |
+| SCH-10     | An untyped schema is reported by the reader as `APX085`, not by an `APX2xx` generator code                                 |
+| NAM-4      | `<name>Names` is one of the names derived from the contract name                                                           |
+| Appendix A | `contractExtensions` and `contractDialects` join the list Q-18 froze, which the generated module has declared since v3.5.0 |
+
 **Still open** (not decided here; none is resolved or approximated by this specification): the questions **Q-5** to **Q-12** of [ADR 009](../decisions/009-universal-api-contracts.md#open-questions-genuinely-unresolved): per-status errors, `readOnly`/`writeOnly` views, request-side `allErrors`, a file-field extension, the Core prerequisites, OpenAPI 3.2, the `openapi-typescript` replacement, and the extent of OpenAPI interoperability. [ADR 010](../decisions/010-two-way-openapi-contracts.md) has since answered Q-5, Q-6, Q-7, Q-11 and Q-12 (and A6, which drops the `.apixa` file name); FMT-1, FMT-2, SCH-20, `APX081` and RSP-9 are revised or marked superseded accordingly, and the replacement text of RSP-9 is now written (RSP-9 to RSP-12, GAP-23, after the per-status error schemas shipped in Core); SCH-20 and `APX081` stay pending the request and response views design. Q-8, Q-9 and Q-10 stay open (proposed answers only).

@@ -24,7 +24,8 @@ in stable `apixa@3.0.0`, not as a separate v1.9.0 release. Current pagination be
 existing generators for backends and other languages. The first milestone is capped at `3.1.0`. Step 1 is v3.1.0;
 steps 2 to 4 are v3.2.0 (internal package), v3.3.0 (`apixa export`), v3.4.0 (the interoperability gate G-4), v3.5.0
 (vendor extensions and dialects), v3.7.0 (`apixa validate` and `apixa generate`) and v3.8.0 (every rule of the
-specification, G-1 to G-3). None is released; the owner's approval of the public API and packaging (G-6) is left. Order:
+specification, G-1 to G-3). The owner approved the public API and packaging (G-6) on 2026-12-24, so every gate is met; none is released. `generate` on
+TypeScript 7 is deferred (WP-6). Order:
 
 1. **Core prerequisites** ([v3.1.0](../versions/v3.1.0/)) — per-status error schemas, an API description a built client
    can return, a bounded opt-in "all validation errors" option. The security fixes in issues #171 to #173 (gate G-5) were
