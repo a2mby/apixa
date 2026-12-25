@@ -14,7 +14,7 @@ A contract carries **three independent version numbers**. They answer different 
 
 ## 1. The profile version
 
-The initial profile is `1.0.0`. It is the version of **this specification** ([specification-v1.md](./specification-v1.md)). The profile is _the set of documents that are accepted and what they mean_.
+The initial profile is `1.0.0`; the current one is `1.1.0`, which adds `x-apixa.readOnly`, `x-apixa.safeToRetry` and an operation path that continues its resource after a `:` ([specification-v1.md, **XA-11**, **XA-31**, **XA-32**](./specification-v1.md#93-operation-extensions)). `apixa export` declares `1.1.0` only for a contract that uses one of them (**VER-11**). It is the version of **this specification** ([specification-v1.md](./specification-v1.md)). The profile is _the set of documents that are accepted and what they mean_.
 
 ### 1.1 What a MAJOR, MINOR and PATCH change is
 

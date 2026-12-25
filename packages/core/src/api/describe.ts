@@ -3,7 +3,7 @@ import { extractPathParamNames } from "../http/path.js";
 import type { PreparedOperation } from "../request/index.js";
 import type { ErrorSchemaTable } from "../schema/index.js";
 import type { EntitySchemaMode } from "../schema/index.js";
-import type { QueryArrayFormat } from "../types/definition.js";
+import type { BulkOptions, QueryArrayFormat } from "../types/definition.js";
 import type { HttpMethod } from "../types/http.js";
 import type { StandardSchemaV1 } from "../types/standard-schema.js";
 import type { ResponseType } from "../types/transport.js";
@@ -31,11 +31,14 @@ export interface OperationSchemas {
   readonly response?: StandardSchemaV1;
   /**
    * The resource entity schema Core applies to this builtin, and how: a single `entity`, a
-   * `nullable` one or a `list` of them. Absent when an explicit `response` is set or the
-   * operation opted out.
+   * `nullable` one or a `list` of them; or this operation's `schema.item`, as a paginated `list` or
+   * the items of a `bulk` result. Absent when only an explicit `response` applies or the operation
+   * opted out.
    */
   readonly entity?: { readonly schema: StandardSchemaV1; readonly mode: EntitySchemaMode };
-  /** Resolved after resource and operation inheritance. Absent when none applies. */
+  /** The resource `schema.input` that validates this body: one record, or a `list` of them. */
+  readonly input?: { readonly schema: StandardSchemaV1; readonly mode: EntitySchemaMode };
+  /** Resolved after root, resource and operation inheritance. Absent when none applies. */
   readonly error?: ErrorSchemaDescription;
 }
 
@@ -59,6 +62,12 @@ export interface DeclarativeOperationDescription {
   readonly pagination?: { readonly strategy: string };
   /** The header name, when idempotency is on. Never a generated key. */
   readonly idempotency?: { readonly header: string };
+  /** Keys a JSON body is wrapped in on the wire, outermost first. */
+  readonly envelope?: readonly string[];
+  /** The response reports one status per item. */
+  readonly bulk?: BulkOptions;
+  /** `safeToRetry` as the operation declares it. Absent when the method decides. */
+  readonly safeToRetry?: boolean;
   readonly wire: WireHazards;
 }
 
@@ -117,6 +126,7 @@ export function describeOperation(
   op: PreparedOperation,
   builtin: boolean,
   kind: "read" | "write",
+  bulk?: BulkOptions,
 ): DeclarativeOperationDescription {
   const schema: { -readonly [K in keyof OperationSchemas]: OperationSchemas[K] } = {};
   if (op.schema?.body) schema.body = op.schema.body;
@@ -124,6 +134,9 @@ export function describeOperation(
   if (op.schema?.response) schema.response = op.schema.response;
   if (op.entitySchema && op.entityMode) {
     schema.entity = Object.freeze({ schema: op.entitySchema, mode: op.entityMode });
+  }
+  if (op.inputSchema && op.inputMode) {
+    schema.input = Object.freeze({ schema: op.inputSchema, mode: op.inputMode });
   }
   const error = errorDescription(op.errorSchema);
   if (error) schema.error = error;
@@ -140,11 +153,14 @@ export function describeOperation(
     schema: Object.freeze(schema),
     ...(op.pagination ? { pagination: Object.freeze({ strategy: op.pagination.mode }) } : {}),
     ...(op.idempotency ? { idempotency: Object.freeze({ header: op.idempotency.header }) } : {}),
+    ...(op.envelope && op.hasBody ? { envelope: Object.freeze([...op.envelope]) } : {}),
+    ...(bulk ? { bulk: Object.freeze({ ...bulk }) } : {}),
+    ...(op.safeToRetry !== undefined ? { safeToRetry: op.safeToRetry } : {}),
     wire: Object.freeze({
       unwrap: op.responseUnwrap !== undefined,
       parse: op.responseParse !== undefined,
       validate: op.responseValidate !== undefined,
-      requestKeys: op.requestTransform !== undefined,
+      requestKeys: op.requestTransform !== undefined || op.queryTransform !== undefined,
       responseKeys: op.responseTransform !== undefined,
     }),
   });

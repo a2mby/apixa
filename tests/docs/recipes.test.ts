@@ -1,4 +1,9 @@
-import { defineApi, type OperationFnContext, type TransportRequest } from "@apixa/core";
+import {
+  createFetchTransport,
+  defineApi,
+  type OperationFnContext,
+  type TransportRequest,
+} from "@apixa/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createFakeTransport, type FakeResult } from "../helpers/fake-transport.js";
@@ -49,6 +54,7 @@ describe("recipes", () => {
     const api = defineApi({
       baseURL,
       transport,
+      request: { envelope: "data" },
       response: { unwrap: "data", parse: flatten },
       resources: {
         articles: {
@@ -56,9 +62,7 @@ describe("recipes", () => {
           paginationConfig: "strapi",
           operations: {
             preset: ["getAll", "getById", "create"],
-            create: {
-              schema: { body: z.object({ title: z.string() }).transform((data) => ({ data })) },
-            },
+            create: { schema: { body: z.object({ title: z.string() }) } },
           },
         },
       },
@@ -230,7 +234,8 @@ describe("recipes", () => {
           operations: {
             preset: [],
             get: {
-              kind: "write",
+              kind: "read",
+              readOnly: true,
               run: (ctx, contactId: number) =>
                 rpc<{ id: number; name: string }>(ctx, "contacts.get", { id: contactId }),
             },
@@ -262,6 +267,70 @@ describe("recipes", () => {
     });
     expect(calls[0]?.url).toBe(`${baseURL}/items`);
     expect(calls[1]?.url).toBe(`${baseURL}/items?status=`);
+  });
+
+  it("Cookies and CSRF (F-034): credentials go out, and each attempt reads the current token", async () => {
+    let token = "old";
+    const seen: [string | null, RequestCredentials | undefined][] = [];
+    const impl = async (_url: RequestInfo | URL, init?: RequestInit) => {
+      seen.push([new Headers(init?.headers).get("x-xsrf-token"), init?.credentials]);
+      token = "new";
+      return seen.length === 1 ? new Response(null, { status: 503 }) : Response.json({ id: 1 });
+    };
+    const api = defineApi({
+      baseURL,
+      transport: createFetchTransport(impl as typeof fetch),
+      credentials: "include",
+      retry: { count: 1, delay: 1 },
+      middleware: {
+        onAttempt: [
+          ({ request }) => {
+            if (request.method !== "GET") request.headers.set("X-XSRF-TOKEN", token);
+          },
+        ],
+      },
+      resources: { orders: { path: "/orders" } },
+    });
+    await api.orders.update(1, { paid: true });
+    expect(seen).toEqual([
+      ["old", "include"],
+      ["new", "include"],
+    ]);
+  });
+
+  it("Idempotent writes: one key for every retry of a call", async () => {
+    let failed = false;
+    const { calls, transport } = backend(() =>
+      failed ? { body: { id: 1 } } : ((failed = true), { status: 503 }),
+    );
+    const api = defineApi({
+      baseURL,
+      transport,
+      retry: { count: 2, delay: 1 },
+      resources: {
+        payments: {
+          path: "/payments",
+          operations: { preset: ["create"], create: { idempotency: true, safeToRetry: true } },
+        },
+      },
+    });
+    await api.payments.create({ amount: 5 });
+    const keys = calls.map((call) => new Headers(call.headers).get("idempotency-key"));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("Sparse fields (F-015): select drops and untypes the rest", async () => {
+    const { calls, transport } = backend(() => ({ body: [{ id: 1, name: "Ada", extra: true }] }));
+    const api = defineApi<{ users: { id: number; name: string; bio: string } }>()({
+      baseURL,
+      transport,
+      resources: { users: { path: "/users" } },
+    });
+    const users = await api.users.getAll({ query: { fields: "id,name" }, select: ["id", "name"] });
+    expect(users).toEqual([{ id: 1, name: "Ada" }]);
+    expect(calls[0]?.url).toBe(`${baseURL}/users?fields=id%2Cname`);
   });
 
   it("ASP.NET: PascalCase on the wire with a custom page envelope", async () => {

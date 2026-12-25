@@ -29,7 +29,7 @@ describe("a response over maxResponseSize says so", () => {
       .catch((e) => e)) as ValidationError;
     expect(error).toBeInstanceOf(ValidationError);
     expect(error.name).toBe("ValidationError");
-    expect(error.code).toBe("VALIDATION");
+    expect(error.code).toBe("RESPONSE_TOO_LARGE");
     expect(error.retryable).toBe(false);
     expect(error.message).toBe(
       "Response validation failed: the body is larger than maxResponseSize (10 bytes, at least 12 bytes)",

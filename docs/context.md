@@ -1,6 +1,6 @@
 # Apixa — Project Context and Development Direction
 
-> **Current milestone:** [v3.8.0](../versions/v3.8.0/) — contract correctness: the reader and generator follow every rule of the approved [contract specification](./contracts/README.md), and gates G-1 to G-3 run in CI; the owner approved the public API and packaging (G-6) on 2026-12-24; not released. Before it, [v3.7.0](../versions/v3.7.0/) — the public `apixa validate` and `apixa generate` commands, backend route generators through a pinned OpenAPI Generator, and gate G-5 (roadmap step 8, [ADR 010](./decisions/010-two-way-openapi-contracts.md)); all five steps implemented in one pull request, not released. The safe consistency fixes of ADR 014 R1 are [v3.6.0](../versions/v3.6.0/) ([ADR 014](./decisions/014-consistency-redesign-proposal.md)); the contract work is [v3.5.0](../versions/v3.5.0/) (vendor extensions and dialect identifiers, [ADR 010](./decisions/010-two-way-openapi-contracts.md)); the interoperability gate G-4 is [v3.4.0](../versions/v3.4.0/) and the public `apixa export <file>` command is [v3.3.0](../versions/v3.3.0/) and the private contract package it runs is [v3.2.0](../versions/v3.2.0/). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
+> **Current milestone:** [v3.9.0](../versions/v3.9.0/) — ADR 014 R2: every Tier 2 option of the [consistency redesign](./decisions/014-consistency-redesign-proposal.md), `apixa/lite`, `apixa/contract` and `apixa doctor`; implemented, owner approval pending, not released. Before it, [v3.8.0](../versions/v3.8.0/) — contract correctness: the reader and generator follow every rule of the approved [contract specification](./contracts/README.md), and gates G-1 to G-3 run in CI; the owner approved the public API and packaging (G-6) on 2026-12-24; not released. Before it, [v3.7.0](../versions/v3.7.0/) — the public `apixa validate` and `apixa generate` commands, backend route generators through a pinned OpenAPI Generator, and gate G-5 (roadmap step 8, [ADR 010](./decisions/010-two-way-openapi-contracts.md)); all five steps implemented in one pull request, not released. The safe consistency fixes of ADR 014 R1 are [v3.6.0](../versions/v3.6.0/) ([ADR 014](./decisions/014-consistency-redesign-proposal.md)); the contract work is [v3.5.0](../versions/v3.5.0/) (vendor extensions and dialect identifiers, [ADR 010](./decisions/010-two-way-openapi-contracts.md)); the interoperability gate G-4 is [v3.4.0](../versions/v3.4.0/) and the public `apixa export <file>` command is [v3.3.0](../versions/v3.3.0/) and the private contract package it runs is [v3.2.0](../versions/v3.2.0/). The Core prerequisites are in [v3.1.0](../versions/v3.1.0/). Stable `apixa@3.0.0` ([v3.0.0](../versions/v3.0.0/), the Core architecture overhaul) is published. Release status lives in [versions/README.md](../versions/README.md). See the [versioning and release policy](./guides/contributing/publish-a-release.md).
 > This file is the living project context. Version folders freeze a milestone; update this file when direction changes.
 
 ## 1. Project Identity
@@ -314,7 +314,8 @@ This roadmap describes possible future capabilities. Do not implement them all a
 
 ## 11. Immediate Objective
 
-The active milestone is [v3.8.0](../versions/v3.8.0/): the contract reader and generator follow every rule of
+The active milestone is [v3.9.0](../versions/v3.9.0/): all Tier 2 options of ADR 014 (R2), in one pull request. No npm release
+happens until Apixa v4 is implemented and independently audited (owner). Before it, [v3.8.0](../versions/v3.8.0/): the contract reader and generator follow every rule of
 the approved specification, and gates G-1 to G-3 run in CI. All its steps are implemented and the owner approved
 the public API and packaging (G-6) on 2026-12-24; merging and releasing are separate decisions. It corrects what
 [v3.7.0](../versions/v3.7.0/) made public: the Core security prerequisites of gate G-5, then
@@ -322,7 +323,7 @@ the public API and packaging (G-6) on 2026-12-24; merging and releasing are sepa
 OpenAPI Generator for the backend's route layer; all five steps are implemented in one pull request (owner,
 2026-12-20). It builds on the private `@apixa/contract` package of
 [v3.2.0](../versions/v3.2.0/) to [v3.5.0](../versions/v3.5.0/) and the `apixa export` bin. The safe consistency
-fixes of ADR 014 R1 are [v3.6.0](../versions/v3.6.0/); R2 and R3 are approved and start as their own milestones.
+fixes of ADR 014 R1 are [v3.6.0](../versions/v3.6.0/); R3 is approved and starts as its own milestone.
 Follow the active milestone's scope and acceptance criteria.
 The v3.0.0 overhaul is stable and published; the v1.9.0 work was carried into it and not released
 separately.

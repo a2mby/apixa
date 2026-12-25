@@ -29,6 +29,7 @@ const RETRY_KEYS = new Set([
   "maxDelay",
   "jitter",
   "respectRetryAfter",
+  "delayFrom",
   "shouldRetry",
   "onRetry",
 ]);
@@ -85,6 +86,9 @@ export function resolveRetryConfig(
       `${label}.jitter must be "full", "equal" or false (got ${JSON.stringify(config.jitter)}).`,
     );
   }
+  if (config.delayFrom !== undefined && typeof config.delayFrom !== "function") {
+    throw new ConfigError(`${label}.delayFrom must be a function.`);
+  }
   return {
     count: config.count,
     methods: [...(config.methods ?? defaultMethods)],
@@ -94,6 +98,7 @@ export function resolveRetryConfig(
     maxDelay: config.maxDelay ?? 2000,
     jitter: config.jitter ?? "equal",
     respectRetryAfter: config.respectRetryAfter ?? true,
+    delayFrom: config.delayFrom,
     shouldRetry: config.shouldRetry,
     onRetry: config.onRetry,
   };

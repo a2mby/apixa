@@ -4,6 +4,7 @@ import { RESPONSE_STAGES, type LayerOptions, type ResponseStage } from "../types
 import type { QueryParams } from "../types/http.js";
 import type { RetryOption, TimeoutOption } from "../types/retry.js";
 import { resolveRetryConfig, resolveTimeout } from "../request/retry.js";
+import type { AuthHooks } from "./auth.js";
 import { validateHooks, validateQueryOptions, validateResponseOptions } from "./validate.js";
 
 /**
@@ -13,6 +14,10 @@ import { validateHooks, validateQueryOptions, validateResponseOptions } from "./
 export interface LayerInput extends LayerOptions {
   responseOrder?: readonly ResponseStage[];
   strict?: boolean;
+  /** `false` on a resource or operation: no token and no refresh. */
+  auth?: unknown;
+  /** The API's `auth`, compiled once per client. */
+  authHooks?: AuthHooks;
 }
 
 export interface ResolvedSerialization {
@@ -62,6 +67,7 @@ export interface SettingsInspection {
     maxDelay: number;
     jitter: string | false;
     respectRetryAfter: boolean;
+    delayFrom?: true;
     shouldRetry?: true;
     onRetry?: true;
   };
@@ -286,7 +292,13 @@ export function resolveScopeSettings(
   const request = settings && isPlainObject(settings.request) ? settings.request : undefined;
   const responseSettings =
     settings && isPlainObject(settings.response) ? settings.response : undefined;
-  const legacyResponse = isPlainObject(raw.response) ? raw.response : undefined;
+  // `response: false` turns every hook off, the same as writing the three of them.
+  const legacyResponse =
+    raw.response === false
+      ? { unwrap: false, parse: false, validate: false }
+      : isPlainObject(raw.response)
+        ? raw.response
+        : undefined;
   const serial =
     settings && isPlainObject(settings.serialization) ? settings.serialization : undefined;
 
@@ -344,7 +356,12 @@ export function resolveScopeSettings(
     retry,
     middleware: middleware as LayerOptions["middleware"],
     transforms: raw.transforms as LayerOptions["transforms"],
+    request: raw.request as LayerOptions["request"],
+    credentials: raw.credentials as LayerOptions["credentials"],
     response,
+    maxResponseSize: raw.maxResponseSize as LayerOptions["maxResponseSize"],
+    responseAccept: raw.responseAccept as LayerOptions["responseAccept"],
+    ...(raw.auth === false ? { auth: false } : {}),
     ...(responseSettings?.order !== undefined
       ? {
           responseOrder: parseResponseOrder(
@@ -451,6 +468,7 @@ export function inspectLayer(
       maxDelay: number;
       jitter: string | false;
       respectRetryAfter: boolean;
+      delayFrom?: unknown;
       shouldRetry?: unknown;
       onRetry?: unknown;
     };
@@ -477,6 +495,7 @@ export function inspectLayer(
         maxDelay: prepared.retry.maxDelay,
         jitter: prepared.retry.jitter,
         respectRetryAfter: prepared.retry.respectRetryAfter,
+        ...(prepared.retry.delayFrom ? { delayFrom: true as const } : {}),
         ...(prepared.retry.shouldRetry ? { shouldRetry: true as const } : {}),
         ...(prepared.retry.onRetry ? { onRetry: true as const } : {}),
       }

@@ -54,6 +54,7 @@ export function useResourceMutation(
 export type RuntimeResourceMutationOptions = {
   queryKey: QueryKey;
   scope?: QueryKey;
+  sensitive?: boolean;
   mutations?: RuntimeMutationsConfig;
 };
 const RESERVED = new Set(["operations", "states", "keys"]);
@@ -65,13 +66,14 @@ export function useResourceMutationState(
 ) {
   const client = useQueryClient();
   const config = options.mutations ?? EMPTY;
-  const keyHash = hashKey([...(options.scope ?? []), ...options.queryKey]);
+  const sensitive = options.sensitive === true;
+  const keyHash = hashKey([...(options.scope ?? []), ...options.queryKey, sensitive]);
   const store = useMemo(
     () =>
       new ResourceMutationStore(
         client,
         resource,
-        createResourceKeys({ queryKey: options.queryKey, scope: options.scope }),
+        createResourceKeys({ queryKey: options.queryKey, scope: options.scope, sensitive }),
         config,
       ),
     // The key is hashed exactly like TanStack hashes keys; config changes go through commit().

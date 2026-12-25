@@ -71,6 +71,8 @@ export const EXPORT_CODES = {
   APX315: "a resource with file fields sends multipart bodies, which are not exported (Q-8)",
   APX316:
     "an array query parameter uses a query array format other than repeat, which a contract cannot state",
+  APX317:
+    "a bulk operation: its per-item result is not described by a schema, so it is not exported",
 } as const;
 
 const SCHEMA_KEYS_WITH_VIEWS = new Set(["readOnly", "writeOnly"]);
@@ -147,7 +149,14 @@ function toJsonSchema(
   return json;
 }
 
-const coreToOpenApi = (path: string): string => path.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
+/** `:id` -> `{id}`, and an escaped `\\:` -> the literal colon it stands for (`/cards:batchDelete`). */
+const coreToOpenApi = (path: string): string =>
+  path.replace(/\\:|:([A-Za-z0-9_]+)/g, (_, name?: string) =>
+    name === undefined ? ":" : `{${name}}`,
+  );
+
+/** Methods Core reads as a read on their own; any other read was declared `readOnly`. */
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** The query parameters of an object schema: one parameter per property. */
 function queryParameters(
@@ -253,6 +262,14 @@ function exportOperation(
         where,
       ),
     );
+  if (op.bulk)
+    out.push(
+      diagnostic(
+        "APX317",
+        `${key} reports one status per item (bulk): its schemas describe the result Core builds, not the response body, so the exported response would be wrong. List "${key}" in overlay.skip to leave it out`,
+        where,
+      ),
+    );
   if (op.responseType !== undefined && op.responseType !== "json" && op.responseType !== "auto")
     out.push(
       diagnostic(
@@ -322,22 +339,33 @@ function exportOperation(
     "x-apixa": {
       resource: resource.name,
       ...(op.builtin ? { builtin: op.name } : { name: op.name }),
+      ...(op.kind === "read" && !READ_METHODS.has(op.method) ? { readOnly: true } : {}),
+      ...(op.safeToRetry !== undefined ? { safeToRetry: op.safeToRetry } : {}),
     },
   };
   if (parameters.length) operation.parameters = parameters;
 
   if (op.hasBody) {
-    if (!op.schema.body) {
+    // The body as it travels: `schema.body`, or the resource's `schema.input` where the operation declares none.
+    const [body, name] = op.schema.body
+      ? [op.schema.body, "body"]
+      : [op.schema.input?.schema, "input"];
+    if (!body) {
       noSchema(
-        `${key} sends a body but has no runtime body schema (a TypeScript type is erased); declare schema.body${op.builtin ? "; the builtin is left out of the contract" : ""}`,
+        `${key} sends a body but has no runtime body schema (a TypeScript type is erased); declare schema.body, or schema.input on the resource${op.builtin ? "; the builtin is left out of the contract" : ""}`,
       );
     } else {
-      const json = toJsonSchema(op.schema.body, "input", [...where, "schema", "body"], out);
-      if (json)
+      let json = toJsonSchema(body, "input", [...where, "schema", name!], out);
+      if (json) {
+        if (name === "input" && op.schema.input!.mode === "list")
+          json = { type: "array", items: json };
+        for (const wrap of [...(op.envelope ?? [])].reverse())
+          json = { type: "object", properties: { [wrap]: json }, required: [wrap] };
         operation.requestBody = {
           required: true,
           content: { "application/json": { schema: json } },
         };
+      }
     }
   }
 
@@ -387,6 +415,16 @@ function exportOperation(
   };
 }
 
+const usesProfile11 = (paths: Record<string, Record<string, Json>>): boolean =>
+  Object.entries(paths).some(
+    ([path, item]) =>
+      path.includes(":") ||
+      Object.values(item).some((op) => {
+        const hint = op["x-apixa"] as Json;
+        return "readOnly" in hint || "safeToRetry" in hint;
+      }),
+  );
+
 /**
  * `describeApi()` data to a strict OpenAPI 3.1 document. Every construct that cannot be exported is a diagnostic, never
  * a silent drop, and the document is only returned when the result passes the import profile: what is exported can
@@ -404,7 +442,7 @@ export function exportOpenApi(
 
   for (const resource of Object.values(description.resources)) {
     resources[resource.name] = {
-      path: resource.path,
+      path: coreToOpenApi(resource.path),
       ...(resource.idKey !== "id" ? { idKey: resource.idKey } : {}),
     };
     for (const op of Object.values(resource.operations)) {
@@ -472,7 +510,8 @@ export function exportOpenApi(
     ...(overlay.securitySchemes
       ? { components: { securitySchemes: overlay.securitySchemes } }
       : {}),
-    "x-apixa": { profile: "1.0.0", resources },
+    // VER-11: the lowest profile that has every construct used, so that an older reader still reads the rest.
+    "x-apixa": { profile: usesProfile11(paths) ? "1.1.0" : "1.0.0", resources },
   };
 
   if (errorsOf(diagnostics).length > 0) return { diagnostics };

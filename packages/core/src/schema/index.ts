@@ -4,9 +4,8 @@ export { applyEntitySchema, prepareQuery } from "./prepare.js";
 export type { EntitySchemaMode, PreparedSchemas } from "./prepare.js";
 export { emptyResponse, isEmptyResponse } from "./empty-response.js";
 export {
-  mergeErrorSchemaTables,
+  inheritErrorSchemas,
   pickErrorSchema,
-  toErrorSchemaTable,
   validateErrorSchemaOption,
 } from "./error-schemas.js";
 export type { ErrorSchemaTable } from "./error-schemas.js";

@@ -2,6 +2,8 @@ import type { ResolveMockFixtures } from "../mock/fixtures.js";
 import type { AllBuiltinOpName, OperationFnContext } from "./builtins.js";
 import type {
   ApiRootConfig,
+  BulkOptions,
+  BulkResult,
   LogicalPaginationInput,
   PaginatedResult,
   FileFieldOptions,
@@ -166,19 +168,21 @@ type TransformRuleOf<C, Dir extends "request" | "response"> = C extends {
   : undefined;
 
 /** Legacy `response.parse`, or `settings.response.parse` when the legacy field is absent. `false` disables. */
-type LayerParse<Layer> = Layer extends { response: { parse: infer Legacy } }
-  ? [Legacy] extends [undefined]
-    ? Layer extends { settings: { response: { parse: infer Modern } } }
+type LayerParse<Layer> = Layer extends { response: false }
+  ? false
+  : Layer extends { response: { parse: infer Legacy } }
+    ? [Legacy] extends [undefined]
+      ? Layer extends { settings: { response: { parse: infer Modern } } }
+        ? [Modern] extends [undefined]
+          ? never
+          : Modern
+        : never
+      : Legacy
+    : Layer extends { settings: { response: { parse: infer Modern } } }
       ? [Modern] extends [undefined]
         ? never
         : Modern
-      : never
-    : Legacy
-  : Layer extends { settings: { response: { parse: infer Modern } } }
-    ? [Modern] extends [undefined]
-      ? never
-      : Modern
-    : never;
+      : never;
 
 export type RootTypesOf<Config, InheritedStrict extends boolean = false, InheritedParse = never> = {
   requestKeys: KeysOf<Config, "request">;
@@ -271,8 +275,16 @@ export type IdOf<R, Meta, Root extends RootTypes = RootTypes> = [SchemaOut<R>] e
 
 type Known<T> = unknown extends T ? false : true;
 
-/** `create` body: the public entity with its id optional. */
-type CreateOf<R, Meta, Root extends RootTypes> =
+/** Caller side of the resource `schema.input`; `never` when it is not declared. */
+type InputOf<R> = R extends { schema: { input: infer S extends StandardSchemaV1 } }
+  ? InferSchemaInput<S>
+  : never;
+
+/** `create` body: `schema.input`, else the public entity with its id optional. */
+type CreateOf<R, Meta, Root extends RootTypes> = [InputOf<R>] extends [never]
+  ? DerivedCreateOf<R, Meta, Root>
+  : InputOf<R>;
+type DerivedCreateOf<R, Meta, Root extends RootTypes> =
   EntityOf<R, Meta, Root> extends infer E
     ? Known<E> extends true
       ? PublicIdKey<R, Root> extends keyof E
@@ -281,12 +293,13 @@ type CreateOf<R, Meta, Root extends RootTypes> =
       : unknown
     : unknown;
 
-type UpdateOf<R, Meta, Root extends RootTypes> =
-  EntityOf<R, Meta, Root> extends infer E
-    ? Known<E> extends true
-      ? Partial<E>
-      : unknown
-    : unknown;
+type UpdateOf<R, Meta, Root extends RootTypes> = (
+  [InputOf<R>] extends [never] ? EntityOf<R, Meta, Root> : InputOf<R>
+) extends infer E
+  ? Known<E> extends true
+    ? Partial<E>
+    : unknown
+  : unknown;
 
 // ---------------------------------------------------------------------------------------------
 // File fields: reads keep the entity's `string` / `string[]`; eligible write inputs swap those
@@ -332,7 +345,7 @@ type WithFileInputs<Body, Names extends string> = [Names] extends [never]
 type FileFieldCandidates<E> = {
   [K in keyof E & string]-?: [NonNullable<E[K]>] extends [never]
     ? never
-    : [NonNullable<E[K]>] extends [string | readonly string[]]
+    : [NonNullable<E[K]>] extends [string | FileInput | readonly (string | FileInput)[]]
       ? K
       : never;
 }[keyof E & string];
@@ -430,6 +443,21 @@ type PaginationModeQuery<Query, Mode> = Mode extends "page" | "page?"
       ? Query & { offset?: number; pageSize?: number }
       : Query;
 
+/** What `extras` of a pagination object adds to the page. A mocked list has no such keys. */
+type ExtrasOf<R, P> = P extends { extras: infer S extends StandardSchemaV1 }
+  ? HasMock<R> extends true
+    ? Partial<InferSchemaOutput<S>>
+    : InferSchemaOutput<S>
+  : unknown;
+/** Extras of the configuration an operation paginates with: its own object, else the resource's. */
+type OpExtras<R, Op> = [Op] extends [never]
+  ? ExtrasOf<R, ResourcePaginationOf<R>>
+  : Op extends { pagination: infer P }
+    ? [P] extends [true | undefined]
+      ? ExtrasOf<R, ResourcePaginationOf<R>>
+      : ExtrasOf<R, P>
+    : ExtrasOf<R, ResourcePaginationOf<R>>;
+
 /** Normalized result for a strategy over items of type `Item`. */
 type ResultFor<Item, Mode> = Mode extends "page"
   ? PageResult<Item>
@@ -452,13 +480,19 @@ type WrapPaginated<Res, Mode> =
         : Res
     : Res;
 
-type ApplyOpPagination<Op, Mode> =
+type ApplyOpPagination<Op, Mode, Rt = never, Extras = unknown> =
   IsPagMode<Mode> extends true
     ? Omit<Op, "response" | "query"> & {
-        response: WrapPaginated<InferResponse<Op>, Mode>;
+        response: PagedResponse<InferResponse<Op>, Mode, Rt, Extras>;
         query: PaginationModeQuery<InferQuery<Op>, Mode>;
       }
     : Op;
+
+/** Page result of an operation: rows from `schema.item` when declared, plus the declared extras. */
+type PagedResponse<Res, Mode, Rt, Extras> = ([SchemaPart<Rt, "item">] extends [never]
+  ? WrapPaginated<Res, Mode>
+  : ResultFor<InferSchemaOutput<SchemaPart<Rt, "item">>, Mode>) &
+  Extras;
 
 /** Shared live/mock pagination contract (Part E26). */
 export type PaginatedListOf<R, Meta = unknown, Root extends RootTypes = RootTypes> =
@@ -477,8 +511,24 @@ export type PaginationQueryOf<R, Meta = unknown> = PaginationModeQuery<
 type FilterOf<R, Meta, Root extends RootTypes, Rt = never> = [SchemaPart<Rt, "query">] extends [
   never,
 ]
-  ? DefaultFilter<R, Meta, Root>
+  ? InfersQuery<Rt> extends true
+    ? EntityFilter<EntityOf<R, Meta, Root>>
+    : DefaultFilter<R, Meta, Root>
   : InferSchemaInput<SchemaPart<Rt, "query">>;
+/** `schema.query: "infer"`: entity fields with a comparable value, one or several of them (F-017). */
+type EntityFilter<E> =
+  Known<E> extends true
+    ? {
+        [
+          K in keyof E as [NonNullable<E[K]>] extends [string | number | boolean | Date] ? K : never
+        ]?: E[K] | readonly NonNullable<E[K]>[];
+      }
+    : QueryParams;
+type InfersQuery<Rt> = [Rt] extends [never]
+  ? false
+  : Rt extends { schema: { query: "infer" } }
+    ? true
+    : false;
 type DefaultFilter<R, Meta, Root extends RootTypes> =
   EntityOf<R, Meta, Root> extends infer E
     ? Known<E> extends true
@@ -573,12 +623,17 @@ export type FullPath<R, Name extends string, Op> =
       : ConcatPaths<Base, EffectivePath<Name, Op>>
     : EffectivePath<Name, Op>;
 
-type PathParamName<T extends string> = T extends `http://${infer Rest}` | `https://${infer Rest}`
+/** `\\:` is a literal colon, so what follows it is not a parameter. */
+type LiteralColons<T extends string> = T extends `${infer A}\\:${infer B}`
+  ? LiteralColons<`${A}/${B}`>
+  : T;
+type PathParamName<T extends string> = PathParamNameOf<LiteralColons<T>>;
+type PathParamNameOf<T extends string> = T extends `http://${infer Rest}` | `https://${infer Rest}`
   ? Rest extends `${string}/${infer Path}`
-    ? PathParamName<`/${Path}`>
+    ? PathParamNameOf<`/${Path}`>
     : never
   : T extends `${string}:${infer Param}/${infer Rest}`
-    ? Param | PathParamName<`/${Rest}`>
+    ? Param | PathParamNameOf<`/${Rest}`>
     : T extends `${string}:${infer Param}`
       ? Param
       : never;
@@ -634,6 +689,13 @@ type ParsedBuiltinResult<Name, T, Mode> = Name extends "exists"
 
 type AsParser<P> = [P] extends [never | undefined | false] ? never : { response: { parse: P } };
 
+/** The resource as a collection read sees it: `list.parse` stands in for the resource parser (F-012). */
+type ListScope<R, Name> = Name extends "getAll" | "getMany" | "findFirst" | "getBy"
+  ? R extends { list: { parse: infer P } }
+    ? { response: { parse: P } }
+    : R
+  : R;
+
 type InheritedParser<R, Op, Root extends RootTypes> = [Op] extends [never]
   ? InheritedParser<R, {}, Root>
   : [LayerParse<Op>] extends [never]
@@ -688,11 +750,32 @@ type HasBody<Name extends string, Op> = Op extends { hasBody: infer H }
         : false;
 type InferBody<Op> = Op extends { body: infer B } ? B : unknown;
 
-export type CallResult<Data, O> = [O] extends [undefined]
+/** `select`: the requested fields `K` of each record; the envelope and `null` stay. */
+type ProjectRecords<Data, K> = Data extends readonly (infer Item)[]
+  ? PickFields<Item, K>[]
+  : Data extends PaginatedResult
+    ? Omit<Data, "data"> & { data: PickFields<Data["data"][number], K>[] }
+    : PickFields<Data, K>;
+// Key remapping, not `Pick`: TypeScript then sees equal methods of a recursive entity as equal.
+type PickFields<T, K> = T extends null | undefined ? T : { [P in keyof T as Extract<P, K>]: T[P] };
+/** Field names `select` accepts for a result: those of its records. */
+type FieldsOf<Data> = Data extends readonly (infer Item)[]
+  ? Extract<keyof Item, string>
+  : Data extends PaginatedResult
+    ? Extract<keyof Data["data"][number], string>
+    : Data extends null
+      ? never
+      : Extract<keyof Data, string>;
+
+export type CallResult<Data, O, Full = Data> = [O] extends [undefined]
   ? Data
-  : O extends { full: true }
-    ? ApiResponse<Data>
-    : Data;
+  : O extends { select: readonly (infer K)[] }
+    ? O extends { full: true }
+      ? ApiResponse<ProjectRecords<Full, K>>
+      : ProjectRecords<Data, K>
+    : O extends { full: true }
+      ? ApiResponse<Full>
+      : Data;
 
 type MergeOp<Base, Override> = [Override] extends [never]
   ? Base
@@ -729,7 +812,7 @@ export type ResourceOpsOf<R> = R extends { operations: infer Ops }
 // ---------------------------------------------------------------------------------------------
 
 /** One validator of a runtime operation's `schema`; `never` when the operation does not declare it. */
-type SchemaPart<Op, K extends "body" | "query" | "response"> = Op extends {
+type SchemaPart<Op, K extends "body" | "query" | "item" | "response"> = Op extends {
   schema: infer S;
 }
   ? S extends { [P in K]: infer V }
@@ -750,9 +833,11 @@ type WithSchemaResponse<Base, S> = [S] extends [never]
   : Omit<Base, "response"> & { response: InferSchemaOutput<S & StandardSchemaV1> };
 
 /** Request side: body and query input come from the schemas (applied before pagination wraps the query). */
-type ApplySchemaRequest<Base, Rt> = Base extends (...args: never[]) => unknown
+type ApplySchemaRequest<Base, Rt, Entity = unknown> = Base extends (...args: never[]) => unknown
   ? Base
-  : WithSchemaQuery<WithSchemaBody<Base, SchemaPart<Rt, "body">>, SchemaPart<Rt, "query">>;
+  : InfersQuery<Rt> extends true
+    ? Omit<WithSchemaBody<Base, SchemaPart<Rt, "body">>, "query"> & { query: EntityFilter<Entity> }
+    : WithSchemaQuery<WithSchemaBody<Base, SchemaPart<Rt, "body">>, SchemaPart<Rt, "query">>;
 
 /**
  * Response side: applied after pagination wrapping, because a response schema validates the final
@@ -760,11 +845,26 @@ type ApplySchemaRequest<Base, Rt> = Base extends (...args: never[]) => unknown
  */
 type ApplySchemaResponse<Base, Rt> = Base extends (...args: never[]) => unknown
   ? Base
-  : WithSchemaResponse<Base, SchemaPart<Rt, "response">>;
+  : WithSchemaResponse<ApplyBulk<Base, Rt>, SchemaPart<Rt, "response">>;
+
+/** `bulk`: one entry per item of the response; `schema.item` types it (F-025). */
+type ApplyBulk<Base, Rt> = [Rt] extends [never]
+  ? Base
+  : Rt extends { bulk: BulkOptions }
+    ? Omit<Base, "response"> & {
+        response: BulkResult<
+          [SchemaPart<Rt, "item">] extends [never]
+            ? unknown
+            : InferSchemaOutput<SchemaPart<Rt, "item">>
+        >;
+      }
+    : Base;
 
 /** Query input of a request-style builtin that has no other query type. */
-type SchemaQueryOr<Rt, Fallback> = [SchemaPart<Rt, "query">] extends [never]
-  ? Fallback
+type SchemaQueryOr<Rt, Fallback, Entity = unknown> = [SchemaPart<Rt, "query">] extends [never]
+  ? InfersQuery<Rt> extends true
+    ? EntityFilter<Entity>
+    : Fallback
   : InferSchemaInput<SchemaPart<Rt, "query">>;
 
 // ---- operation selection (mirrors operation/expand.ts exactly) ----
@@ -898,14 +998,17 @@ type EffectiveOpDef<
                 >
               >
             >,
-            InheritedParser<R, RuntimeOperation<R, Name>, Root>,
+            InheritedParser<ListScope<R, Name>, RuntimeOperation<R, Name>, Root>,
             Name,
             GetAllPagination<R>,
             KeepEntitySchema<Name, R>
           >,
-          RuntimeOperation<R, Name>
+          RuntimeOperation<R, Name>,
+          EntityOf<R, Meta, Root>
         >,
-        GetAllPagination<R>
+        GetAllPagination<R>,
+        RuntimeOperation<R, Name>,
+        OpExtras<R, RuntimeOperation<R, Name>>
       >,
       RuntimeOperation<R, Name>
     >
@@ -926,12 +1029,13 @@ type EffectiveOpDef<
               >
             >
           >,
-          InheritedParser<R, RuntimeOperation<R, Name>, Root>,
+          InheritedParser<ListScope<R, Name>, RuntimeOperation<R, Name>, Root>,
           Name,
           undefined,
           KeepEntitySchema<Name, R>
         >,
-        RuntimeOperation<R, Name>
+        RuntimeOperation<R, Name>,
+        EntityOf<R, Meta, Root>
       >,
       RuntimeOperation<R, Name>
     >;
@@ -950,6 +1054,10 @@ type LookupValue<R, Meta, Root extends RootTypes, K extends string> =
       : string | number
     : string | number;
 
+type GetByOptions<R, Op, Params extends string> = RequestOptions<InferQuery<Op>> &
+  SelectOption<SelectFields<RuntimeOperation<R, "getBy">, InferResponse<Op>>> &
+  ([Params] extends [never] ? {} : { params: { [P in Params]: string | number } });
+
 type GetByCall<
   R,
   Meta,
@@ -958,17 +1066,16 @@ type GetByCall<
   Params extends string = Exclude<PathParamName<FullPath<R, "getBy", Op>>, "field" | "value">,
 > = <
   K extends LookupFieldOf<R, Meta, Root>,
-  O extends RequestOptions<InferQuery<Op>> &
-    ([Params] extends [never] ? {} : { params: { [P in Params]: string | number } }) =
-    RequestOptions<InferQuery<Op>> &
-      ([Params] extends [never] ? {} : { params: { [P in Params]: string | number } }),
+  O extends GetByOptions<R, Op, Params> = GetByOptions<R, Op, Params>,
 >(
   field: K,
   value: LookupValue<R, Meta, Root, NoInfer<K>>,
   ...options: [Params] extends [never]
     ? [options?: O & ForbiddenCallOptions]
     : [options: O & ForbiddenCallOptions]
-) => Promise<CallResult<InferResponse<Op>, O>>;
+) => Promise<
+  CallResult<InferResponse<Op>, O, FullResult<RuntimeOperation<R, "getBy">, InferResponse<Op>>>
+>;
 
 type SpecialResponse<Name extends string, R, Meta, Root extends RootTypes, Default> = [
   SchemaPart<RuntimeOperation<R, Name>, "response">,
@@ -979,7 +1086,7 @@ type SpecialResponse<Name extends string, R, Meta, Root extends RootTypes, Defau
           [RuntimeOperation<R, Name>] extends [never] ? {} : RuntimeOperation<R, Name>
         >
       >,
-      InheritedParser<R, RuntimeOperation<R, Name>, Root>,
+      InheritedParser<ListScope<R, Name>, RuntimeOperation<R, Name>, Root>,
       Name,
       OptInPagination<R, RuntimeOperation<R, Name>>,
       KeepEntitySchema<Name, R>
@@ -989,6 +1096,14 @@ type SpecialResponse<Name extends string, R, Meta, Root extends RootTypes, Defau
       : Res
     : Default
   : InferSchemaOutput<SchemaPart<RuntimeOperation<R, Name>, "response">>;
+
+type FindFirstResult<R, Meta, Root extends RootTypes> = SpecialResponse<
+  "findFirst",
+  R,
+  Meta,
+  Root,
+  PublicEntity<R, Meta, Root, "findFirst"> | null
+>;
 
 type SpecialClientFn<Name extends string, R, Meta, Root extends RootTypes> = Name extends "exists"
   ? CallWithOptions<
@@ -1024,14 +1139,18 @@ type SpecialClientFn<Name extends string, R, Meta, Root extends RootTypes> = Nam
           >
         >,
         PaginationModeQuery<
-          SchemaQueryOr<RuntimeOperation<R, "getMany">, QueryParams>,
+          SchemaQueryOr<RuntimeOperation<R, "getMany">, QueryParams, EntityOf<R, Meta, Root>>,
           OptInPagination<R, RuntimeOperation<R, "getMany">>
         >,
         [SchemaPart<RuntimeOperation<R, "getMany">, "response">] extends [never]
-          ? WrapPaginated<
-              SpecialResponse<"getMany", R, Meta, Root, PublicEntity<R, Meta, Root, "getMany">[]>,
-              OptInPagination<R, RuntimeOperation<R, "getMany">>
-            >
+          ? IsPagMode<OptInPagination<R, RuntimeOperation<R, "getMany">>> extends true
+            ? PagedResponse<
+                SpecialResponse<"getMany", R, Meta, Root, PublicEntity<R, Meta, Root, "getMany">[]>,
+                OptInPagination<R, RuntimeOperation<R, "getMany">>,
+                RuntimeOperation<R, "getMany">,
+                OpExtras<R, RuntimeOperation<R, "getMany">>
+              >
+            : SpecialResponse<"getMany", R, Meta, Root, PublicEntity<R, Meta, Root, "getMany">[]>
           : SpecialResponse<"getMany", R, Meta, Root, PublicEntity<R, Meta, Root, "getMany">[]>
       >
     : Name extends "findFirst"
@@ -1045,13 +1164,9 @@ type SpecialClientFn<Name extends string, R, Meta, Root extends RootTypes> = Nam
             >
           >,
           FilterOf<R, Meta, Root, RuntimeOperation<R, "findFirst">>,
-          SpecialResponse<
-            "findFirst",
-            R,
-            Meta,
-            Root,
-            PublicEntity<R, Meta, Root, "findFirst"> | null
-          >
+          FindFirstResult<R, Meta, Root>,
+          SelectFields<RuntimeOperation<R, "findFirst">, FindFirstResult<R, Meta, Root>>,
+          FullResult<RuntimeOperation<R, "findFirst">, FindFirstResult<R, Meta, Root>>
         >
       : Name extends "getBy"
         ? GetByCall<R, Meta, Root>
@@ -1059,12 +1174,17 @@ type SpecialClientFn<Name extends string, R, Meta, Root extends RootTypes> = Nam
 
 type BatchResult<Data, O> = [O] extends [undefined]
   ? Data
-  : O extends { full: true }
-    ? BatchResponse<Data>
-    : Data;
+  : O extends { select: readonly (infer K)[] }
+    ? O extends { full: true }
+      ? BatchResponse<ProjectRecords<Data, K>>
+      : ProjectRecords<Data, K>
+    : O extends { full: true }
+      ? BatchResponse<Data>
+      : Data;
 type BatchOptions<R, Meta, Root extends RootTypes, Query, Result> = OperationOptions<
   Query,
-  Result
+  Result,
+  SelectFields<RuntimeOperation<R, "getMany">, Result>
 > & {
   sortBy?: GetManySort<
     unknown extends EntityOf<R, Meta, Root>
@@ -1091,12 +1211,38 @@ type BatchCall<R, Meta, Root extends RootTypes, Params extends string, Query, Re
 /** Definition-only controls cannot be smuggled through inferred generic options. */
 type ForbiddenCallOptions = { responseType?: never; redirectOrigins?: never };
 
+/** With `notModified: "result"` a `{ full: true }` response may be a 304 without data (F-032). */
+type FullResult<Rt, Result> = [Rt] extends [never]
+  ? Result
+  : Rt extends { notModified: "result" }
+    ? Result | undefined
+    : Result;
+
+/** `select` (F-015): the fields a builtin entity read should return, `never` for other results. */
+type SelectOption<Fields extends string> = [Fields] extends [never]
+  ? { select?: never }
+  : { select?: readonly Fields[] };
+/** No projection when the result is not made of the entity: an explicit `schema.response`. */
+type SelectFields<Rt, Result> = [SchemaPart<Rt, "response">] extends [never]
+  ? unknown extends Result
+    ? never
+    : FieldsOf<Result>
+  : never;
+
 type SpecialName = "exists" | "getMany" | "findFirst" | "getBy";
 
 type ClientFnFor<Name extends AllBuiltinOpName, R, Meta, Root extends RootTypes> = [
   FnOf<RuntimeOperation<R, Name>>,
 ] extends [never]
-  ? BuiltinFn<Name, R, Meta, Root>
+  ? IsDeclared<RuntimeOperation<R, Name>> extends true
+    ? DeclaredCall<
+        R,
+        Meta,
+        Root,
+        SignatureName<Name, RuntimeOperation<R, Name>>,
+        RuntimeOperation<R, Name>
+      >
+    : BuiltinFn<Name, R, Meta, Root>
   : StripCtx<FnOf<RuntimeOperation<R, Name>>>;
 type BuiltinFn<
   Name extends AllBuiltinOpName,
@@ -1114,10 +1260,11 @@ type BuiltinFn<
         ? SpecialClientFn<Name, R, Meta, Root>
         : CustomCall<R, Name, EffectiveOpDef<Name, R, Meta, Root>>;
 
-type FirstPathParam<Path extends string> = Path extends
+type FirstPathParam<Path extends string> = FirstPathParamOf<LiteralColons<Path>>;
+type FirstPathParamOf<Path extends string> = Path extends
   `http://${infer Rest}` | `https://${infer Rest}`
   ? Rest extends `${string}/${infer Tail}`
-    ? FirstPathParam<`/${Tail}`>
+    ? FirstPathParamOf<`/${Tail}`>
     : never
   : Path extends `${string}:${infer Param}/${string}`
     ? Param
@@ -1125,20 +1272,33 @@ type FirstPathParam<Path extends string> = Path extends
       ? Param
       : never;
 
-type OperationOptions<Query, Result> = RequestOptions<Query> &
+type OperationOptions<Query, Result, Fields extends string = never> = RequestOptions<Query> &
+  SelectOption<Fields> &
   ([Result] extends [PaginatedResult]
     ? { pagination?: LogicalPaginationInput }
     : { pagination?: never });
 
-type CallWithOptions<Args extends unknown[], Params extends string, Query, Result> = [
-  Params,
-] extends [never]
-  ? <O extends OperationOptions<Query, Result> | undefined = undefined>(
-      ...args: [...Args, options?: (O | OperationOptions<Query, Result>) & ForbiddenCallOptions]
-    ) => Promise<CallResult<Result, O>>
-  : <O extends OperationOptions<Query, Result> & { params: { [K in Params]: string | number } }>(
+type CallWithOptions<
+  Args extends unknown[],
+  Params extends string,
+  Query,
+  Result,
+  Fields extends string = never,
+  Full = Result,
+> = [Params] extends [never]
+  ? <O extends OperationOptions<Query, Result, Fields> | undefined = undefined>(
+      ...args: [
+        ...Args,
+        options?: (O | OperationOptions<Query, Result, Fields>) & ForbiddenCallOptions,
+      ]
+    ) => Promise<CallResult<Result, O, Full>>
+  : <
+      O extends OperationOptions<Query, Result, Fields> & {
+        params: { [K in Params]: string | number };
+      },
+    >(
       ...args: [...Args, options: O & ForbiddenCallOptions]
-    ) => Promise<CallResult<Result, O>>;
+    ) => Promise<CallResult<Result, O, Full>>;
 
 type IdentityCall<
   Name extends "getById" | "delete",
@@ -1150,7 +1310,9 @@ type IdentityCall<
   [id: IdOf<R, Meta, Root>],
   Exclude<PathParamName<FullPath<R, Name, Op>>, FirstPathParam<EffectivePath<Name, Op>>>,
   InferQuery<Op>,
-  InferResponse<Op>
+  InferResponse<Op>,
+  Name extends "getById" ? SelectFields<RuntimeOperation<R, Name>, InferResponse<Op>> : never,
+  FullResult<RuntimeOperation<R, Name>, InferResponse<Op>>
 >;
 
 type IdentityMutationCall<
@@ -1168,34 +1330,61 @@ type IdentityMutationCall<
   InferResponse<Op>
 >;
 
+type ListOptions<R, Op> = OperationOptions<
+  InferQuery<Op>,
+  InferResponse<Op>,
+  SelectFields<RuntimeOperation<R, "getAll">, InferResponse<Op>>
+>;
 type ListCall<R, Meta, Root extends RootTypes, Op = EffectiveOpDef<"getAll", R, Meta, Root>> =
   HasBody<"getAll", Op> extends true
     ? PathParamName<FullPath<R, "getAll", Op>> extends never
-      ? <O extends OperationOptions<InferQuery<Op>, InferResponse<Op>> | undefined = undefined>(
+      ? <O extends ListOptions<R, Op> | undefined = undefined>(
           body: InferBody<Op>,
-          options?: (O | OperationOptions<InferQuery<Op>, InferResponse<Op>>) &
-            ForbiddenCallOptions,
-        ) => Promise<CallResult<InferResponse<Op>, O>>
+          options?: (O | ListOptions<R, Op>) & ForbiddenCallOptions,
+        ) => Promise<
+          CallResult<
+            InferResponse<Op>,
+            O,
+            FullResult<RuntimeOperation<R, "getAll">, InferResponse<Op>>
+          >
+        >
       : <
-          O extends OperationOptions<InferQuery<Op>, InferResponse<Op>> & {
+          O extends ListOptions<R, Op> & {
             params: PathParamsOf<FullPath<R, "getAll", Op>>;
           },
         >(
           body: InferBody<Op>,
           options: O & ForbiddenCallOptions,
-        ) => Promise<CallResult<InferResponse<Op>, O>>
+        ) => Promise<
+          CallResult<
+            InferResponse<Op>,
+            O,
+            FullResult<RuntimeOperation<R, "getAll">, InferResponse<Op>>
+          >
+        >
     : PathParamName<FullPath<R, "getAll", Op>> extends never
-      ? <O extends OperationOptions<InferQuery<Op>, InferResponse<Op>> | undefined = undefined>(
-          options?: (O | OperationOptions<InferQuery<Op>, InferResponse<Op>>) &
-            ForbiddenCallOptions,
-        ) => Promise<CallResult<InferResponse<Op>, O>>
+      ? <O extends ListOptions<R, Op> | undefined = undefined>(
+          options?: (O | ListOptions<R, Op>) & ForbiddenCallOptions,
+        ) => Promise<
+          CallResult<
+            InferResponse<Op>,
+            O,
+            FullResult<RuntimeOperation<R, "getAll">, InferResponse<Op>>
+          >
+        >
       : <
-          O extends OperationOptions<InferQuery<Op>, InferResponse<Op>> & {
+          O extends ListOptions<R, Op> & {
             params: PathParamsOf<FullPath<R, "getAll", Op>>;
           },
         >(
           options: O & ForbiddenCallOptions,
-        ) => Promise<CallResult<InferResponse<Op>, O>>;
+        ) => Promise<
+          CallResult<
+            InferResponse<Op>,
+            O,
+            FullResult<RuntimeOperation<R, "getAll">, InferResponse<Op>>
+          >
+        >;
 
 /** An operation-level `transforms.response` overrides resource and root for that operation's types. */
 type WithOpTransforms<R, Op> = [Op] extends [never]
@@ -1207,29 +1396,43 @@ type CustomOpName<R> = Exclude<keyof ResourceOpsOf<R>, AllBuiltinOpName>;
 type CustomClientFn<R, Meta, Root extends RootTypes, Name extends CustomOpName<R>> = [
   FnOf<ResourceOpsOf<R>[Name]>,
 ] extends [never]
-  ? CustomCall<
-      WithOpTransforms<R, ResourceOpsOf<R>[Name]>,
-      Extract<Name, string>,
-      ApplySchemaResponse<
-        ApplyOpPagination<
-          ApplySchemaRequest<
-            ApplyResponseParser<
-              ApplyResponseType<SanitizeRuntimeOp<ResourceOpsOf<R>[Name]>>,
-              InheritedParser<R, ResourceOpsOf<R>[Name], Root>
-            >,
-            ResourceOpsOf<R>[Name]
-          >,
-          OptInPagination<R, ResourceOpsOf<R>[Name]>
-        >,
-        ResourceOpsOf<R>[Name]
-      >
-    >
+  ? DeclaredCall<R, Meta, Root, Extract<Name, string>, ResourceOpsOf<R>[Name]>
   : StripCtx<FnOf<ResourceOpsOf<R>[Name]>>;
+
+/** `signature: "declared"`: an operation named like a builtin that is not one (F-007, F-022). */
+type IsDeclared<Op> = [Op] extends [never]
+  ? false
+  : Op extends { signature: "declared" }
+    ? true
+    : false;
+/** A name no convention knows for such an operation, so every builtin default falls away. */
+type SignatureName<Name, Op> = IsDeclared<Op> extends true ? `declared ${Name & string}` : Name;
+
+/** An operation typed only by its own definition. */
+type DeclaredCall<R, Meta, Root extends RootTypes, Name extends string, Op> = CustomCall<
+  WithOpTransforms<R, Op>,
+  Name,
+  ApplySchemaResponse<
+    ApplyOpPagination<
+      ApplySchemaRequest<
+        ApplyResponseParser<ApplyResponseType<SanitizeRuntimeOp<Op>>, InheritedParser<R, Op, Root>>,
+        Op,
+        EntityOf<R, Meta, Root>
+      >,
+      OptInPagination<R, Op>,
+      Op,
+      OpExtras<R, Op>
+    >,
+    Op
+  >,
+  Op
+>;
 
 type CustomCall<
   R,
   Name extends string,
   Op,
+  Rt = Op,
   Params extends string = PathParamName<FullPath<R, Name, Op>>,
 > = CallWithOptions<
   HasBody<Name, Op> extends true
@@ -1241,22 +1444,26 @@ type CustomCall<
     : [],
   Params,
   InferQuery<Op>,
-  InferResponse<Op>
+  InferResponse<Op>,
+  never,
+  FullResult<Rt, InferResponse<Op>>
 >;
 
 /** Classify builtins by convention, HTTP operations by method and function operations by kind. */
 export type OperationKindOf<R, Name> = Name extends keyof ResourceOpsOf<R>
-  ? ResourceOpsOf<R>[Name] extends { method: infer Method extends string }
-    ? RequiredKind<Method>
-    : Name extends AllBuiltinOpName
-      ? Conventions[Name]["access"]
-      : ResourceOpsOf<R>[Name] extends { kind: infer Kind extends "read" | "write" }
-        ? Kind
-        : ResourceOpsOf<R>[Name] extends (...args: never[]) => unknown
-          ? never
-          : ResourceOpsOf<R>[Name] extends { run: unknown }
+  ? ResourceOpsOf<R>[Name] extends { readOnly: true }
+    ? "read"
+    : ResourceOpsOf<R>[Name] extends { method: infer Method extends string }
+      ? RequiredKind<Method>
+      : SignatureName<Name, ResourceOpsOf<R>[Name]> extends AllBuiltinOpName
+        ? Conventions[Name & AllBuiltinOpName]["access"]
+        : ResourceOpsOf<R>[Name] extends { kind: infer Kind extends "read" | "write" }
+          ? Kind
+          : ResourceOpsOf<R>[Name] extends (...args: never[]) => unknown
             ? never
-            : "read"
+            : ResourceOpsOf<R>[Name] extends { run: unknown }
+              ? never
+              : "read"
   : Name extends AllBuiltinOpName
     ? Conventions[Name]["access"]
     : never;
@@ -1373,25 +1580,30 @@ type Exact<T, Shape> = {
 };
 
 type RequiredKind<M> = M extends "GET" | "HEAD" | "OPTIONS" ? "read" : "write";
-type ValidateMethodKind<Name, Op> = Op extends { method: infer Method extends string }
-  ? Op extends { kind: infer Kind }
-    ? Kind extends RequiredKind<Method>
-      ? unknown
-      : {
-          method: ConfigTypeError<`HTTP method "${Method}" requires kind "${RequiredKind<Method>}"`>;
-        }
+type ValidateMethodKind<Name, Op> = Op extends { readOnly: true }
+  ? Op extends { kind: "write" }
+    ? { kind: ConfigTypeError<"readOnly: true makes a read, so kind cannot be write"> }
     : unknown
-  : Name extends AllBuiltinOpName
-    ? unknown
-    : Op extends { kind: infer Kind }
-      ? Kind extends "write"
-        ? {
-            kind: ConfigTypeError<`custom operation "${Name & string}" defaults to GET, which requires kind "read"`>;
+  : Op extends { method: infer Method extends string }
+    ? Op extends { kind: infer Kind }
+      ? Kind extends RequiredKind<Method>
+        ? unknown
+        : {
+            method: ConfigTypeError<`HTTP method "${Method}" requires kind "${RequiredKind<Method>}"`>;
           }
-        : unknown
-      : unknown;
+      : unknown
+    : Name extends AllBuiltinOpName
+      ? unknown
+      : Op extends { kind: infer Kind }
+        ? Kind extends "write"
+          ? {
+              kind: ConfigTypeError<`custom operation "${Name & string}" defaults to GET, which requires kind "read"`>;
+            }
+          : unknown
+        : unknown;
 
-type EffectiveKind<Name, Op> = Op extends { method: infer Method extends string }
+type EffectiveKind<Name, Op> = Op extends { readOnly: true } ? "read" : MethodKind<Name, Op>;
+type MethodKind<Name, Op> = Op extends { method: infer Method extends string }
   ? RequiredKind<Method>
   : Name extends AllBuiltinOpName
     ? Conventions[Name]["access"]
@@ -1407,28 +1619,49 @@ type ValidateIdempotency<Name, Op> = Op extends { idempotency: infer I }
   : unknown;
 
 type ValidateDataFormat<Name, Op> = Op extends { dataFormat: unknown }
-  ? [EffectiveKind<Name, Op>] extends ["write"]
+  ? [MethodKind<Name, Op>] extends ["write"]
     ? unknown
     : { dataFormat: ConfigTypeError<`dataFormat is only for write operations`> }
   : unknown;
+
+type IsUnion<T, U = T> = [T] extends [never]
+  ? false
+  : T extends unknown
+    ? [U] extends [T]
+      ? false
+      : true
+    : never;
+type StrategyName<Mode> = Mode extends `${infer S extends PaginationStrategy}?` ? S : Mode;
+/**
+ * `true` when the type no longer says which strategy the configuration uses (a variable annotated as
+ * `ResourcePagination`, F-014). The result type would be wrong, so such a configuration is refused.
+ */
+type StrategyLost<P> = [Extract<P, object>] extends [never]
+  ? IsUnion<StrategyName<Exclude<PaginationModeOf<P>, undefined>>>
+  : undefined extends PaginationModeOf<Extract<P, object>>
+    ? true
+    : IsUnion<StrategyName<Exclude<PaginationModeOf<P>, undefined>>>;
+type StrategyLostError =
+  ConfigTypeError<`the pagination strategy is not a literal type, so the result type cannot be inferred; write the configuration inline or declare it with "as const satisfies ResourcePagination"`>;
+type PaginationSetting<P, Key extends string> = [P] extends [ResourcePagination | undefined]
+  ? true extends StrategyLost<P>
+    ? { [K in Key]: StrategyLostError }
+    : unknown
+  : { [K in Key]: ConfigTypeError<`invalid pagination setting`> };
 
 type ValidateOpPagination<Name, Op> = Op extends { pagination: infer P }
   ? [P] extends [undefined]
     ? unknown
     : Name extends AllBuiltinOpName
       ? Name extends "getAll" | "getMany"
-        ? [P] extends [ResourcePagination | undefined]
-          ? unknown
-          : { pagination: ConfigTypeError<`invalid pagination setting`> }
+        ? PaginationSetting<P, "pagination">
         : {
             pagination: ConfigTypeError<`pagination is only supported on list operations (getAll, getMany, or custom declarative operations)`>;
           }
-      : [P] extends [ResourcePagination | undefined]
-        ? unknown
-        : { pagination: ConfigTypeError<`invalid pagination setting`> }
+      : PaginationSetting<P, "pagination">
   : unknown;
 
-type SchemaFields = "body" | "query" | "response";
+type SchemaFields = "body" | "query" | "item" | "response";
 
 type ErrorStatusMapKey = `${number}` | number | "3XX" | "4XX" | "5XX" | "default";
 
@@ -1454,9 +1687,10 @@ type ValidateOpSchema<Name, Op> = Op extends { schema: infer S }
           schema: {
             [
               K in Exclude<keyof S, SchemaFields | "error" | "entity">
-            ]: ConfigTypeError<`Unknown schema key "${K & string}". Use { body?, query?, response?, error?, entity? }`>;
+            ]: ConfigTypeError<`Unknown schema key "${K & string}". Use { body?, query?, item?, response?, error?, entity? }`>;
           } & {
-            [K in Extract<keyof S, SchemaFields>]: S[K] extends StandardSchemaV1
+            [K in Extract<keyof S, SchemaFields>]: S[K] extends
+              StandardSchemaV1 | (K extends "query" ? "infer" : never)
               ? unknown
               : ConfigTypeError<"Expected a Standard Schema V1-compatible validator">;
           };
@@ -1482,7 +1716,7 @@ type ValidateOpSchema<Name, Op> = Op extends { schema: infer S }
               : { schema: { body: ConfigTypeError<"this operation has no request body"> } }
             : unknown)
       : {
-          schema: ConfigTypeError<"schema must be an object { body?, query?, response?, error?, entity? }">;
+          schema: ConfigTypeError<"schema must be an object { body?, query?, item?, response?, error?, entity? }">;
         }
   : unknown;
 
@@ -1491,9 +1725,7 @@ type ValidateResourcePagination<R> = R extends { pagination: unknown }
       pagination: ConfigTypeError<`renamed to paginationConfig; operation pagination stays the on/off switch`>;
     }
   : R extends { paginationConfig: infer P }
-    ? [P] extends [ResourcePagination | undefined]
-      ? unknown
-      : { paginationConfig: ConfigTypeError<`invalid pagination setting`> }
+    ? PaginationSetting<P, "paginationConfig">
     : unknown;
 
 type ValidateOperation<Name, Op> = Op extends (...args: never[]) => unknown
@@ -1508,13 +1740,20 @@ type ValidateOperation<Name, Op> = Op extends (...args: never[]) => unknown
       : ValidateOperationShape<Name, Op>
     : ValidateOperationShape<Name, Op>;
 
+type ValidateRequestTransform<R> = R extends { keys: unknown }
+  ? ValidateTransformRule<R>
+  : R extends { query: unknown } | { body: unknown }
+    ? Exact<R, { query: unknown; body: unknown }> & {
+        [K in keyof R & ("query" | "body")]: ValidateTransformRule<R[K]>;
+      }
+    : ValidateTransformRule<R>;
 type ValidateTransformRule<R> = [R] extends [false | undefined]
   ? unknown
   : R extends object
     ? Exact<R, KeyTransformConfig>
     : ConfigTypeError<"Expected { keys, exclude?, preserve?, maxDepth? } or false">;
 type ValidateTransformsConfig<T> = Exact<T, { request: unknown; response: unknown }> &
-  (T extends { request: infer Req } ? { request: ValidateTransformRule<Req> } : unknown) &
+  (T extends { request: infer Req } ? { request: ValidateRequestTransform<Req> } : unknown) &
   (T extends { response: infer Res } ? { response: ValidateTransformRule<Res> } : unknown);
 type ValidateResponseOptions<Resp> = Resp extends object
   ? Exact<Resp, { unwrap: unknown; parse: unknown; validate: unknown }>
@@ -1538,7 +1777,7 @@ type ValidateMiddlewareHooks<M> = [M] extends [undefined]
       : ConfigTypeError<"middleware must be an object { onRequest?, onAttempt?, onAttemptResponse?, onResponse?, onError? }">;
 
 type ValidateOperationShape<Name, Op> = Op extends { run: unknown }
-  ? Exact<Op, { kind: unknown; run: unknown; presigned?: unknown }> &
+  ? Exact<Op, { kind: unknown; run: unknown; presigned?: unknown; readOnly?: unknown }> &
       (Name extends AllBuiltinOpName
         ? unknown
         : Op extends { kind: "read" | "write" }
@@ -1648,12 +1887,12 @@ type MockMatchesMeta<M, Meta> = unknown extends Meta
  * (also gives autocomplete). Object form: same keys, options checked exactly. An entity that is not
  * known (no metadata / untyped mock) cannot be checked.
  */
-type ValidateFileFields<F, E> =
+type ValidateFileFields<F, E, InputNames extends string> =
   Known<E> extends true
     ? F extends readonly unknown[]
-      ? readonly FileFieldCandidates<E>[]
+      ? readonly (FileFieldCandidates<E> | InputNames)[]
       : {
-          [K in keyof F]: K extends FileFieldCandidates<E>
+          [K in keyof F]: K extends FileFieldCandidates<E> | InputNames
             ? Exact<F[K], FileFieldOptions> & FileFieldOptions
             : ConfigTypeError<`"${K & string}" is not a string or string[] field of the entity`>;
         }
@@ -1685,7 +1924,8 @@ type ValidateTransfer<Name, Op, R> = Op extends { transfer: { source: infer S } 
   : unknown;
 
 type ValidateOperationMap<Ops, R> = {
-  [O in keyof Ops]: ValidateOperation<O, Ops[O]> & ValidateTransfer<O, Ops[O], R>;
+  [O in keyof Ops]: ValidateOperation<SignatureName<O, Ops[O]>, Ops[O]> &
+    ValidateTransfer<SignatureName<O, Ops[O]>, Ops[O], R>;
 };
 
 type ValidateOperations<Ops, R> = Ops extends string | readonly unknown[]
@@ -1728,7 +1968,13 @@ type ValidateResource<R, Meta, Root extends RootTypes> = Exact<R, ResourceDefini
   (R extends { mock: infer M } ? { mock: ValidateMock<M, Meta> } : unknown) &
   MockIdKeyConflict<R> &
   (R extends { fileFields: infer F }
-    ? { fileFields: ValidateFileFields<F, EntityOf<R, Meta, Root>> }
+    ? {
+        fileFields: ValidateFileFields<
+          F,
+          EntityOf<R, Meta, Root>,
+          [InputOf<R>] extends [never] ? never : FileFieldCandidates<InputOf<R>>
+        >;
+      }
     : unknown) &
   (R extends { transforms: infer T } ? { transforms: ValidateTransformsConfig<T> } : unknown) &
   (R extends { response: infer Resp } ? { response: ValidateResponseOptions<Resp> } : unknown) &
@@ -1863,7 +2109,7 @@ type ValidateEntitySchema<R, Meta, Root extends RootTypes> = [SchemaOut<R>] exte
 
 type ValidateResourceSchemaBlock<R> = R extends { schema: infer S }
   ? S extends object
-    ? Exact<S, { response?: unknown; error?: unknown }> &
+    ? Exact<S, { input?: unknown; response?: unknown; error?: unknown }> &
         (S extends { body: unknown }
           ? {
               body: ConfigTypeError<"resource schemas do not accept body. Declare schema.body on the operation.">;
@@ -1881,8 +2127,13 @@ type ValidateResourceSchemaBlock<R> = R extends { schema: infer S }
               ? unknown
               : { response: ConfigTypeError<"Expected a Standard Schema V1-compatible validator"> }
           : unknown) &
+        (S extends { input: infer Input }
+          ? [Input] extends [StandardSchemaV1 | undefined]
+            ? unknown
+            : { input: ConfigTypeError<"Expected a Standard Schema V1-compatible validator"> }
+          : unknown) &
         (S extends { error: infer Err }
-          ? [Err] extends [undefined]
+          ? [Err] extends [undefined | false]
             ? unknown
             : ErrorSchemaConfig<Err> extends true
               ? unknown
@@ -1890,7 +2141,7 @@ type ValidateResourceSchemaBlock<R> = R extends { schema: infer S }
                   error: ConfigTypeError<"Expected a Standard Schema V1-compatible validator or a status map of validators">;
                 }
           : unknown)
-    : { schema: ConfigTypeError<"schema must be { response?, error? }"> }
+    : { schema: ConfigTypeError<"schema must be { input?, response?, error? }"> }
   : unknown;
 
 type ResponseKnown<Op> = Op extends (...args: never[]) => infer R
@@ -1901,7 +2152,7 @@ type ResponseKnown<Op> = Op extends (...args: never[]) => infer R
     ? unknown extends Awaited<R>
       ? false
       : true
-    : Op extends { schema: { response: StandardSchemaV1 } }
+    : Op extends { schema: { response: StandardSchemaV1 } | { item: StandardSchemaV1 } }
       ? true
       : Op extends { responseType: "text" | "blob" | "arrayBuffer" | "stream" | "auto" }
         ? true
@@ -1911,15 +2162,16 @@ type ResponseKnown<Op> = Op extends (...args: never[]) => infer R
             : true
           : false;
 
-type StrictOp<K, Op> = K extends AllBuiltinOpName
-  ? unknown
-  : Op extends false
+type StrictOp<K, Op> =
+  SignatureName<K, Op> extends AllBuiltinOpName
     ? unknown
-    : ResponseKnown<Op> extends true
+    : Op extends false
       ? unknown
-      : {
-          "apixa config error": `strict mode requires a known response type for "${K & string}". Add schema.response, a responseType, a typed response.parse, or a typed function.`;
-        };
+      : ResponseKnown<Op> extends true
+        ? unknown
+        : {
+            "apixa config error": `strict mode requires a known response type for "${K & string}". Add schema.response, a responseType, a typed response.parse, or a typed function.`;
+          };
 
 type StrictMode<R, Root extends RootTypes> = R extends {
   settings: { validation: { strict: infer S extends boolean } };

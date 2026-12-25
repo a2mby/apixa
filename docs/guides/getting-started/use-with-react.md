@@ -29,6 +29,51 @@ Wrap the tree in `ApixaProvider`, or keep TanStack's `QueryClientProvider`. The 
 
 Server prefetch uses a new `QueryClient` per request from `apixa/react/advanced`: `prefetchResourceQuery`, then `dehydrate`, then `ApixaHydrationBoundary` from `apixa/react`.
 
+## When the user changes
+
+Pass the user or tenant id as `identity`. When it changes, the cache is cleared, running reads are cancelled and the tree below is mounted again. Without it, the next user on the same page can see the rows of the previous one.
+
+```tsx
+import { ApixaProvider } from "apixa/react";
+import type { ReactNode } from "react";
+
+export function Providers({ userId, children }: { userId: string | null; children: ReactNode }) {
+  return <ApixaProvider identity={userId}>{children}</ApixaProvider>;
+}
+```
+
+Give the id on the first render. A later change from `null` to an id clears hydrated data too. Local component state below the provider is lost on a change. With your own `client`, that client is cleared but stays in use: a callback of a mutation that is still running, or a component React has not replaced yet, can still write to it. When users switch on the same page, let the provider create the client, or pass a new `client` together with the new `identity`.
+
+## Personal data
+
+`sensitive: true` keeps the arguments out of the query key and the result out of `dehydrate()`:
+
+```ts
+import { defineApi } from "apixa";
+import { useResourceQuery } from "apixa/react";
+
+const api = defineApi<{ patients: { id: string; name: string } }>()({
+  baseURL: "https://api.example.com",
+  resources: { patients: { path: "/patients" } },
+});
+
+export const usePatient = (recordNumber: string) =>
+  useResourceQuery(api.patients, {
+    queryKey: ["patients"],
+    operation: "getById",
+    args: [recordNumber],
+    sensitive: true,
+  });
+```
+
+The key shows an opaque value that is different in every tab, so the browser fetches the entry itself. `queryKey` and `scope` are used as given. The data still is in memory. Only `dehydrate` from `apixa/react/advanced` leaves the entry out: TanStack's own `dehydrate`, and a persister that uses it, do not know the option.
+
+## Nested resources, server errors and reads by POST
+
+- A list under a parent takes `params` beside `query`: `useResourceQuery(api.comments, { queryKey: ["comments"], params: { postId }, query: { page: 1 } })`. In infinite mode use `infinite.args`.
+- `prefetchResourceQuery(client, api.posts, options, { throwOnError: true })` rejects when the read fails, so a Server Component can call `notFound()`. By default the failure is swallowed and the browser fetches again.
+- An operation with `readOnly: true` is a query even if its method is `POST`. Its body is part of the key.
+
 If `@tanstack/react-query` is missing, `useResourceQuery`, `useResource`, and `useResourceMutation` lose inference and type their result as `ApixaMissingPeer_Install_tanstack_react_query`.
 
 Entry points and peers: [Install and choose an entry point](./install-apixa.md). Hook options, keys, and files: [React package README](../../../packages/react/README.md). Pagination inputs: [Pagination](../features/pagination.md).

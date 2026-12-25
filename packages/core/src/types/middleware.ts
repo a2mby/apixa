@@ -35,9 +35,10 @@ export interface AttemptResponseContext extends AttemptContext {
   response: { status: number; headers: Headers; data: unknown };
   /**
    * Ask for one more attempt after this response, for example after refreshing an expired token
-   * on a `401`. Granted at most once per logical call, never for a non-replayable body, and never
-   * for a `POST` / `PATCH` that is neither listed in the retry policy nor sent with an
-   * idempotency key. When it is not granted the response is handled as usual.
+   * on a `401`. Granted at most once per logical call and never for a non-replayable body. After a
+   * `401` every method is granted: the server refused the request, so it had no effect. After any
+   * other status a `POST` / `PATCH` is only granted when the operation sets `safeToRetry: true`, the
+   * retry policy lists the method, or an idempotency key was sent. When it is not granted the response is handled as usual.
    */
   retry(): void;
 }

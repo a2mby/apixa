@@ -152,8 +152,8 @@ describe("file handling over contract-style operations", () => {
 });
 
 describe("authentication: described by the contract, executed by application code", () => {
-  it("Core has no declarative auth keys (the generator keeps security in a sidecar, never in config)", () => {
-    for (const key of ["auth", "security", "securitySchemes"]) {
+  it("Core takes no OpenAPI security keys (the generator keeps security in a sidecar, never in config)", () => {
+    for (const key of ["security", "securitySchemes"]) {
       expect(() =>
         defineApi({ baseURL: "https://x.dev", [key]: {}, resources: {} } as never),
       ).toThrow(/unknown option/);

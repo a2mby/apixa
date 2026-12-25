@@ -11,7 +11,7 @@ export interface PreparedSchemas {
 }
 
 /** How a resource entity schema applies to one builtin. */
-export type EntitySchemaMode = "entity" | "nullable" | "list";
+export type EntitySchemaMode = "entity" | "nullable" | "list" | "bulk";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -31,6 +31,13 @@ export async function applyEntitySchema(
 ): Promise<unknown> {
   if (mode === "nullable" && (data === null || data === undefined)) return data;
   if (mode === "entity" || mode === "nullable") return validateAsync(schema, data, site);
+  if (mode === "bulk") {
+    if (!isRecord(data) || !Array.isArray(data.items)) return data;
+    const items = [];
+    for (const entry of data.items)
+      items.push({ ...entry, item: await validateAsync(schema, entry.item, site) });
+    return { ...data, items };
+  }
   if (paginated && isRecord(data) && Array.isArray(data.data)) {
     const items = [];
     for (const item of data.data) items.push(await validateAsync(schema, item, site));

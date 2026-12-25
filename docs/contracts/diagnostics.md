@@ -460,3 +460,4 @@ Only `generate` raises these, because only `generate` runs the tools: `validate`
 | `APX314` | a response type other than JSON is not exported                                                     |
 | `APX315` | a resource with file fields sends multipart bodies, which are not exported (Q-8)                    |
 | `APX316` | an array query parameter uses a query array format other than repeat, which a contract cannot state |
+| `APX317` | a bulk operation: its per-item result is not described by a schema, so it is not exported           |

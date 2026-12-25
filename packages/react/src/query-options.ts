@@ -14,10 +14,10 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 import { prepareOperationQuery, SchemaValidationError } from "@apixa/core";
-import { createResourceKeys } from "./keys.js";
 import {
   assertNoFullResponse,
   checkQueryKeyOwner,
+  createResourceKeys,
   describeOperations,
   isPlainObject,
   type OperationInfo,
@@ -40,6 +40,12 @@ export type ResourceQueryNativeOptions<TRaw, TSelected = TRaw> = Omit<
   queryKey: QueryKey;
   /** Optional environment or tenant prefix. */
   scope?: QueryKey;
+  /**
+   * For personal data. The key holds an opaque value instead of the arguments, so ids and filters do not
+   * show in devtools, and `dehydrate()` leaves the entry out of the page. The entry is fetched again in the
+   * browser. `queryKey` and `scope` are used as given.
+   */
+  sensitive?: boolean;
 };
 
 type Arguments<R, N extends keyof R> =
@@ -63,15 +69,28 @@ type OptionalArguments<R, N extends keyof R> =
     ? { args?: QueryArguments<R, N>; keyParts?: QueryKey } | ArgumentSelection<R, N>
     : ArgumentSelection<R, N>;
 
+/** `params` and `query` of `getAll`'s options, required when the operation requires them. */
+type ListShorthand<R extends { getAll: AsyncFn }> =
+  NonNullable<OperationParameters<R, "getAll">[0]> extends infer O
+    ? O extends { params: unknown }
+      ? { args?: undefined; keyParts?: QueryKey } & Pick<O, Extract<keyof O, "params" | "query">>
+      : never
+    : never;
+
 export type DefaultResourceQueryOptions<
   R extends { getAll: AsyncFn },
   TSelected = OperationReturn<R, "getAll">,
 > = ResourceQueryNativeOptions<OperationReturn<R, "getAll">, TSelected> &
-  OptionalArguments<R, "getAll"> & {
-    operation?: undefined;
-    /** Compatibility shorthand for the ordinary `getAll({ query })` call. */
-    query?: InferListQuery<R>;
-  };
+  (
+    | (OptionalArguments<R, "getAll"> & {
+        operation?: undefined;
+        /** Compatibility shorthand for the ordinary `getAll({ query })` call. */
+        query?: InferListQuery<R>;
+        params?: undefined;
+      })
+    /** A nested resource: `params` and `query` are the options of `getAll({ params, query })`. */
+    | (ListShorthand<R> & { operation?: undefined })
+  );
 
 export type ExplicitResourceQueryOptions<
   R,
@@ -137,7 +156,7 @@ export function buildResourceQueryOptions(
   options: RuntimeQueryOptions,
 ): GeneratedQueryOptions<unknown> {
   if (Object.prototype.hasOwnProperty.call(options, "readOperations")) {
-    throw new Error('readOperations was removed; declare kind: "read" on the Core operation.');
+    throw new Error("readOperations was removed; declare readOnly: true on the Core operation.");
   }
   const {
     queryKey,
@@ -146,6 +165,8 @@ export function buildResourceQueryOptions(
     args,
     keyParts,
     query,
+    params,
+    sensitive,
     ...nativeOptions
   } = options;
   if (!Array.isArray(queryKey) || queryKey.length === 0) {
@@ -157,21 +178,30 @@ export function buildResourceQueryOptions(
   }
   const info = describeOperations(resource).get(operation)!;
   if (info.kind !== "read") {
-    throw new Error(`Operation ${operation} is not a read; declare kind: "read" in Core.`);
+    throw new Error(`Operation ${operation} is not a read; declare readOnly: true in Core.`);
   }
+  // `signature: "declared"` keeps the name only: such a `getById` has no identifier argument.
+  const isDetail = operation === "getById" && info.builtin;
   if (typeof args === "function" && keyParts === undefined) {
     throw new Error("Argument-builder queries require keyParts.");
   }
   if (query !== undefined && args !== undefined) {
     throw new Error("Use either query or args for getAll; combining them is ambiguous.");
   }
+  if (params !== undefined && (args !== undefined || operation !== "getAll")) {
+    throw new Error("params is the shorthand of getAll; put it in args for another call.");
+  }
+  const shorthand = {
+    ...(params === undefined ? {} : { params }),
+    ...(query === undefined ? {} : { query }),
+  };
   const declaredArgs = Array.isArray(args)
     ? args
-    : query === undefined
+    : query === undefined && params === undefined
       ? undefined
       : info.optionsIndex === null
-        ? [{ query }]
-        : withOptions([], info, { query });
+        ? [shorthand]
+        : withOptions([], info, shorthand);
   if (declaredArgs) assertNoFullResponse(declaredArgs, info);
   // An operation with a `schema.query` sends the parsed query, so the cache key and the call use it too.
   const staticArgs = declaredArgs
@@ -182,11 +212,14 @@ export function buildResourceQueryOptions(
   if (keyParts !== undefined) guardKeyParts(keyParts, presignedUrlIn(staticArgs, info));
 
   checkQueryKeyOwner(resource, queryKey, scope);
-  const keys = createResourceKeys({ queryKey, scope });
+  const keys = createResourceKeys({ queryKey, scope, sensitive });
   const identity = keyParts ?? normalizeIdentity(staticArgs ?? [], info);
   let generatedKey: QueryKey;
   if (operation === "getAll") {
-    const listQuery = query !== undefined ? (preparedQuery ?? query) : listQueryOf(identity, info);
+    const listQuery =
+      query !== undefined && params === undefined
+        ? (preparedQuery ?? query)
+        : listQueryOf(identity, info);
     generatedKey =
       keyParts !== undefined
         ? keys.list(keyParts)
@@ -195,14 +228,14 @@ export function buildResourceQueryOptions(
           : listQuery !== undefined
             ? keys.list(listQuery)
             : keys.list(identity);
-  } else if (operation === "getById") {
-    generatedKey = [...keys.detail(identity[0]), ...identity.slice(1)];
+  } else if (isDetail) {
+    generatedKey = keys.detail(identity[0], identity.slice(1));
   } else {
     generatedKey = keys.operation(operation, identity);
   }
 
   const missingDetailId =
-    operation === "getById" && typeof args !== "function" && missingIdentifier(staticArgs?.[0]);
+    isDetail && typeof args !== "function" && missingIdentifier(staticArgs?.[0]);
   const enabled = missingDetailId ? false : nativeOptions.enabled;
 
   return queryOptions({
@@ -211,7 +244,7 @@ export function buildResourceQueryOptions(
     queryKey: generatedKey,
     queryFn: (context) => {
       const callArgs = typeof args === "function" ? args(context) : (staticArgs ?? []);
-      if (operation === "getById" && missingIdentifier(callArgs[0])) {
+      if (isDetail && missingIdentifier(callArgs[0])) {
         throw new Error("getById requires a valid identifier.");
       }
       assertNoFullResponse(callArgs, info);
@@ -229,6 +262,7 @@ export type RuntimeQueryOptions = ResourceQueryNativeOptions<unknown> & {
   args?: readonly unknown[] | ((context: QueryFunctionContext) => readonly unknown[]);
   keyParts?: QueryKey;
   query?: unknown;
+  params?: unknown;
 };
 
 /** A signal that aborts when any of the given signals does (`AbortSignal.any` where available). */
@@ -517,6 +551,8 @@ export type ResourceInfiniteQueryOptions<
   /** Resource root, shared with the other hooks. */
   queryKey: QueryKey;
   scope?: QueryKey;
+  /** For personal data: an opaque key, left out by `dehydrate()`. */
+  sensitive?: boolean;
   /** The read that loads one page. Default `getAll`. */
   operation?: N;
   /**
@@ -578,11 +614,21 @@ export function buildResourceInfiniteQueryOptions(
   resource: object,
   options: RuntimeInfiniteQueryOptions,
 ): GeneratedInfiniteQueryOptions<unknown, unknown, unknown> {
-  const { queryKey, scope, operation = "getAll", keyParts, infinite, ...nativeOptions } = options;
-  for (const removed of ["args", "query"] as const) {
+  const {
+    queryKey,
+    scope,
+    sensitive,
+    operation = "getAll",
+    keyParts,
+    infinite,
+    ...nativeOptions
+  } = options;
+  for (const removed of ["args", "query", "params"] as const) {
     if (Object.prototype.hasOwnProperty.call(options, removed)) {
       throw new Error(
-        `Infinite queries take ${removed} inside infinite: { ${removed}: (pageParam) => … }.`,
+        removed === "params"
+          ? "Infinite queries take params inside infinite: { args: (pageParam) => [{ params, query }] }."
+          : `Infinite queries take ${removed} inside infinite: { ${removed}: (pageParam) => … }.`,
       );
     }
   }
@@ -605,7 +651,7 @@ export function buildResourceInfiniteQueryOptions(
   if (typeof run !== "function") throw new Error(`Resource has no ${operation} operation.`);
   const info = describeOperations(resource).get(operation)!;
   if (info.kind !== "read") {
-    throw new Error(`Operation ${operation} is not a read; declare kind: "read" in Core.`);
+    throw new Error(`Operation ${operation} is not a read; declare readOnly: true in Core.`);
   }
   if (infinite.query !== undefined && info.optionsIndex !== 0) {
     if (info.optionsIndex === null && operation !== "getAll") {
@@ -622,7 +668,7 @@ export function buildResourceInfiniteQueryOptions(
   // Page arguments are a function. Do not call them just to look for a signed URL.
   if (keyParts !== undefined) guardKeyParts(keyParts);
   checkQueryKeyOwner(resource, queryKey, scope);
-  const keys = createResourceKeys({ queryKey, scope });
+  const keys = createResourceKeys({ queryKey, scope, sensitive });
   const { query: pageQuery, args: pageArgs, initialPageParam, maxPages } = infinite;
 
   return infiniteQueryOptions({
@@ -655,6 +701,14 @@ export function buildResourceInfiniteQueryOptions(
   } as never) as unknown as GeneratedInfiniteQueryOptions<unknown, unknown, unknown>;
 }
 
+export type PrefetchResourceOptions = {
+  /**
+   * Reject when the read fails (`fetchQuery`), so a Server Component can call `notFound()`. By default the
+   * failure is swallowed like in TanStack's `prefetchQuery`, and the browser fetches again.
+   */
+  throwOnError?: boolean;
+};
+
 /**
  * Server-safe prefetch (no React): `queryClient.prefetchQuery` with exactly the key and function
  * `useResourceQuery` uses for the same options. Use a request-scoped QueryClient on the server.
@@ -663,18 +717,24 @@ export function prefetchResourceQuery<R, const N extends QueryOperationName<R>>(
   client: QueryClient,
   resource: R,
   options: { operation: N } & ExplicitResourceQueryOptions<R, NoInfer<N>>,
+  prefetch?: PrefetchResourceOptions,
 ): Promise<void>;
 export function prefetchResourceQuery<R extends { getAll: AsyncFn }>(
   client: QueryClient,
   resource: R,
   options: DefaultResourceQueryOptions<R>,
+  prefetch?: PrefetchResourceOptions,
 ): Promise<void>;
 export function prefetchResourceQuery(
   client: QueryClient,
   resource: object,
   options: RuntimeQueryOptions,
+  prefetch?: PrefetchResourceOptions,
 ): Promise<void> {
-  return client.prefetchQuery(buildResourceQueryOptions(resource, options));
+  const built = buildResourceQueryOptions(resource, options);
+  return prefetch?.throwOnError
+    ? client.fetchQuery(built).then(() => undefined)
+    : client.prefetchQuery(built);
 }
 
 /** Server-safe `prefetchInfiniteQuery` for the infinite mode of `useResourceQuery`. */
@@ -689,10 +749,14 @@ export function prefetchResourceInfiniteQuery<
     /** Pages to prefetch (native `pages`). Default 1. */
     pages?: number;
   },
+  prefetch?: PrefetchResourceOptions,
 ): Promise<void> {
   const { pages, ...rest } = options as RuntimeInfiniteQueryOptions & { pages?: number };
-  return client.prefetchInfiniteQuery({
+  const built = {
     ...(buildResourceInfiniteQueryOptions(resource as object, rest) as object),
     ...(pages === undefined ? {} : { pages }),
-  } as never);
+  } as never;
+  return prefetch?.throwOnError
+    ? client.fetchInfiniteQuery(built).then(() => undefined)
+    : client.prefetchInfiniteQuery(built);
 }

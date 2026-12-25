@@ -39,5 +39,8 @@ Filesystem helpers live only at `apixa/mocking/node` and need Node.js >=22. Pass
 to `loadDataset` or `listDatasets` to read your own directory of `meta.json` and `data.json` files.
 Browser-safe entries contain bundled lazy records and do not import filesystem helpers.
 
+For a small bundle, import `defineApi` from `apixa/lite` and add only the plugins you use (implemented in v3.9.0, not
+released). See [A smaller client](../../public-api.md#a-smaller-client-apixalite).
+
 There are no separate scoped packages to install. All public entry points and their types ship
 inside the one `apixa` tarball; private workspace names are solely for repository development.

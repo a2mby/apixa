@@ -357,8 +357,9 @@ export function walkSchema(
 export const operationName = (hint: Obj | undefined, operationId: string): string =>
   hint?.builtin ?? mangle(hint?.name ?? operationId) ?? operationId;
 
-/** `{id}` -> `:id` (Core's path syntax). */
-export const toCorePath = (p: string): string => p.replace(/\{([A-Za-z0-9_]+)\}/g, ":$1");
+/** `{id}` -> `:id` (Core's path syntax). A colon of the contract is literal, so it is escaped. */
+export const toCorePath = (p: string): string =>
+  p.replace(/:/g, "\\:").replace(/\{([A-Za-z0-9_]+)\}/g, ":$1");
 
 /** Builtins that send a body, and so must declare one; `delete` never sends one (BOD-7). */
 const BODY_BUILTINS = new Set(["create", "update", "patch", "createMany", "deleteMany"]);
@@ -390,8 +391,8 @@ export function validateProfile(input: unknown, options: ProfileOptions = {}): D
   const found = readProfile(input, options);
   // VER-9: a document written for a newer MINOR may use what this reader does not know, so a rejection says so.
   const declared = isObj(input) && isObj(input["x-apixa"]) ? input["x-apixa"].profile : undefined;
-  if (typeof declared !== "string" || !/^1\.[1-9]\d*\.\d+$/.test(declared)) return found;
-  const hint = ` (this document declares profile ${declared}; this reader implements 1.0)`;
+  if (typeof declared !== "string" || !/^1\.(?:[2-9]|[1-9]\d+)\.\d+$/.test(declared)) return found;
+  const hint = ` (this document declares profile ${declared}; this reader implements 1.1)`;
   return found.map((d) => (d.severity === "error" ? { ...d, message: d.message + hint } : d));
 }
 
@@ -1076,12 +1077,13 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
     } else {
       usedResources.add(resource);
       const base = resources[resource].path as string;
-      if (path === base || path.startsWith(`${base}/`)) rel = toCorePath(path.slice(base.length));
+      if (path === base || path.startsWith(`${base}/`) || path.startsWith(`${base}:`))
+        rel = toCorePath(path.slice(base.length));
       else
         report(
           "APX021",
           at,
-          `${path} is outside resource ${resource} (${base}): an operation path must equal the resource path or continue it after a "/"`,
+          `${path} is outside resource ${resource} (${base}): an operation path must equal the resource path or continue it after a "/" or a ":"`,
         );
     }
     if (hint?.name !== undefined && mangle(hint.name) === undefined)

@@ -43,7 +43,7 @@ A resource's `operations` accepts, per key, `true`, `false`, a config object, or
 **Read/write classification.** Declarative HTTP operations derive their classification from the
 method (`GET`, `HEAD`, and `OPTIONS` -> `"read"`; `POST`, `PUT`, `PATCH`, and `DELETE` -> `"write"`),
 including method overrides on builtins; explicit `kind` on declarative operations is optional when
-consistent with the method and rejected if mismatched. Function operations still require `{ kind, run }`.
+consistent with the method and rejected if mismatched. `readOnly: true` makes a `POST` a read. Function operations still require `{ kind, run }`.
 The same validation applies to every function-operation `ctx.request()` before dispatch. Every resource
 client carries the result as non-enumerable, frozen metadata under `OPERATION_METADATA`
 (`getOperationMetadata(resource)`):
@@ -62,21 +62,21 @@ that hasn't implemented it 404s, the same as calling any unconfigured endpoint �
 pretend the route exists, it just doesn't require you to opt in by name first. (`getBySlug`, `upsert`,
 and `search` were removed in v3; define custom operations when a backend exposes them.)
 
-| Name         | Method | Default path       | Basis                                                              |
-| ------------ | ------ | ------------------ | ------------------------------------------------------------------ |
-| `getAll`     | GET    | _(resource path)_  | convention                                                         |
-| `getById`    | GET    | `/:id`             | convention                                                         |
-| `create`     | POST   | _(resource path)_  | convention                                                         |
-| `update`     | PUT    | `/:id`             | convention — `(id, body, options?)`                                |
-| `delete`     | DELETE | `/:id`             | convention                                                         |
-| `patch`      | PATCH  | `/:id`             | convention — `(id, body, options?)`                                |
-| `count`      | GET    | `/count`           | convention — normalizes finite integer / `{ count }` / `{ total }` |
-| `createMany` | POST   | `/bulk`            | convention                                                         |
-| `deleteMany` | DELETE | `/bulk`            | convention                                                         |
-| `getMany`    | GET    | _(resource path)_  | own request with repeated identity-key query values; strict batch  |
-| `exists`     | GET    | `/:id`             | own request; maps 404 → `false`                                    |
-| `findFirst`  | GET    | _(resource path)_  | own list request; returns first result or `null`                   |
-| `getBy`      | GET    | _(given per call)_ | own request; `getBy(field, value)` or `getBy("/path/:x", value)`   |
+| Name         | Method | Default path       | Basis                                                                     |
+| ------------ | ------ | ------------------ | ------------------------------------------------------------------------- |
+| `getAll`     | GET    | _(resource path)_  | convention                                                                |
+| `getById`    | GET    | `/:id`             | convention                                                                |
+| `create`     | POST   | _(resource path)_  | convention                                                                |
+| `update`     | PUT    | `/:id`             | convention — `(id, body, options?)`                                       |
+| `delete`     | DELETE | `/:id`             | convention                                                                |
+| `patch`      | PATCH  | `/:id`             | convention — `(id, body, options?)`                                       |
+| `count`      | GET    | `/count`           | convention — normalizes finite integer / `{ count }` / `{ total }`        |
+| `createMany` | POST   | `/bulk`            | convention                                                                |
+| `deleteMany` | DELETE | `/bulk`            | convention                                                                |
+| `getMany`    | GET    | _(resource path)_  | own request with repeated identity-key query values; strict batch         |
+| `exists`     | GET    | `/:id`             | own request; maps 404, or the statuses of `falseOn`, to `false`           |
+| `findFirst`  | GET    | _(resource path)_  | own list request; returns first result or `null`                          |
+| `getBy`      | GET    | _(given per call)_ | own request; `getBy(field, value)`, or a template in the operation `path` |
 
 `createMany` and `deleteMany` are the public names for the former bulk operations. Their default
 wire path remains `/bulk`; `deleteMany` sends its ID array in the DELETE body.
@@ -145,7 +145,7 @@ const api = defineApi({
   Comma format joins values before encoding: `["a,b", "c"]` and `["a", "b,c"]` produce the same value.
   Use `repeat` or `brackets` when values may contain commas; nested arrays/objects use indexed brackets instead of comma joining.
 - `retry: 2` is shorthand for `{ count: 2 }`. By default `GET`, `HEAD`, `OPTIONS`, `PUT`, and `DELETE`
-  are retried (`POST` and `PATCH` need an explicit `methods` entry). `retry`
+  are retried (`POST` and `PATCH` need an explicit `methods` entry). `safeToRetry` on an operation replaces that decision. `retry`
   supports `delay`, `maxDelay`, `backoff: "exponential" | "linear"`, and
   `jitter: "full" | "equal" | false` (default `"equal"`). A `Retry-After` longer than `maxDelay` stops retrying.
   `timeout` accepts `number` (overall budget, including backoff) or `{ total?: number, perAttempt?: number }`.
@@ -161,7 +161,8 @@ const api = defineApi({
   `settings.response.order` may permute only the first five stages. Each stage appears once.
   `false` disables a hook; omitting a stage does not.
 - Error middleware receives `(error, { request, replay })`. `replay()` re-runs the call once (fresh headers),
-  e.g. refresh a token on 401 and `return replay()`; it is `undefined` inside a replay.
+  e.g. refresh a token on 401 and `return replay()`; it is `undefined` inside a replay
+  and for a write that is not known to be safe (`safeToReplay: true` declares it). For bearer tokens use `auth`, which shares one refresh.
 - Register middleware under `middleware: { onRequest?, onAttempt?, onAttemptResponse?, onResponse?, onError? }` with arrays of hook
   functions. Hooks run from client to resource to operation, in array order within each list.
 - `onRequest` middleware sees `request.query` already transformed by `transforms.request` (and

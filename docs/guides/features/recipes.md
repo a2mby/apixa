@@ -13,6 +13,11 @@ every block on this page is also type-checked. Only the part that is specific to
 | [GitHub-style Link header](#github-style-link-header) | `parseList` reading the `Link` header, no totals                   |
 | [JSON-RPC](#json-rpc)                                 | function operations over one endpoint, errors inside a `200`       |
 | [Empty filter arrays](#filters-with-an-empty-array)   | `query.emptyArrays: "empty"`                                       |
+| [Cookies and CSRF](#cookies-and-csrf)                 | `credentials`, a header set in `onAttempt`                         |
+| [Idempotent writes](#idempotent-writes)               | `idempotency`, one key per call                                    |
+| [Sparse fields](#sparse-fields)                       | a query parameter and `select`                                     |
+| [Rate-limit headers](#rate-limit-headers)             | `retry.delayFrom`                                                  |
+| [Conditional requests](#conditional-requests)         | `notModified: "result"`                                            |
 | [ASP.NET](#aspnet)                                    | `PascalCase` bodies, a custom page envelope through `fields`       |
 
 The presets and the `fields`, `params` and `parseList` options are described in
@@ -22,7 +27,7 @@ The presets and the `fields`, `params` and `parseList` options are described in
 
 Strapi v4 sends rows as `{ id, attributes }` inside `{ data, meta }` and expects a written body as
 `{ data: body }`. `response.parse` receives the entity, or the whole page for a list, so the
-flattening walks both. The body wrapper lives in the body schema's output.
+flattening walks both. `request.envelope` wraps the body after it was validated.
 
 ```ts
 import { defineApi } from "apixa";
@@ -42,6 +47,7 @@ const flatten = (v: unknown): unknown => {
 
 export const api = defineApi({
   baseURL: "https://cms.example.com/api",
+  request: { envelope: "data" },
   response: { unwrap: "data", parse: flatten },
   resources: {
     articles: {
@@ -49,9 +55,7 @@ export const api = defineApi({
       paginationConfig: "strapi",
       operations: {
         preset: ["getAll", "getById", "create"],
-        create: {
-          schema: { body: z.object({ title: z.string() }).transform((data) => ({ data })) },
-        },
+        create: { schema: { body: z.object({ title: z.string() }) } },
       },
     },
   },
@@ -166,7 +170,7 @@ export const api = defineApi({
 
 Every call is a `POST` to one endpoint, and an application error comes back inside a `200`. Function
 operations (`{ kind, run }`) send the envelope through `ctx.request` and turn `error` into your own
-exception. A `POST` is `kind: "write"`, so a read over RPC is a write operation. Builtin names such as
+exception. A `POST` is `kind: "write"`; set `readOnly: true` with `kind: "read"` for a read over RPC. Builtin names such as
 `create` take a bare function instead of `{ kind, run }`.
 
 ```ts
@@ -202,7 +206,8 @@ export const api = defineApi({
       operations: {
         preset: [],
         get: {
-          kind: "write",
+          kind: "read",
+          readOnly: true,
           run: (ctx, contactId: number) =>
             rpc<{ id: number; name: string }>(ctx, "contacts.get", { id: contactId }),
         },
@@ -259,6 +264,116 @@ export const api = defineApi({
   query: { emptyArrays: "empty" },
   resources: { items: { path: "/items" } },
 });
+```
+
+## Cookies and CSRF
+
+`credentials: "include"` sends the session cookie to another origin of yours; the backend must answer with
+`Access-Control-Allow-Credentials`. Read the CSRF token in `onAttempt`, so that a retry uses the current one. Cookies are never
+sent on a redirect to another origin.
+
+```ts
+import { defineApi } from "apixa";
+
+const cookie = (name: string) =>
+  document.cookie
+    .split("; ")
+    .find((part) => part.startsWith(`${name}=`))
+    ?.slice(name.length + 1);
+
+export const api = defineApi({
+  baseURL: "https://app.example.com/api",
+  credentials: "include",
+  middleware: {
+    onAttempt: [
+      ({ request }) => {
+        const token = cookie("XSRF-TOKEN");
+        if (token && request.method !== "GET")
+          request.headers.set("X-XSRF-TOKEN", decodeURIComponent(token));
+      },
+    ],
+  },
+  resources: { orders: { path: "/orders" } },
+});
+```
+
+## Idempotent writes
+
+`idempotency: true` sends one `Idempotency-Key` per call and repeats it on every retry, so the backend can recognise a payment
+it already took. Retry stays off for `POST` until the operation says it is safe.
+
+```ts
+import { defineApi } from "apixa";
+
+export const api = defineApi({
+  baseURL: "https://pay.example.com",
+  retry: 2,
+  resources: {
+    payments: {
+      path: "/payments",
+      operations: { preset: ["create"], create: { idempotency: true, safeToRetry: true } },
+    },
+  },
+});
+```
+
+## Sparse fields
+
+The backend decides how to ask for fewer fields. `select` makes the type match and drops anything else it sends.
+
+```ts
+import { defineApi } from "apixa";
+
+const api = defineApi<{ users: { id: number; name: string; bio: string } }>()({
+  baseURL: "https://api.example.com",
+  resources: { users: { path: "/users" } },
+});
+
+export const userOptions = () =>
+  api.users.getAll({ query: { fields: "id,name" }, select: ["id", "name"] });
+```
+
+## Rate-limit headers
+
+`Retry-After` works without configuration. For a header such as `X-RateLimit-Reset` (epoch seconds), return the wait in
+milliseconds. A wait longer than `maxDelay` ends the call with its `429`. `undefined` falls back to `Retry-After`, then to the
+normal delay.
+
+```ts
+import { defineApi } from "apixa";
+
+export const api = defineApi({
+  baseURL: "https://api.example.com",
+  retry: {
+    count: 2,
+    maxDelay: 60_000,
+    delayFrom: (response) => {
+      const reset = response.headers.get("x-ratelimit-reset");
+      return reset ? Math.max(0, Number(reset) * 1000 - Date.now()) : undefined;
+    },
+  },
+  resources: { issues: { path: "/issues" } },
+});
+```
+
+## Conditional requests
+
+With `notModified: "result"` a `304` resolves in a `full: true` call, with `data: undefined`. Without `full` it still throws.
+
+```ts
+import { defineApi } from "apixa";
+
+const api = defineApi({
+  baseURL: "https://api.example.com",
+  resources: {
+    prices: { path: "/prices", operations: { getAll: { notModified: "result" } } },
+  },
+});
+
+export async function refresh(etag: string) {
+  const response = await api.prices.getAll({ headers: { "If-None-Match": etag }, full: true });
+  return response.status === 304 ? "unchanged" : response.data;
+}
 ```
 
 Errors in `application/problem+json` work with `schema.error`, as in [errors](./errors.md).

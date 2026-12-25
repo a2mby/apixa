@@ -1,10 +1,9 @@
 import type { AdvancedTransferConfig, PresignedPolicy } from "../types/advanced-transfer.js";
 import { assertRedirectOrigins } from "../http/redirect-origins.js";
 import { isEmptyBody as isEmptyBodyValue } from "../schema/empty-response.js";
-import { runAdvanced } from "../transfer/advanced.js";
+import { requireCapability, type Capabilities } from "../plugins/capabilities.js";
 import { assertPresigned } from "../http/url.js";
 import { joinPath } from "../http/path.js";
-import { runManagedMock } from "../mock/transaction.js";
 import {
   AbortError,
   ApiError,
@@ -40,24 +39,16 @@ import {
   bodyByteSize,
   checkResponseHead,
   responseTooLarge,
-  streamLimit,
-  validateRequestFiles,
   type ResolvedFileRules,
 } from "../validation/index.js";
-import {
-  paginateList,
-  routeToIntent,
-  runBuiltin,
-  runMockHandler,
-  finalizeMockResponse,
-  runMockWithFiles,
-  type BuiltinIntent,
-  type MockFileStorage,
-  type MockHandlerContext,
-  type MockResult,
-  type MockSource,
-  type MockStore,
-  type PaginationMode,
+import type {
+  BuiltinIntent,
+  MockFileStorage,
+  MockHandlerContext,
+  MockResult,
+  MockSource,
+  MockStore,
+  PaginationMode,
 } from "../mock/index.js";
 import { transformKeys } from "../transform/keys.js";
 import type {
@@ -94,6 +85,7 @@ import type {
   ResponseType,
   TransferObserver,
   Transport,
+  TransportRequest,
 } from "../types/transport.js";
 import { isResponseType, RESPONSE_TYPES } from "../transport/read-body.js";
 import {
@@ -124,8 +116,9 @@ export interface ClientRuntime {
   queryArrayFormat: QueryArrayFormat;
   query?: QueryOptions;
   querySerializer?: (query: QueryParams) => string;
-  /** Virtual file store shared by this client's mocked resources. */
-  files: MockFileStorage;
+  capabilities: Capabilities;
+  /** Virtual file store shared by this client's mocked resources. Created with the first of them. */
+  files?: MockFileStorage;
 }
 
 /** Resource-wide state, fixed at construction (mock store state is the only mutable part). */
@@ -155,6 +148,7 @@ export interface PreparedOperation {
     | "onResponse"
     | "onError"
     | "requestTransform"
+    | "queryTransform"
     | "responseTransform"
     | "responseUnwrap"
     | "responseParse"
@@ -176,7 +170,14 @@ export interface PreparedOperation {
   onAttemptResponse: readonly AttemptResponseMiddleware[];
   onResponse: readonly ResponseMiddleware[];
   onError: readonly ErrorMiddleware[];
+  /** Key rule of the body; `queryTransform` is the query's. */
   requestTransform?: KeyTransformConfig;
+  queryTransform?: KeyTransformConfig;
+  /** Keys a JSON body is wrapped in when it is serialized, outermost first. */
+  envelope?: readonly string[];
+  credentials?: TransportRequest["credentials"];
+  /** A `304` resolves with `full: true` instead of throwing. */
+  notModified?: boolean;
   responseTransform?: KeyTransformConfig;
   responseUnwrap?: string | ((source: unknown, ctx: ResponseHookContext) => unknown);
   responseParse?: (data: unknown, ctx: ResponseHookContext) => unknown;
@@ -206,6 +207,9 @@ export interface PreparedOperation {
   redirectOrigins?: readonly string[];
   /** Accepted response `Content-Type`s, normalized. */
   responseAccept?: readonly string[];
+  /** Declared retry / replay safety; absent → the method decides (F-008, F-009). */
+  safeToRetry?: boolean;
+  safeToReplay?: boolean;
   /** Opt-in idempotency header for writes (resolved at construction). */
   idempotency?: { header: string; generate: () => string };
   /** Standard Schema validators (`schema` option): body and query before dispatch, response last. */
@@ -213,6 +217,11 @@ export interface PreparedOperation {
   /** Resource entity schema for builtins that return that entity. Not used when `schema.response` is set. */
   entitySchema?: StandardSchemaV1;
   entityMode?: EntitySchemaMode;
+  /** Resource `schema.input` for the body of `create` / `createMany`. Not used with `schema.body`. */
+  inputSchema?: StandardSchemaV1;
+  inputMode?: EntitySchemaMode;
+  /** The call option `select` is allowed: the result is made of the resource entity. */
+  selectable?: boolean;
   /**
    * HTTP error body schemas per status (exact, range, `default`). Absent when none is configured or
    * the operation opts out.
@@ -241,6 +250,7 @@ export interface CallInput {
   body?: unknown;
   options?: RequestOptions & {
     pagination?: import("../types/definition.js").LogicalPaginationInput;
+    select?: readonly string[];
   };
   /** Internal: `body` / `query` already went through their schemas (set before a replay). */
   schemaValidated?: boolean;
@@ -271,8 +281,8 @@ export interface CallInput {
   bulk?: boolean;
   /** Body encoding for this call (from `ctx.request`); overrides the operation's. */
   dataFormat?: DataFormat;
-  /** Treat an HTTP 404 as a successful response for `fromHttp` to interpret (used by `exists`). */
-  allow404?: boolean;
+  /** Failed statuses `fromHttp` interprets as an answer (404 for `getBy`, `falseOn` for `exists`). */
+  emptyOn?: readonly number[];
   /**
    * Builtin-specific shaping of an HTTP result (after response key transforms, before response
    * middleware). Mocked builtins already return their final shape and skip this.
@@ -296,6 +306,18 @@ export interface CallInput {
   shape?: (data: unknown) => unknown;
   /** Map a live list response to the page contract (before response key transforms). */
   paginated?: boolean;
+}
+
+/** `select`: only the requested fields of each record, whatever the backend sent. */
+function project(data: unknown, keys: readonly string[], paginated: boolean): unknown {
+  const pickFields = (row: unknown) =>
+    isRecordValue(row)
+      ? Object.fromEntries(keys.flatMap((k) => (Object.hasOwn(row, k) ? [[k, row[k]]] : [])))
+      : row;
+  if (Array.isArray(data)) return data.map(pickFields);
+  if (paginated && isRecordValue(data) && Array.isArray(data.data))
+    return { ...data, data: data.data.map(pickFields) };
+  return pickFields(data);
 }
 
 const REQUEST_KEYS = ["method", "url", "headers", "signal", "meta"] as const;
@@ -744,6 +766,21 @@ export async function runOperation(
   const finalizeOutput = async (response: ApiResponse<unknown>): Promise<ApiResponse<unknown>> => {
     if (boundStream && response.data !== boundStream)
       throw new ConfigError("Response middleware must preserve the owned response stream.");
+    // Rows first, then the whole result. `select` asks for part of an entity, so it skips the schema.
+    if (op.entitySchema && op.entityMode && !options.select) {
+      const parsed = await waitForSignal(
+        applyEntitySchema(
+          response.data,
+          op.entitySchema,
+          op.entityMode,
+          { resource: resource.name, operation: op.name, phase: "response" },
+          Boolean(call.paginated && op.pagination),
+        ),
+        signal,
+      );
+      response = { ...response, data: parsed };
+    }
+
     if (op.schema?.response) {
       // Runs once, on the final application-facing payload: after unwrap, key transforms,
       // parsing, builtin normalization **and** response middleware, so middleware cannot hand
@@ -771,20 +808,6 @@ export async function runOperation(
       response = { ...response, data: parsed };
     }
 
-    if (op.entitySchema && op.entityMode && !op.schema?.response) {
-      const parsed = await waitForSignal(
-        applyEntitySchema(
-          response.data,
-          op.entitySchema,
-          op.entityMode,
-          { resource: resource.name, operation: op.name, phase: "response" },
-          Boolean(call.paginated && op.pagination),
-        ),
-        signal,
-      );
-      response = { ...response, data: parsed };
-    }
-
     if (!op.transfer && !op.emptyResponse && (responseType === "json" || responseType === "auto")) {
       // Builtin invariants hold for whatever the hooks, middleware and schema produced.
       if (call.paginated ? op.pagination : undefined) {
@@ -795,6 +818,11 @@ export async function runOperation(
       if (call.finalize)
         response = { ...response, data: call.finalize(response.data, response.status, response) };
     }
+    if (options.select)
+      response = {
+        ...response,
+        data: project(response.data, options.select, call.paginated === true),
+      };
     return response;
   };
 
@@ -803,6 +831,16 @@ export async function runOperation(
     if (call.paginated && op.pagination && responseType !== "json" && responseType !== "auto") {
       throw new ConfigError(
         `${resource.name}.${op.name}: pagination needs a JSON response; responseType "${String(responseType)}" cannot be normalized.`,
+      );
+    }
+    if (
+      options.select !== undefined &&
+      (!op.selectable ||
+        !Array.isArray(options.select) ||
+        options.select.some((key) => typeof key !== "string"))
+    ) {
+      throw new ConfigError(
+        `${resource.name}.${op.name}: select takes a list of field names, on a builtin read that returns the resource entity.`,
       );
     }
     if (!isResponseType(responseType)) {
@@ -838,6 +876,11 @@ export async function runOperation(
         `${resource.name}.${op.name}: redirectOrigins needs a transport that enforces the redirect allowlist (capabilities.redirectOrigins).`,
       );
     }
+    if (op.credentials && !mocked && !delegated && !client.transport.capabilities?.credentials) {
+      throw new ConfigError(
+        `${resource.name}.${op.name}: credentials needs a transport that applies it (capabilities.credentials).`,
+      );
+    }
     // The operation's ceiling can be narrowed by a call, never raised.
     const responseCeiling = call.maxResponseSize ?? op.maxResponseSize;
     if (
@@ -868,14 +911,14 @@ export async function runOperation(
     let callerQuery: QueryParams | undefined = call.schemaValidated
       ? call.query
       : (call.query ?? options.query);
-    if (op.schema && !call.schemaValidated) {
+    if ((op.schema || op.inputSchema) && !call.schemaValidated) {
       const at = (phase: "body" | "query") => ({
         resource: resource.name,
         operation: op.name,
         phase,
       });
       let body = call.body;
-      if (op.schema.query) {
+      if (op.schema?.query) {
         callerQuery = prepareQuery(
           op.schema.query,
           callerQuery,
@@ -883,8 +926,13 @@ export async function runOperation(
           paginationConfig ? controlQueryKeys(paginationConfig) : undefined,
         );
       }
-      if (op.schema.body) {
+      if (op.schema?.body) {
         body = await waitForSignal(validateAsync(op.schema.body, body, at("body")), signal);
+      } else if (op.inputSchema && op.inputMode) {
+        body = await waitForSignal(
+          applyEntitySchema(body, op.inputSchema, op.inputMode, at("body"), false),
+          signal,
+        );
       }
       call = { ...call, query: callerQuery, body, schemaValidated: true };
     }
@@ -926,7 +974,7 @@ export async function runOperation(
         body: call.body,
         hasBody: call.hasBody ?? op.hasBody,
         transform: (q) =>
-          (transformQuery(q as QueryParams, op.requestTransform) ?? q) as Record<string, unknown>,
+          (transformQuery(q as QueryParams, op.queryTransform) ?? q) as Record<string, unknown>,
         fail: failPagination,
       });
       paginationWireQuery = built.paginationQuery;
@@ -935,7 +983,7 @@ export async function runOperation(
       if (built.bodyChanged) paginationBody = { value: built.body };
       paginationHeaders = built.headers;
     } else {
-      query = transformQuery(callerQuery, op.requestTransform);
+      query = transformQuery(callerQuery, op.queryTransform);
     }
     const origin = mocked ? client.base.origin : requestOrigin(client.base);
     const headerWork = delegated
@@ -1069,21 +1117,21 @@ export async function runOperation(
         // while preserving builtin queryExtra entries and pagination wire parameters untouched.
         const reverse = new Map(
           Object.keys(appCallerQuery ?? {}).map((key) => [
-            op.requestTransform ? transformedKeyName(key, op.requestTransform) : key,
+            op.queryTransform ? transformedKeyName(key, op.queryTransform) : key,
             key,
           ]),
         );
         const extraKeys = new Set<string>();
         for (const key of Object.keys(call.queryExtra ?? {})) {
           extraKeys.add(key);
-          if (op.requestTransform) extraKeys.add(transformedKeyName(key, op.requestTransform));
+          if (op.queryTransform) extraKeys.add(transformedKeyName(key, op.queryTransform));
         }
         const paginationKeys = new Set<string>(
           paginationConfig ? controlQueryKeys(paginationConfig) : [],
         );
-        if (paginationConfig && op.requestTransform) {
+        if (paginationConfig && op.queryTransform) {
           for (const key of logicalQueryKeys(paginationConfig.mode)) {
-            paginationKeys.add(transformedKeyName(key, op.requestTransform));
+            paginationKeys.add(transformedKeyName(key, op.queryTransform));
           }
         }
         for (const key of Object.keys(paginationWireQuery ?? {})) {
@@ -1112,7 +1160,7 @@ export async function runOperation(
           },
           paginationConfig ? controlQueryKeys(paginationConfig) : undefined,
         );
-        const transformedApp = transformQuery(parsed as QueryParams, op.requestTransform) ?? {};
+        const transformedApp = transformQuery(parsed as QueryParams, op.queryTransform) ?? {};
         request.query = {
           ...transformedApp,
           ...preservedExtra,
@@ -1137,12 +1185,13 @@ export async function runOperation(
     const limitState: { error?: ValidationError } = {};
     let sendBody = hasBody ? wireBody : undefined;
     if (op.fileRules && hasBody) {
-      const violations = validateRequestFiles(wireBody, op.fileRules, undefined, {
+      const rules = requireCapability(client.capabilities, "transfers", op.name);
+      const violations = rules.validateRequestFiles(wireBody, op.fileRules, undefined, {
         records: call.bulk === true,
       });
       if (violations.length > 0) throw fileValidationError(violations, { request });
       if (typeof ReadableStream !== "undefined" && wireBody instanceof ReadableStream) {
-        const cap = streamLimit(op.fileRules);
+        const cap = rules.streamLimit(op.fileRules);
         if (cap) {
           // Counted as it flows (pull-based, nothing buffered); over the limit it errors the body.
           sendBody = countedStream(wireBody as ReadableStream<Uint8Array>, {
@@ -1185,7 +1234,11 @@ export async function runOperation(
           "MOCK_UNSUPPORTED",
           "Advanced transfer sessions require an explicit protocol transport; mocked resources never use the network.",
         );
-      const advanced = await runAdvanced(
+      const advanced = await requireCapability(
+        client.capabilities,
+        "transfers",
+        op.name,
+      ).runAdvanced(
         op.transfer,
         request.body,
         {
@@ -1241,14 +1294,19 @@ export async function runOperation(
                 retry: op.retry,
                 timeout: op.timeout,
                 headers: op.headers,
+                maxResponseSize: op.maxResponseSize,
+                responseAccept: op.responseAccept,
+                credentials: op.credentials,
                 transfer: undefined,
                 idempotency: undefined,
                 // Steps keep the outer retry, timeout, and headers above. They do not inherit
-                // the outer schema, entity schema, error schema, or a custom response order.
+                // the outer schemas, a body envelope, or a custom response order.
                 schema: undefined,
                 errorSchema: undefined,
                 entitySchema: undefined,
                 entityMode: undefined,
+                inputSchema: undefined,
+                envelope: undefined,
                 responseOrder: undefined,
                 method: stepMethod,
                 path: joinPath(resource.path, init.path ?? ""),
@@ -1307,6 +1365,7 @@ export async function runOperation(
       // transport, whatever the URL looks like after middleware.
       const mockRequest = request;
       const { store, source: mockSource, files } = resource.mock;
+      const engine = requireCapability(client.capabilities, "mock", resource.name);
       if (delegated) {
         // A presigned descriptor addresses a destination outside the resource, which a store cannot
         // simulate. Its empty relative path would otherwise be mistaken for the collection route
@@ -1332,14 +1391,14 @@ export async function runOperation(
         normalizeMockPagination(
           config,
           normalizePaginationKeys(wire.query, config, (key) =>
-            op.requestTransform ? transformedKeyName(key, op.requestTransform) : key,
+            op.queryTransform ? transformedKeyName(key, op.queryTransform) : key,
           ),
           (message) => {
             throw new MockError("MOCK_INVALID_INPUT", `${mockSource.label}: ${message}`);
           },
         );
       const relative = interpolatePath(call.relativePath ?? op.relativePath, call.params);
-      const managed = await runManagedMock(
+      const managed = await engine.runManagedMock(
         store,
         mockSource,
         files,
@@ -1358,7 +1417,7 @@ export async function runOperation(
                   `Add a \`mock\` handler to the operation, or implement it as a function operation ({ kind, run }) that uses ctx.request().`,
               );
             }
-            result = await runMockHandler(op.mockHandler, store, {
+            result = await engine.runMockHandler(op.mockHandler, store, {
               resource: resource.name,
               operation: op.name,
               method: mockRequest.method,
@@ -1373,7 +1432,7 @@ export async function runOperation(
             if (op.pagination && Array.isArray(result.data)) {
               result = {
                 ...result,
-                data: paginateList(
+                data: engine.paginateList(
                   mockSource.label,
                   result.data,
                   op.pagination.mode,
@@ -1389,7 +1448,7 @@ export async function runOperation(
               : wire;
             const intent = call.intent
               ? call.intent(mockWire)
-              : routeToIntent(
+              : engine.routeToIntent(
                   mockRequest.method,
                   relative,
                   mockWire.query,
@@ -1398,7 +1457,7 @@ export async function runOperation(
                 );
             result =
               op.fileFields?.length || containsBinary(intent.body)
-                ? await runMockWithFiles(
+                ? await engine.runMockWithFiles(
                     store,
                     mockSource,
                     intent,
@@ -1407,7 +1466,7 @@ export async function runOperation(
                     op.fileFields ?? [],
                     { resource: resource.name, signal },
                   )
-                : await runBuiltin(store, mockSource, intent, paginationMode);
+                : await engine.runBuiltin(store, mockSource, intent, paginationMode);
           }
           return result;
         },
@@ -1417,7 +1476,7 @@ export async function runOperation(
           // Mocked and live resources return the same type: coerce to `responseType` and give the
           // response the headers a real one would carry (content type, length, disposition).
           // Still before commit: this is the mock's stand-in for the server serializing its reply.
-          const finalized = await finalizeMockResponse(result.data, responseType);
+          const finalized = await engine.finalizeMockResponse(result.data, responseType);
           // `responseAccept` stays on this side of the commit until its semantics are reviewed (it may
           // belong to content negotiation, which a server settles before running a mutation).
           const rejectedType = checkResponseHead(
@@ -1475,7 +1534,7 @@ export async function runOperation(
         wireBody: sendBody,
         options,
         signal,
-        allow404: call.allow404 === true,
+        answers: [...(call.emptyOn ?? []), ...(op.notModified && options.full ? [304] : [])],
         responseType,
         session,
         limits: responseLimits,
@@ -1617,13 +1676,15 @@ export async function runOperation(
 
     const isJsonLike = responseType === "json" || responseType === "auto";
     const isEmptyBody = (status === 204 || status === 205) && source === null;
-    const isAllowed404 = call.allow404 === true && status === 404;
-    const skipHooks = isEmptyBody || isAllowed404;
-    const declaredEmpty = op.emptyResponse === true && !isAllowed404;
+    const isAnswer = call.emptyOn?.includes(status) === true;
+    const notModified = status === 304;
+    const skipHooks = isEmptyBody || isAnswer;
+    const declaredEmpty = op.emptyResponse === true && !isAnswer;
     let response: ApiResponse<unknown>;
 
     try {
-      if (declaredEmpty) {
+      if (notModified) data = undefined;
+      else if (declaredEmpty) {
         // `emptyResponse`: no body is expected, so nothing is unwrapped, transformed or shaped. A
         // mocked builtin still returns its record; the declared contract discards it.
         data = mocked || isEmptyBodyValue(data) ? undefined : data;
@@ -1648,7 +1709,18 @@ export async function runOperation(
             // configured `response.unwrap` does not apply to them; entities are then transformed
             // while the pagination metadata keys are left alone.
             if (paginationConfig) {
-              const page = paginationConfig.parse(data, {
+              const { extras } = paginationConfig;
+              const added =
+                extras &&
+                (await waitForSignal(
+                  validateAsync(extras.schema, data, {
+                    resource: resource.name,
+                    operation: op.name,
+                    phase: "response",
+                  }),
+                  signal,
+                ));
+              let page = paginationConfig.parse(data, {
                 status,
                 headers: responseHeaders,
                 request: {
@@ -1658,6 +1730,7 @@ export async function runOperation(
                   pagination: { ...(paginationRead?.logical ?? {}) },
                 },
               });
+              if (extras) page = extras.add(page, added);
               data = op.responseTransform
                 ? { ...page, data: applyTransform(page.data, op.responseTransform) }
                 : page;
@@ -1748,7 +1821,7 @@ export async function runOperation(
         }
       }
 
-      response = await finalizeOutput(response);
+      if (!notModified) response = await finalizeOutput(response);
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -1797,9 +1870,11 @@ export async function runOperation(
       signal.aborted ||
       delegated ||
       call.replayAllowed === false ||
+      op.safeToReplay === false ||
       !safeTransferReplay ||
       !isReplayable(request?.body) ||
-      (!SAFE_REPLAY_METHODS.includes(request?.method ?? op.method) &&
+      (op.safeToReplay !== true &&
+        !SAFE_REPLAY_METHODS.includes(request?.method ?? op.method) &&
         !op.transfer &&
         !op.idempotency &&
         !(
@@ -1939,7 +2014,8 @@ interface SendInput {
   wireBody: unknown;
   options: RequestOptions;
   signal: AbortSignal;
-  allow404: boolean;
+  /** Failed statuses that are an answer, not an error. */
+  answers: readonly number[];
   responseType: ResponseType;
   session: TransferSession;
   limits: { maxResponseBytes?: number; accept?: readonly string[] } | undefined;
@@ -1975,12 +2051,18 @@ function describeNetworkFailure(
 
 async function sendWithRetry(input: SendInput) {
   const { client, op, request, options, signal, session, limits, limitState } = input;
-  const retry =
+  const policy =
     options.retry !== undefined ? resolveRetryConfig(options.retry, "options.retry") : op.retry;
+  // `safeToRetry` answers for this operation what `retry.methods` answers per verb.
+  const retry =
+    policy && op.safeToRetry !== undefined
+      ? { ...policy, methods: op.safeToRetry ? [...policy.methods, request.method] : [] }
+      : policy;
   const baseHeaders = new Headers(request.headers);
   const body = serializeBody(input.wireBody, baseHeaders, {
     dataFormat: op.dataFormat,
     multipart: op.multipart,
+    envelope: request.delegated ? undefined : op.envelope,
   });
   const replayable = isReplayable(body);
   // Attempt hooks belong to the API's own requests: a presigned destination never sees them.
@@ -2048,6 +2130,7 @@ async function sendWithRetry(input: SendInput) {
             body,
             signal: attemptSignal.signal,
             responseType: input.responseType,
+            ...(op.credentials && !request.delegated ? { credentials: op.credentials } : {}),
             ...(request.delegated
               ? { security: { credentials: "omit" as const, redirect: "error" as const } }
               : {}),
@@ -2079,7 +2162,7 @@ async function sendWithRetry(input: SendInput) {
       }
       if (
         (response.status >= 200 && response.status < 300) ||
-        (input.allow404 && response.status === 404)
+        input.answers.includes(response.status)
       ) {
         return response;
       }
@@ -2155,19 +2238,25 @@ async function sendWithRetry(input: SendInput) {
       error: failure,
     };
     // A hook-requested attempt (for example after a token refresh on 401): at most one per
-    // logical call, only for a replayable body, and never for an unsafe write.
+    // logical call and only for a replayable body. A 401 was refused before it had any effect, so
+    // every operation may be sent again; after another status an unsafe write may not.
     const hookRetry =
       retryRequested &&
       !hookRetryUsed &&
       replayable &&
       !signal.aborted &&
-      (SAFE_REPLAY_METHODS.includes(request.method) ||
-        retry?.methods.includes(request.method) === true ||
-        input.idempotencyKey !== undefined);
+      (failedResponse?.status === 401 ||
+        (op.safeToRetry ??
+          (SAFE_REPLAY_METHODS.includes(request.method) ||
+            retry?.methods.includes(request.method) === true ||
+            input.idempotencyKey !== undefined)));
+    const asked = failedResponse && !hookRetry ? retry?.delayFrom?.(failedResponse) : undefined;
     const retryAfter =
-      retry?.respectRetryAfter && failedResponse
-        ? parseRetryAfter(failedResponse.headers.get("retry-after"))
-        : undefined;
+      typeof asked === "number" && Number.isFinite(asked)
+        ? Math.max(0, asked)
+        : retry?.respectRetryAfter && failedResponse
+          ? parseRetryAfter(failedResponse.headers.get("retry-after"))
+          : undefined;
     const remaining = input.deadline !== undefined ? input.deadline - Date.now() : Infinity;
     const canRetry =
       hookRetry ||

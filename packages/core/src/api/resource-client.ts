@@ -1,7 +1,7 @@
-import { attachMockFiles } from "../mock/transaction.js";
 import { ConfigError, ResponseShapeError, ValidationError } from "../errors/index.js";
 import { extractPathParamNames, joinPath } from "../http/path.js";
-import { MockStore, normalizeMockSource, type BuiltinIntent } from "../mock/index.js";
+import type { BuiltinIntent, MockStore } from "../mock/index.js";
+import { requireCapability, type Capabilities } from "../plugins/capabilities.js";
 import { DEFAULT_MULTIPART, type MultipartRuntime } from "../http/multipart.js";
 import { warnOnce } from "../diagnostics.js";
 import { BUILTIN_CONVENTIONS, expandOperations, isBuiltinName } from "../operation/index.js";
@@ -16,23 +16,19 @@ import {
 } from "../request/index.js";
 import { convertKey } from "../transform/keys.js";
 import {
+  inheritErrorSchemas,
   isEmptyResponse,
   isStandardSchema,
-  mergeErrorSchemaTables,
   prepareQuery,
-  toErrorSchemaTable,
   type EntitySchemaMode,
+  type ErrorSchemaTable,
   type PreparedSchemas,
 } from "../schema/index.js";
 import { normalizeCount, prepareBatchIds, finalizeBatch } from "../operation/results.js";
 import { READ_ONLY_RETRY_METHODS, resolveTimeout } from "../request/retry.js";
 import { controlQueryKeys } from "./pagination-request.js";
 import type { HttpMethod, QueryParams } from "../types/http.js";
-import {
-  resolveFieldRules,
-  resolveResponseAccept,
-  type ResolvedFieldRules,
-} from "../validation/index.js";
+import { resolveResponseAccept, type ResolvedFieldRules } from "../validation/rules.js";
 import type { OperationFn, OperationFnContext, OperationFnRequestInit } from "../types/builtins.js";
 import {
   describeFunctionOperation,
@@ -41,8 +37,15 @@ import {
   type OperationDescription,
   type ResourceDescription,
 } from "./describe.js";
-import { requiredKind, validateMethodKind } from "./validate.js";
+import {
+  isBuiltinOperation,
+  operationKind,
+  parseUnwrapPath,
+  validateMethodKind,
+} from "./validate.js";
 import type {
+  BulkOptions,
+  BulkResult,
   FileFieldOptions,
   FileLimits,
   MultipartOptions,
@@ -59,7 +62,7 @@ import {
   type ResolvedSerialization,
   type SettingsInspection,
 } from "./settings.js";
-import { resolveOperationPagination, resolvePagination } from "./pagination.js";
+import { buildPagination, readPath, resolveOperationPagination } from "./pagination.js";
 import {
   OPERATION_METADATA,
   registerIdempotencyGenerators,
@@ -90,28 +93,58 @@ function prepareLayers(
 ) {
   const present = layers.filter((l): l is LayerInput => l !== undefined);
   const retry = pick<RetryOption>(...present.map((l) => l.retry));
-  const rawReqTransform = pick(...present.map((l) => l.transforms?.request));
+  // A target pair sets the query and body rules on their own; a missing one keeps the inherited rule.
+  const requestRule = (target: "query" | "body") => {
+    const rule = pick(
+      ...present.map(({ transforms }) => {
+        const request = transforms?.request;
+        return request && !("keys" in request) ? request[target] : request;
+      }),
+    );
+    return rule === false ? undefined : rule;
+  };
+  const hook = <K extends "unwrap" | "parse" | "validate">(key: K) =>
+    pick(...present.map((l) => (l.response === false ? false : l.response?.[key])));
+  const envelope = pick(...present.map((l) => l.request?.envelope));
+  const credentials = pick(...present.map((l) => l.credentials));
   const rawResTransform = pick(...present.map((l) => l.transforms?.response));
-  const rawUnwrap = pick(...present.map((l) => l.response?.unwrap));
-  const rawParse = pick(...present.map((l) => l.response?.parse));
-  const rawValidate = pick(...present.map((l) => l.response?.validate));
+  const rawUnwrap = hook("unwrap");
+  const rawParse = hook("parse");
+  const rawValidate = hook("validate");
   const strict = pick(...present.map((l) => l.strict));
+  const auth =
+    pick(...present.map((l) => l.auth)) === false
+      ? undefined
+      : pick(...present.map((l) => l.authHooks));
+  const maxResponseSize = pick(...present.map((l) => l.maxResponseSize));
+  const responseAccept = pick(...present.map((l) => l.responseAccept));
   return {
     headers: present.map((l) => l.headers).filter((h): h is HeadersSource => h !== undefined),
     timeout: resolveTimeout(pick(...present.map((l) => l.timeout)), `${where}.timeout`),
     retry: resolveRetryConfig(retry, `${where}.retry`, defaultRetryMethods),
     onRequest: present.flatMap((layer) => layer.middleware?.onRequest ?? []),
-    onAttempt: present.flatMap((layer) => layer.middleware?.onAttempt ?? []),
-    onAttemptResponse: present.flatMap((layer) => layer.middleware?.onAttemptResponse ?? []),
+    onAttempt: [
+      ...(auth ? [auth.onAttempt] : []),
+      ...present.flatMap((layer) => layer.middleware?.onAttempt ?? []),
+    ],
+    onAttemptResponse: [
+      ...(auth?.onAttemptResponse ? [auth.onAttemptResponse] : []),
+      ...present.flatMap((layer) => layer.middleware?.onAttemptResponse ?? []),
+    ],
     onResponse: present.flatMap((layer) => layer.middleware?.onResponse ?? []),
     onError: present.flatMap((layer) => layer.middleware?.onError ?? []),
-    requestTransform: rawReqTransform === false ? undefined : rawReqTransform,
+    requestTransform: requestRule("body"),
+    queryTransform: requestRule("query"),
+    ...(envelope ? { envelope: parseUnwrapPath(envelope) ?? undefined } : {}),
+    ...(credentials ? { credentials } : {}),
     responseTransform: rawResTransform === false ? undefined : rawResTransform,
     responseUnwrap: rawUnwrap === false ? undefined : rawUnwrap,
     responseParse: rawParse === false ? undefined : rawParse,
     responseValidate: rawValidate === false ? undefined : rawValidate,
     responseOrder: canonicalResponseOrder(pick(...present.map((l) => l.responseOrder))),
     strict: strict === true,
+    maxResponseSize: maxResponseSize === false ? undefined : maxResponseSize,
+    responseAccept: responseAccept === false ? undefined : resolveResponseAccept(responseAccept),
   };
 }
 
@@ -123,19 +156,14 @@ function stripUndefined<T extends object>(value: T | undefined): Partial<T> {
 }
 
 function prepareFiles(
+  capabilities: Capabilities,
   def: Record<string, unknown>,
   declared: OperationDefinition | undefined,
   requestKeys: import("../transform/keys.js").KeyCase | undefined,
   where?: string,
 ): Pick<
   PreparedOperation,
-  | "dataFormat"
-  | "multipart"
-  | "fileFields"
-  | "fileRules"
-  | "maxResponseSize"
-  | "redirectOrigins"
-  | "responseAccept"
+  "dataFormat" | "multipart" | "fileFields" | "fileRules" | "redirectOrigins"
 > {
   const wire = (field: string) => (requestKeys ? convertKey(field, requestKeys) : field);
   const config = def.fileFields as readonly string[] | Record<string, FileFieldOptions> | undefined;
@@ -176,7 +204,10 @@ function prepareFiles(
     partNames.set(wireName, wireName);
     const alias = aliases.get(wireName);
     if (alias !== undefined) partNames.set(alias, wireName);
-    const rules = resolveFieldRules(wireName, [resourceConfig[field], overrides[field]]);
+    const rules = capabilities.transfers?.resolveFieldRules(wireName, [
+      resourceConfig[field],
+      overrides[field],
+    ]);
     if (rules) resolved.set(wireName, rules);
   }
   const limits = {
@@ -184,15 +215,12 @@ function prepareFiles(
     ...stripUndefined(declared?.fileLimits),
   };
   const hasLimits = Object.values(limits).some((v) => v !== undefined);
-  const maxResponseSize = declared?.maxResponseSize;
   return {
     dataFormat: declared?.dataFormat,
     multipart,
     fileFields: fields.length > 0 ? fields.map(wire) : undefined,
     fileRules: resolved.size > 0 || hasLimits ? { fields: resolved, partNames, limits } : undefined,
-    maxResponseSize,
     redirectOrigins: declared?.redirectOrigins,
-    responseAccept: resolveResponseAccept(declared?.responseAccept),
   };
 }
 
@@ -224,6 +252,7 @@ export interface ResourceBuildInput {
   name: string;
   definition: Record<string, unknown> & { path: string };
   baseLayers: LayerInput[];
+  rootError?: ErrorSchemaTable;
   serialization: ResolvedSerialization;
 }
 
@@ -247,23 +276,37 @@ export function createResourceClient(
   const resourceEntity = isStandardSchema(resourceSchema?.response)
     ? resourceSchema.response
     : undefined;
-  const resourceError = toErrorSchemaTable(resourceSchema?.error);
+  const resourceInput = isStandardSchema(resourceSchema?.input) ? resourceSchema.input : undefined;
+  const resourceError = inheritErrorSchemas(input.rootError, resourceSchema?.error);
+  const listLayer = def.list ? { response: def.list as LayerInput["response"] } : undefined;
   const runtime: ResourceRuntime = {
     name,
     path: resourcePath,
   };
   const resourcePagination = def.paginationConfig as ResourcePagination | undefined;
-  const sharedPagination = resolvePagination(name, resourcePagination);
+  const sharedPagination = buildPagination(
+    name,
+    resourcePagination,
+    undefined,
+    client.capabilities.presets,
+  );
   if (sharedPagination) runtime.pagination = sharedPagination;
   const resourceEffective = prepareLayers(name, [...baseLayers, resourceLayer]);
   if (def.mock !== undefined) {
-    const source = normalizeMockSource(name, def.mock, def.idKey as string | undefined);
-    runtime.mock = { source, store: new MockStore(source), files: client.files };
-    const seedFiles = prepareFiles(def, undefined, resourceEffective.requestTransform?.keys);
-    attachMockFiles(
+    const engine = requireCapability(client.capabilities, "mock", `resources.${name}.mock`);
+    const files = (client.files ??= new engine.MockFileStorage());
+    const source = engine.normalizeMockSource(name, def.mock, def.idKey as string | undefined);
+    runtime.mock = { source, store: new engine.MockStore(source), files };
+    const seedFiles = prepareFiles(
+      client.capabilities,
+      def,
+      undefined,
+      resourceEffective.requestTransform?.keys,
+    );
+    engine.attachMockFiles(
       runtime.mock.store,
       source,
-      client.files,
+      files,
       name,
       seedFiles.fileFields ?? [],
       seedFiles.fileRules,
@@ -283,7 +326,9 @@ export function createResourceClient(
   const queryPreparers: Record<string, (query: unknown) => unknown> = {};
   for (const [opName, definition] of Object.entries(operations)) {
     const where = `resources.${name}.operations.${opName}`;
-    const convention = isBuiltinName(opName) ? BUILTIN_CONVENTIONS[opName] : undefined;
+    const convention = isBuiltinOperation(opName, definition)
+      ? BUILTIN_CONVENTIONS[opName]
+      : undefined;
     const fn =
       typeof definition === "function"
         ? definition
@@ -299,9 +344,11 @@ export function createResourceClient(
         convention?.access ?? (definition as OperationRunDefinition).kind!,
         prepareLayers(where, [...baseLayers, resourceLayer]),
         def,
+        resourceError,
         typeof definition === "object"
           ? (definition as OperationRunDefinition).presigned
           : undefined,
+        typeof definition === "object" && (definition as OperationRunDefinition).readOnly === true,
       );
       described[opName] = describeFunctionOperation(
         opName,
@@ -325,7 +372,7 @@ export function createResourceClient(
     ) {
       warnOnce(
         `builtin-name:${name}.${opName}`,
-        `${name}.${opName} reuses the builtin name "${opName}", so it keeps the builtin call shape (id, body, options?) even though its path has no :id. Rename the operation to give it its own signature.`,
+        `${name}.${opName} reuses the builtin name "${opName}", so it keeps the builtin call shape (id, body, options?) even though its path has no :id. Set signature: "declared" or rename the operation to give it its own signature.`,
       );
     }
     const method = declared.method ?? convention?.method ?? "GET";
@@ -337,7 +384,7 @@ export function createResourceClient(
     const op: PreparedOperation = {
       name: opName,
       method,
-      path: joinPath(resourcePath, relativePath),
+      path: joinPath(resourcePath, relativePath, declared.join === "append"),
       relativePath,
       hasBody,
       pagination: resolveOperationPagination(
@@ -346,10 +393,16 @@ export function createResourceClient(
         opName,
         declared.pagination,
         convention !== undefined,
+        client.capabilities.presets ?? {},
       ),
       ...prepareLayers(
         where,
-        [...baseLayers, resourceLayer, declared],
+        [
+          ...baseLayers,
+          resourceLayer,
+          convention && COLLECTION_READS.has(opName) ? listLayer : undefined,
+          declared,
+        ],
         declared.transfer !== undefined ? READ_ONLY_RETRY_METHODS : undefined,
       ),
     };
@@ -357,7 +410,10 @@ export function createResourceClient(
       op.schema = prepareSchemas(where, declared, op, hasBody);
       op.emptyResponse = isEmptyResponse(declared.schema.response);
     }
-    Object.assign(op, prepareFiles(def, declared, op.requestTransform?.keys, where));
+    Object.assign(
+      op,
+      prepareFiles(client.capabilities, def, declared, op.requestTransform?.keys, where),
+    );
     if (declared.transfer !== undefined) {
       op.transfer = declared.transfer;
       if (typeof declared.transfer.source === "string") {
@@ -373,43 +429,46 @@ export function createResourceClient(
       }
       op.transferLayers = prepareLayers(
         where,
-        [...baseLayers, resourceLayer],
+        // The steps take their options from the resource; only "send no token" follows the operation.
+        [...baseLayers, resourceLayer, declared.auth === false ? { auth: false } : undefined],
         READ_ONLY_RETRY_METHODS,
       );
     }
+    if (declared.safeToRetry !== undefined) op.safeToRetry = declared.safeToRetry;
+    if (declared.safeToReplay !== undefined) op.safeToReplay = declared.safeToReplay;
     if (declared.presigned !== undefined) op.presigned = declared.presigned;
     if (declared.responseType !== undefined) op.responseType = declared.responseType;
     const entityMode = convention ? ENTITY_SCHEMA_MODE[opName] : undefined;
     const optedOut = declared.schema?.entity === false;
     const explicitResult = isStandardSchema(declared.schema?.response);
-    if (resourceEntity && entityMode && !optedOut && !explicitResult) {
+    if (declared.schema?.item) {
+      if (!op.pagination && !declared.bulk)
+        throw new ConfigError(
+          `${where}.schema.item validates the rows of a paginated or bulk operation. Use schema.response for any other result.`,
+        );
+      op.entitySchema = declared.schema.item;
+      op.entityMode = declared.bulk ? "bulk" : "list";
+    } else if (resourceEntity && entityMode && !optedOut && !explicitResult && !declared.bulk) {
       op.entitySchema = resourceEntity;
       op.entityMode = entityMode;
     }
-    if (declared.schema?.error === false) {
-      // An explicit false turns off every inherited resource error entry.
-    } else if (isStandardSchema(declared.schema?.error)) {
-      // An operation validator replaces the resource configuration.
-      op.errorSchema = toErrorSchemaTable(declared.schema.error);
-    } else if (declared.schema?.error !== undefined) {
-      // An operation status map is merged over the resource's, key by key.
-      const operationError = toErrorSchemaTable(declared.schema.error);
-      op.errorSchema = operationError
-        ? mergeErrorSchemaTables(resourceError, operationError)
-        : resourceError;
-    } else if (resourceError) {
-      op.errorSchema = resourceError;
+    op.selectable =
+      convention?.access === "read" &&
+      entityMode !== undefined &&
+      !explicitResult &&
+      !declared.bulk;
+    if (resourceInput && !declared.schema?.body && hasBody && convention) {
+      if (opName === "create" || opName === "createMany") {
+        op.inputSchema = resourceInput;
+        op.inputMode = opName === "create" ? "entity" : "list";
+      }
     }
-    if (
-      op.errorSchema &&
-      op.responseType !== undefined &&
-      op.responseType !== "json" &&
-      op.responseType !== "auto"
-    ) {
-      throw new ConfigError(
-        `${where}.schema.error: error schemas require a JSON response so the error body is already decoded.`,
-      );
+    // The error body is decoded for JSON responses only, so the schema applies to those (F-024).
+    if (op.responseType === undefined || op.responseType === "json" || op.responseType === "auto") {
+      const errorSchema = inheritErrorSchemas(resourceError, declared.schema?.error);
+      if (errorSchema) op.errorSchema = errorSchema;
     }
+    if (declared.notModified) op.notModified = true;
     if (op.responseOrder && op.pagination) {
       throw new ConfigError(
         `${where}: settings.response.order cannot change a paginated operation. Pagination reads the raw envelope before entity transforms so page metadata is kept.`,
@@ -452,12 +511,13 @@ export function createResourceClient(
         `${where}: hasBody is unsupported on ${opName} (it has no body mapping).`,
       );
     }
-    described[opName] = describeOperation(op, convention !== undefined, requiredKind(method));
+    const kind = operationKind(method, declared.readOnly);
+    described[opName] = describeOperation(op, convention !== undefined, kind, declared.bulk);
     metadata[opName] = Object.freeze({
-      kind: requiredKind(method),
+      kind,
       builtin: convention !== undefined,
       implementation: "request",
-      optionsIndex: optionsIndexOf(opName, op),
+      optionsIndex: optionsIndexOf(convention ? opName : "", op),
       idempotency: op.idempotency !== undefined,
     });
     if (op.schema?.query) {
@@ -474,8 +534,10 @@ export function createResourceClient(
           slice,
           idKey: (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id",
           paginated: op.pagination !== undefined,
+          falseOn: declared.falseOn,
+          bulk: declared.bulk,
         })
-      : declarativeOperation(op, run);
+      : declarativeOperation(op, run, declared.bulk);
   }
 
   Object.defineProperty(out, OPERATION_METADATA, { value: Object.freeze(metadata) });
@@ -530,7 +592,7 @@ function prepareSchemas(
   }
   const out: PreparedSchemas = {};
   if (schema.body) out.body = schema.body;
-  if (schema.query) out.query = schema.query;
+  if (schema.query && schema.query !== "infer") out.query = schema.query;
   if (isStandardSchema(schema.response)) out.response = schema.response;
   return out;
 }
@@ -564,6 +626,55 @@ interface BuiltinContext {
   idKey: string;
   /** This operation resolves pagination, so live results map to the page contract. */
   paginated?: boolean;
+  /** Statuses `exists` reads as `false`. */
+  falseOn?: readonly number[];
+  bulk?: BulkOptions;
+}
+
+/** Builtins that read a collection response: the resource's `list` hooks apply to them (F-012). */
+const COLLECTION_READS = new Set(["getAll", "getMany", "findFirst", "getBy"]);
+
+/** One item per row of a bulk response. The mock engine has no statuses: it returns the records. */
+function bulkCall(config: BulkOptions, args: unknown[]): Partial<CallInput> {
+  const ok = (status: unknown) =>
+    config.okStatuses
+      ? config.okStatuses.some((expected) => String(expected) === String(status))
+      : Number(status) >= 200 && Number(status) < 300;
+  const fail = (what: string, response: ApiResponse<unknown>): never => {
+    throw new ResponseShapeError(
+      `${response.request.resource}.${response.request.operation}: ${what}`,
+      { status: response.status, data: response.data, response },
+    );
+  };
+  return {
+    fromHttp: (data, _status, response): BulkResult => {
+      const rows = config.itemsPath ? readPath(data, config.itemsPath).value : data;
+      if (!Array.isArray(rows))
+        return fail(`expected an array at bulk.itemsPath "${config.itemsPath ?? ""}".`, response);
+      const items = rows.map((item: unknown, index) => {
+        const { value } = readPath(item, config.statusPath ?? "status");
+        if (typeof value !== "number" && typeof value !== "string")
+          return fail(`bulk item ${index} has no status at bulk.statusPath.`, response);
+        return { index, ok: ok(value), status: value, item };
+      });
+      return { ok: items.every((item) => item.ok), items };
+    },
+    shape: (data) => {
+      const rows = Array.isArray(data)
+        ? data
+        : data === undefined || data === null
+          ? args[0]
+          : data;
+      if (!Array.isArray(rows)) return data;
+      return {
+        ok: true,
+        items: rows.map((item, index) => ({ index, ok: true, status: 200, item })),
+      };
+    },
+    checkResult: (data, _status, response) => {
+      if (!isRecord(data) || !Array.isArray(data.items)) fail("expected a bulk result.", response);
+    },
+  };
 }
 
 function expectPaginatedRecord(data: unknown, response: ApiResponse<unknown>) {
@@ -578,6 +689,7 @@ function expectPaginatedRecord(data: unknown, response: ApiResponse<unknown>) {
 function declarativeOperation(
   op: PreparedOperation,
   run: (call: CallInput) => Promise<unknown>,
+  bulk?: BulkOptions,
 ): Fn {
   const paginated = op.pagination !== undefined;
   return (...args) => {
@@ -586,6 +698,7 @@ function declarativeOperation(
       params: options?.params,
       body: op.hasBody ? args[0] : undefined,
       options,
+      ...(bulk ? bulkCall(bulk, args) : {}),
       ...(paginated
         ? {
             paginated: true,
@@ -595,6 +708,9 @@ function declarativeOperation(
     });
   };
 }
+
+/** `getBy("/path/:x", value)`: a path where the field name belongs (F-020). */
+const CALL_SITE_TEMPLATE = /^\/|\/:/;
 
 /**
  * Every builtin builds its own request (HTTP) and its own store intent (mock). None calls
@@ -611,32 +727,35 @@ function builtinOperation(
   run = (call) =>
     execute({
       ...call,
-      checkResult: (data, status, response) => {
-        if (name === "getAll" || name === "getMany" || name === "createMany") {
-          toArray(data, response);
-          return;
-        }
-        if (name === "delete" || name === "deleteMany") return;
-        const valid =
-          name === "exists"
-            ? typeof data === "boolean"
-            : name === "count"
-              ? typeof data === "number" && Number.isSafeInteger(data) && data >= 0
-              : isRecord(data) || (data === null && (name === "getBy" || name === "findFirst"));
-        if (!valid)
-          throw new ResponseShapeError(
-            `${response.request.resource}.${name}: invalid final ${name} response.`,
-            { status, data: response.data, response },
-          );
-      },
+      checkResult:
+        call.checkResult ??
+        ((data, status, response) => {
+          if (name === "getAll" || name === "getMany" || name === "createMany") {
+            toArray(data, response);
+            return;
+          }
+          if (name === "delete" || name === "deleteMany") return;
+          const valid =
+            name === "exists"
+              ? typeof data === "boolean"
+              : name === "count"
+                ? typeof data === "number" && Number.isSafeInteger(data) && data >= 0
+                : isRecord(data) || (data === null && (name === "getBy" || name === "findFirst"));
+          if (!valid)
+            throw new ResponseShapeError(
+              `${response.request.resource}.${name}: invalid final ${name} response.`,
+              { status, data: response.data, response },
+            );
+        }),
     });
   const paramNames = extractPathParamNames(op.path);
   const idParam = paramNames.find((p) => !ctx.resourceParamNames.includes(p));
   const keyName = (field: string) =>
-    op.requestTransform ? convertKey(field, op.requestTransform.keys) : field;
+    op.queryTransform ? convertKey(field, op.queryTransform.keys) : field;
 
   switch (name) {
-    case "exists":
+    case "exists": {
+      const falseOn = ctx.falseOn ?? [404];
       return (id, input) => {
         const options = input as RequestOptions | undefined;
         const params = options?.params;
@@ -645,11 +764,12 @@ function builtinOperation(
           query: options?.query,
           ...(idParam ? {} : { queryExtra: { [ctx.idKey]: id as string | number } }),
           options,
-          allow404: true,
-          fromHttp: (_data, status) => status !== 404,
+          emptyOn: falseOn,
+          fromHttp: (_data, status) => !falseOn.includes(status),
           intent: () => ({ op: "exists", id }),
         });
       };
+    }
     case "getMany":
       return async (inputIds, input) => {
         const options = input as GetManyOptions | undefined;
@@ -696,6 +816,13 @@ function builtinOperation(
       return (fieldOrName, value, input) => {
         const options = input as RequestOptions | undefined;
         const field = String(fieldOrName);
+        if (CALL_SITE_TEMPLATE.test(field)) {
+          return Promise.reject(
+            new ConfigError(
+              `${op.name}: the first argument is a field name, not a path (got ${JSON.stringify(field)}). Set the path once in the definition, for example operations: { getBy: { path: "/by/:field/:value" } }.`,
+            ),
+          );
+        }
         const wireField = keyName(field);
         const encoded = encodeURIComponent(String(value));
         const hasTemplate = /:field\b|:value\b/.test(op.path);
@@ -710,7 +837,7 @@ function builtinOperation(
           query: options?.query,
           ...(hasTemplate ? {} : { queryExtra: { [wireField]: value as string | number } }),
           options,
-          allow404: true,
+          emptyOn: [404],
           fromHttp: (data, status, response) => {
             if (status === 404 || data === null || data === undefined) return null;
             if (Array.isArray(data)) return data[0] ?? null;
@@ -797,6 +924,7 @@ function builtinOperation(
       const slice = ctx.slice;
       call.shape = (data: unknown) => applyResourceSliceToListResult(data, slice);
     }
+    if (ctx.bulk) Object.assign(call, bulkCall(ctx.bulk, args));
     return run(call);
   };
 }
@@ -810,9 +938,10 @@ function functionOperation(
   kind: "read" | "write",
   layers: ReturnType<typeof prepareLayers>,
   def: Record<string, unknown>,
+  resourceError: ErrorSchemaTable | undefined,
   presigned?: import("../types/advanced-transfer.js").PresignedPolicy,
+  readOnly?: boolean,
 ): Fn {
-  const resourceError = toErrorSchemaTable(isRecord(def.schema) ? def.schema.error : undefined);
   const base: PreparedOperation = {
     presigned,
     name: opName,
@@ -821,7 +950,7 @@ function functionOperation(
     relativePath: "",
     hasBody: false,
     ...layers,
-    ...prepareFiles(def, undefined, layers.requestTransform?.keys),
+    ...prepareFiles(client.capabilities, def, undefined, layers.requestTransform?.keys),
     ...(resourceError ? { errorSchema: resourceError } : {}),
   };
   const ctx: OperationFnContext = {
@@ -846,7 +975,12 @@ function functionOperation(
       // A kind/method mismatch rejects like every other `ctx.request()` failure (and like
       // `ctx.transfer()` above), so `ctx.request(...).catch(...)` always sees it.
       try {
-        validateMethodKind(`resources.${runtime.name}.operations.${opName}`, kind, method);
+        validateMethodKind(
+          `resources.${runtime.name}.operations.${opName}`,
+          kind,
+          method,
+          readOnly,
+        );
       } catch (error) {
         return Promise.reject(error);
       }
@@ -869,6 +1003,8 @@ function functionOperation(
         query: init.query,
         body: init.body,
         responseType: init.responseType,
+        // Definition code, not a caller: it may set its own ceiling over an inherited one.
+        maxResponseSize: init.maxResponseSize,
         redirectOrigins: init.redirectOrigins,
         dataFormat: init.dataFormat,
         hasBody: init.body !== undefined,

@@ -213,7 +213,13 @@ const K = {
   },
   apixa: { profile: "any", resources: "any" },
   resource: { path: "any", idKey: "any", envelope: "any", pagination: "any" },
-  opHint: { resource: "any", builtin: "any", name: "any" },
+  opHint: {
+    resource: "any",
+    builtin: "any",
+    name: "any",
+    readOnly: "boolean",
+    safeToRetry: "boolean",
+  },
   envelope: { unwrap: "any" },
   pagination: {
     strategy: "any",

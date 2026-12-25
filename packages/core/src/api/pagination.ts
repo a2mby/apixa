@@ -1,4 +1,6 @@
 import { ConfigError } from "../errors/config-error.js";
+import { isStandardSchema } from "../schema/validate.js";
+import type { StandardSchemaV1 } from "../types/standard-schema.js";
 import { ParseError } from "../errors/parse-error.js";
 import type {
   PaginatedResult,
@@ -36,79 +38,18 @@ export interface ResolvedPagination {
   ) => PaginationRequestParts;
   /** Decode a live response body into the normalized contract (throws `ParseError`). */
   parse: (body: unknown, ctx: PaginationResponseContext) => PaginatedResult;
+  /** Adds the parsed `extras` to a live page; the contract's own keys always win. */
+  extras?: {
+    schema: StandardSchemaV1;
+    add: (page: PaginatedResult, parsed: unknown) => PaginatedResult;
+  };
   /** Validate the final contract (after parse/validate hooks; throws `ParseError`). */
   validate: (data: unknown) => PaginatedResult;
 }
 
 type PresetEntry = { fields: PaginationFields; params: PaginationParams };
 
-/**
- * Backend presets are data only: field paths and query names, never code. A preset ships only for
- * a shape that is a pure field mapping. Each names one concrete package / envelope (not a whole
- * framework) and was checked against what that backend documents; the Laravel ones also against real
- * output of the local Laravel playground (`manual-testing/backends/laravel-backend`).
- */
-const PRESETS = {
-  /** Laravel API resource collection (`ProductResource::collection($paginator)`). */
-  laravel: {
-    page: {
-      fields: {
-        data: "data",
-        total: "meta.total",
-        page: "meta.current_page",
-        pageSize: "meta.per_page",
-      },
-      params: { pageSize: "per_page" },
-    },
-  },
-  /** Laravel paginator returned directly: `paginate()` / `cursorPaginate()` JSON. */
-  "laravel-paginator": {
-    page: {
-      fields: { data: "data", total: "total", page: "current_page", pageSize: "per_page" },
-      params: { pageSize: "per_page" },
-    },
-    cursor: {
-      fields: { data: "data", nextCursor: "next_cursor", previousCursor: "prev_cursor" },
-      params: { pageSize: "per_page" },
-    },
-  },
-  /** Strapi REST: `{ data, meta: { pagination } }`, queried as `pagination[page]`. */
-  strapi: {
-    page: {
-      fields: {
-        data: "data",
-        total: "meta.pagination.total",
-        page: "meta.pagination.page",
-        pageSize: "meta.pagination.pageSize",
-      },
-      params: { page: "pagination[page]", pageSize: "pagination[pageSize]" },
-    },
-  },
-  /** Payload CMS REST: `{ docs, totalDocs, page, limit }`. */
-  payload: {
-    page: {
-      fields: { data: "docs", total: "totalDocs", page: "page", pageSize: "limit" },
-      params: { pageSize: "limit" },
-    },
-  },
-  /** nestjs-typeorm-paginate (`Pagination<T>`): `{ items, meta }`, queried with `page` / `limit`. */
-  nestjs: {
-    page: {
-      fields: {
-        data: "items",
-        total: "meta.totalItems",
-        page: "meta.currentPage",
-        pageSize: "meta.itemsPerPage",
-      },
-      params: { pageSize: "limit" },
-    },
-  },
-} satisfies Record<string, Partial<Record<Mode, PresetEntry>>>;
-
-/** Names accepted by `pagination.preset`. */
-export const PAGINATION_PRESET_NAMES = Object.keys(PRESETS) as (keyof typeof PRESETS)[];
-
-type PresetTable = Record<string, Partial<Record<Mode, PresetEntry>>>;
+export type PresetTable = Record<string, Partial<Record<Mode, PresetEntry>>>;
 
 const MODES: readonly Mode[] = ["page", "cursor", "offset"];
 const SHORTHANDS = new Set<string>(["page", "cursor", "offset"]);
@@ -215,21 +156,26 @@ function positiveIntConfig(where: string, key: string, label: string, value: unk
   }
 }
 
-const SHAPE_MESSAGE = (where: string, got: unknown, key: string) =>
-  `${where}.${key} must be true, false, "page", "cursor" or "offset", a preset (${PAGINATION_PRESET_NAMES.join(", ")}), or an object (got ${JSON.stringify(got)}).`;
+/** The known preset names, or where they come from when none is registered (`apixa/lite`). */
+const presetNames = (presets: PresetTable): string =>
+  Object.keys(presets).join(", ") || 'none; see "apixa/plugins/presets/strapi"';
+
+const SHAPE_MESSAGE = (where: string, got: unknown, key: string, presets: PresetTable) =>
+  `${where}.${key} must be true, false, "page", "cursor" or "offset", a preset (${presetNames(presets)}), or an object (got ${JSON.stringify(got)}).`;
 
 /** Validate a resource or operation pagination value; throws `ConfigError` naming the offending key. */
-export function validatePagination(
+export function checkPagination(
   where: string,
   value: unknown,
   key: "pagination" | "paginationConfig" = "pagination",
+  presets: PresetTable = {},
 ): void {
   if (value === undefined || typeof value === "boolean") return;
   if (typeof value === "string") {
-    if (SHORTHANDS.has(value) || Object.hasOwn(PRESETS, value)) return;
-    throw new ConfigError(SHAPE_MESSAGE(where, value, key));
+    if (SHORTHANDS.has(value) || Object.hasOwn(presets, value)) return;
+    throw new ConfigError(SHAPE_MESSAGE(where, value, key, presets));
   }
-  if (!isRecord(value)) throw new ConfigError(SHAPE_MESSAGE(where, value, key));
+  if (!isRecord(value)) throw new ConfigError(SHAPE_MESSAGE(where, value, key, presets));
   const allowed = new Set([
     "strategy",
     "preset",
@@ -240,6 +186,7 @@ export function validatePagination(
     "maxPageSize",
     "parseList",
     "buildRequest",
+    "extras",
   ]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
@@ -249,9 +196,9 @@ export function validatePagination(
     }
   }
   if (value.preset !== undefined) {
-    if (typeof value.preset !== "string" || !Object.hasOwn(PRESETS, value.preset)) {
+    if (typeof value.preset !== "string" || !Object.hasOwn(presets, value.preset)) {
       throw new ConfigError(
-        `${where}.${key}.preset must be one of ${PAGINATION_PRESET_NAMES.join(", ")} (got ${JSON.stringify(value.preset)}).`,
+        `${where}.${key}.preset must be one of ${presetNames(presets)} (got ${JSON.stringify(value.preset)}).`,
       );
     }
     if (value.fields !== undefined) {
@@ -264,10 +211,7 @@ export function validatePagination(
       `${where}.${key}.strategy must be "page", "cursor" or "offset" (got ${JSON.stringify(value.strategy)}).`,
     );
   }
-  if (
-    value.preset !== undefined &&
-    !(PRESETS as PresetTable)[value.preset as string]![effectiveType as Mode]
-  ) {
+  if (value.preset !== undefined && !presets[value.preset as string]![effectiveType as Mode]) {
     throw new ConfigError(
       `${where}.${key}.preset "${value.preset}" has no "${effectiveType}" mapping; declare \`fields\` or \`parseList\`.`,
     );
@@ -297,6 +241,11 @@ export function validatePagination(
   }
   if (value.parseList !== undefined && typeof value.parseList !== "function") {
     throw new ConfigError(`${where}.${key}.parseList must be a function.`);
+  }
+  if (value.extras !== undefined && !isStandardSchema(value.extras)) {
+    throw new ConfigError(
+      `${where}.${key}.extras: Expected a Standard Schema V1-compatible validator.`,
+    );
   }
   if (value.buildRequest !== undefined) {
     if (typeof value.buildRequest !== "function") {
@@ -416,13 +365,14 @@ function mapFields(
 }
 
 /** Build the runtime pagination for one operation (`undefined` when absent or `false`). */
-export function resolvePagination(
+export function buildPagination(
   resource: string,
   value: ResourcePagination | undefined,
   opName = "getAll",
+  presets: PresetTable = {},
 ): ResolvedPagination | undefined {
   if (value === undefined || value === false) return undefined;
-  if (value === true) return resolvePagination(resource, "page", opName);
+  if (value === true) return buildPagination(resource, "page", opName, presets);
   if (typeof value === "string" && SHORTHANDS.has(value)) {
     const mode = value as Mode;
     return finish(
@@ -440,10 +390,10 @@ export function resolvePagination(
     );
   }
   if (typeof value === "string") {
-    return resolvePagination(resource, { strategy: "page", preset: value as never }, opName);
+    return buildPagination(resource, { strategy: "page", preset: value as never }, opName, presets);
   }
   const mode: Mode = value.strategy ?? "page";
-  const preset = value.preset ? (PRESETS as PresetTable)[value.preset]![mode]! : undefined;
+  const preset = value.preset ? presets[value.preset]![mode]! : undefined;
   const bare = !preset && !value.fields && !value.parseList;
   const declared = (value.fields ?? preset?.fields ?? {}) as PaginationFields;
   const required: readonly string[] = value.parseList
@@ -481,6 +431,21 @@ export function resolvePagination(
       ...(value.defaultPageSize !== undefined ? { defaultPageSize: value.defaultPageSize } : {}),
       ...(value.maxPageSize !== undefined ? { maxPageSize: value.maxPageSize } : {}),
       ...(value.buildRequest ? { buildRequest: value.buildRequest } : {}),
+      ...(value.extras
+        ? {
+            extras: {
+              schema: value.extras,
+              add: (page, parsed) => {
+                const own: readonly string[] = ALL_KEYS[mode];
+                const added = Object.entries(isRecord(parsed) ? parsed : {});
+                return {
+                  ...page,
+                  ...Object.fromEntries(added.filter(([key]) => !own.includes(key))),
+                } as PaginatedResult;
+              },
+            },
+          }
+        : {}),
       parse,
       validate,
     },
@@ -524,17 +489,20 @@ export function resolveOperationPagination(
   opName: string,
   opPagination: ResourcePagination | undefined,
   isBuiltin: boolean,
+  presets: PresetTable,
 ): ResolvedPagination | undefined {
   const isGetAll = isBuiltin && opName === "getAll";
   if (opPagination === undefined) {
-    return isGetAll ? resolvePagination(resourceName, resourcePagination, opName) : undefined;
+    return isGetAll
+      ? buildPagination(resourceName, resourcePagination, opName, presets)
+      : undefined;
   }
   if (opPagination === false) return undefined;
   if (opPagination === true) {
     return (
-      resolvePagination(resourceName, resourcePagination, opName) ??
-      resolvePagination(resourceName, "page", opName)
+      buildPagination(resourceName, resourcePagination, opName, presets) ??
+      buildPagination(resourceName, "page", opName, presets)
     );
   }
-  return resolvePagination(resourceName, opPagination, opName);
+  return buildPagination(resourceName, opPagination, opName, presets);
 }

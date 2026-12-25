@@ -51,7 +51,7 @@ const api = defineApi<ApiState>()({
 });
 ```
 
-- Explicit object only: `{ body?, query?, response?, error?, entity? }`. A bare `schema: X` is rejected.
+- Explicit object only: `{ body?, query?, response?, item?, error?, entity? }`. A bare `schema: X` is rejected.
   `entity: false` is the only `entity` value. `error: false` turns off an inherited resource error schema.
 - Types: body and query = schema **input**; response = schema **output**. Without a schema, custom
   payloads are `unknown`. An operation `schema.response` replaces that operation's result type.
@@ -66,6 +66,10 @@ const api = defineApi<ApiState>()({
   before `onResponse`. The schema then validates the post-middleware value, and its output is the
   result. A resource entity schema's output stays the builtin result type when that schema actually
   runs. `schema: { entity: false }` skips it, so the result type is the parsed value instead.
+
+- `item` validates and types each row where `response` would see the whole result: the `data` of a paginated operation, or
+  the items of a [`bulk`](./custom-operations.md#partial-failures) one. It runs before `response` and replaces the entity schema.
+- `query: "infer"` on a list types the filters from the entity (its plain fields) and checks nothing at runtime.
 
 ## Resource `schema`
 
@@ -82,11 +86,18 @@ products: {
 `exists`, `delete`, `deleteMany`, or custom operations. `schema: { entity: false }` on a builtin
 skips it for that operation. Resource `body` and `query` are rejected; put those on the operation.
 
+`schema.input` is what a write sends when it differs from the entity. It types and validates `create` and each record of
+`createMany`, and types `update` and `patch` as a partial of it. An operation's own `schema.body` replaces it. A name in
+`fileFields` may belong to the input only.
+
 `schema.error` validates a non-success JSON body. The call still fails. A match becomes
 `HttpError.data` (the parsed value). A mismatch is `SchemaValidationError` with `phase: "error"`,
 the HTTP status, and the original body. `schema: { error: false }` disables an inherited error schema.
 Protocol steps of an advanced transfer do not inherit the resource entity schema, error schema, or a
 custom response order. The outer operation still does.
+
+The API can declare one too: `defineApi({ schema: { error: Problem } })`. Resources and operations merge over it, and
+`schema: { error: false }` on a resource drops it there. An operation that does not read JSON ignores `schema.error`.
 
 `error` takes one validator (every non-2xx status), or a status map with one validator per status:
 
@@ -106,7 +117,7 @@ schema: { error: { 404: NotFound, 422: Invalid, "5XX": ServerError, default: Pro
   resource keys stay, a resource validator stays as `default`). An operation validator replaces the whole
   resource configuration, and `error: false` turns every inherited entry off.
 - An unknown key, a `1xx` or `2xx` status or a value that is not a validator or `false` is a `ConfigError`
-  when the client is built. `error` still needs a JSON response.
+  when the client is built.
 
 - Use `emptyResponse` (`import { emptyResponse } from "apixa"`) as `schema: { response: emptyResponse }`
   on operations that return no payload (`204`, `205`, empty body, or `null`/`undefined`) to type the
@@ -168,6 +179,26 @@ description.resources.users?.operations.getById;
   data or a secret. `baseURL` is its origin and path only.
 - Core does not know a success status code, path parameter types, security schemes or descriptions.
   A resource typed only by a TypeScript type has no runtime schema to describe.
+
+## Reading some fields
+
+`select` in a call returns only the named fields, and the type follows:
+
+```ts
+import { defineApi } from "apixa";
+
+const api = defineApi<{ users: { id: number; name: string; bio: string } }>()({
+  baseURL: "https://api.example.com",
+  resources: { users: { path: "/users" } },
+});
+
+const names = await api.users.getAll({ select: ["id", "name"], query: { fields: "id,name" } });
+// { id: number; name: string }[]
+```
+
+It works on the builtins that return entities. Nothing is sent for it: ask the backend for fewer fields with its own query
+parameter, as above. The entity schema is skipped, because the record may be partial. React hooks refuse it, because the
+cache holds whole records; use the hook's own `select`.
 
 ## Mock handlers
 

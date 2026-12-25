@@ -8,6 +8,7 @@ import type {
   ValidateConfig,
 } from "../types/inference.js";
 import type { ApiStateOf } from "../types/definition.js";
+import { ALL_CAPABILITIES } from "../plugins/all.js";
 import { buildClient } from "./client.js";
 
 /**
@@ -43,6 +44,6 @@ export function defineApi<
 ): ApiClient<{}, Config>;
 
 export function defineApi(config?: unknown): unknown {
-  if (arguments.length === 0) return (curried: unknown) => buildClient(curried);
-  return buildClient(config);
+  if (arguments.length === 0) return (curried: unknown) => buildClient(curried, ALL_CAPABILITIES);
+  return buildClient(config, ALL_CAPABILITIES);
 }

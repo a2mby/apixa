@@ -137,6 +137,8 @@ export type UseResourceMutationOptions<R, M = {}> = {
   queryKey: QueryKey;
   /** Apixa key prefix (tenant / backend). TanStack's mutation `scope` lives per operation. */
   scope?: QueryKey;
+  /** Match the opaque keys of queries that set `sensitive`. `useResource` takes it from `query`. */
+  sensitive?: boolean;
   /** Overrides for inherited operations, and client-only operations (with `mutationFn`). */
   mutations?: MutationsConfig<R, M>;
 };

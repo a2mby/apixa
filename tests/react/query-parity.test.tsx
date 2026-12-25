@@ -335,6 +335,15 @@ describe("native query parity and read operations", () => {
     ).toThrow(/raw payloads/);
   });
 
+  it("rejects a Core select, which would cache partial records (ADR 014, F-015)", () => {
+    expect(() =>
+      createResourceQueryOptions(coreFixture({ getAll: async () => [ada] }, { getAll: 0 }), {
+        queryKey: ["users"],
+        args: [{ select: ["id"] }],
+      } as never),
+    ).toThrow(/cache whole records/);
+  });
+
   it("preserves list pagination identity and native placeholder transitions", async () => {
     const getAll = vi.fn(async (options?: { query?: { page: number }; signal?: AbortSignal }) => ({
       data: [{ ...ada, id: String(options?.query?.page ?? 1) }],

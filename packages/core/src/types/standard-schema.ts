@@ -73,7 +73,13 @@ export interface OperationSchema {
   /** Validates the request body before any transformation, serialization or dispatch (async allowed). */
   body?: StandardSchemaV1;
   /** Validates caller query values before defaults and pagination are composed (must be synchronous). */
-  query?: StandardSchemaV1;
+  /** `"infer"`: only entity fields are accepted as filters. Checked by TypeScript, not at runtime. */
+  query?: StandardSchemaV1 | "infer";
+  /**
+   * Validates each row of a paginated operation (or each item of a `bulk` one) and types it. It runs
+   * instead of the resource entity schema and before `response`.
+   */
+  item?: StandardSchemaV1;
   /** Validates the normalized response payload (async allowed); its output is the result type. */
   response?: StandardSchemaV1;
   /**
@@ -93,5 +99,11 @@ export interface OperationSchema {
  */
 export interface ResourceSchema {
   response?: StandardSchemaV1;
-  error?: StandardSchemaV1 | ErrorSchemaMap;
+  /**
+   * What a new record looks like. It validates the body of `create` and each item of `createMany`,
+   * unless the operation has its own `schema.body`, and types `update` / `patch` as its partial.
+   */
+  input?: StandardSchemaV1;
+  /** Merged over the root's. `false` turns the inherited one off. */
+  error?: StandardSchemaV1 | ErrorSchemaMap | false;
 }

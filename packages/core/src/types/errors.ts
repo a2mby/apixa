@@ -7,6 +7,8 @@ export type ApiErrorCode =
   | "RESPONSE_SHAPE"
   /** A file rule, path parameter or `response.validate` hook rejected a value. */
   | "VALIDATION"
+  /** A successful response body was larger than `maxResponseSize` (a `ValidationError`). */
+  | "RESPONSE_TOO_LARGE"
   /** An operation `schema` rejected a value; `error.phase` is `"body"`, `"query"` or `"response"`. */
   | "VALIDATION_ERROR"
   | "TIMEOUT"

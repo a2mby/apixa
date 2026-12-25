@@ -6,6 +6,57 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 
 ## [Unreleased]
 
+### Added (ADR 014, R2)
+
+- **`auth: { token, refresh, on401 }` on `defineApi()`.** Bearer tokens with one shared refresh for concurrent `401`s.
+  `auth: false` turns it off for a resource or an operation (F-010).
+- **`readOnly: true` on an operation** makes a `POST` a read: hooks cache it and accept it in `useResourceQuery` (F-043).
+- **`safeToRetry` and `safeToReplay` on an operation** replace the decision taken from the HTTP method (F-008, F-009).
+- **`maxResponseSize` and `responseAccept` on the API and on a resource**, inherited by operations; `false` disables an
+  inherited value (F-038).
+- **`ApixaProvider identity`** clears the cache and mounts the tree again when the user or tenant changes (F-056).
+- **`sensitive: true` on a hook** keeps ids and filters out of the query key and the entry out of `dehydrate()` (F-035).
+  `useResourceMutation` takes the same option, so its optimistic updates reach such an entry.
+- **`params` in the hooks' `query` shorthand** for a nested `getAll` (F-046).
+- **`prefetchResourceQuery(client, resource, options, { throwOnError: true })`**, and the same for infinite lists (F-048).
+- **`response: false`** turns off every inherited response hook (F-001).
+- **`schema.error` on the API**, merged by status like the resource's, and `schema: { error: false }` on a resource (F-002).
+- **`signature: "declared"`** gives an operation named like a builtin the arguments, path and result of its definition (F-007, F-022).
+- **`list: { unwrap, parse }` on a resource** applies to `getAll`, `getMany`, `findFirst` and `getBy` (F-012).
+- **`select: ["id", "name"]` in a call** returns and types only those fields (F-015).
+- **`schema: { query: "infer" }`** types filters from the entity (F-017).
+- **`transforms.request: { query, body }`** sets the two apart (F-027).
+- **`schema.input` on a resource** types and validates `create` and `createMany`, and types `update` and `patch` (F-031).
+- **`schema.item`** validates each row of a page or a bulk result (F-042).
+- **`paginationConfig.extras`** adds validated keys beside a page (F-063).
+- **`request: { envelope: "data" }`** wraps JSON bodies on the wire (F-018, F-019).
+- **`credentials`** on the API, a resource and an operation (F-034).
+- **`bulk: { itemsPath, statusPath, okStatuses }`** returns one result per item for a partial failure (F-025).
+- **`notModified: "result"`** resolves a `304` in a `full: true` call (F-032).
+- **`retry.delayFrom(response)`** reads the wait from the response (F-033).
+- **A literal colon in a path (`"\\:batchDelete"`) and `join: "append"`** (F-021).
+- **`exists: { falseOn: [404, 410] }`** (F-064).
+- **`apixa/contract` with `verifyContract(api)`** finds backends that ignore the filters of `getBy`, `findFirst` and `getMany`.
+- **`apixa/lite`** with `withPlugins()`, and `apixa/plugins/mock`, `apixa/plugins/transfers` and
+  `apixa/plugins/presets/strapi`: the same engine, with only the capabilities a client uses (F-061).
+- **`apixa doctor`** checks a project's TypeScript strictness, peer versions, query keys and cache scopes.
+- **Contract profile 1.1.0:** `x-apixa.readOnly`, `x-apixa.safeToRetry` and paths such as `/cards:batchDelete`. `apixa export`
+  describes `request.envelope` and `schema.input` in the request body, and refuses a `bulk` operation (`APX317`).
+
+### Changed by R2
+
+- **`retry()` in `onAttemptResponse` works after a `401` for every method.** It did nothing for `POST` and `PATCH`.
+- **An oversized response has the code `RESPONSE_TOO_LARGE`.** The class is still `ValidationError`, but `error.code` was
+  `"VALIDATION"` (F-039).
+- **`getBy("/path/:x", value)` is a `ConfigError`.** It was sent as a query parameter with that name. Put the template in
+  the operation's `path` (F-020).
+- **A `paginationConfig` whose `strategy` was widened no longer compiles.** A constant typed `ResourcePagination` made
+  `getAll()` a plain array in the types and a page at runtime. Use `satisfies ResourcePagination` (F-014).
+- **`schema.error` on an operation that does not read JSON is ignored** instead of a `ConfigError`, so a resource can set one
+  for all its operations (F-024).
+- **The development warning for an operation named like a builtin** also offers `signature: "declared"` (F-007).
+- **A colon in a contract path is literal.** `apixa generate` wrote `/users/x:y` as a path parameter named `y`.
+
 ### Changed
 
 - **Retry follows the HTTP status, not the error body.** A failed response whose body does not match

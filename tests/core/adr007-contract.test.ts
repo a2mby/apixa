@@ -409,20 +409,26 @@ describe("ADR-007 attempts and deadlines", () => {
     controller.abort();
     await aborted;
   });
-  it("bounds refresh to one and refuses unsafe POST refresh", async () => {
-    for (const method of ["GET", "POST"] as const) {
+  it("bounds refresh to one and refuses an unsafe POST after anything but a 401 (F-008)", async () => {
+    // [method, status, transport calls]: a 401 had no side effect, a 409 may have had one.
+    for (const [method, status, expected] of [
+      ["GET", 401, 2],
+      ["POST", 401, 2],
+      ["GET", 409, 2],
+      ["POST", 409, 1],
+    ] as const) {
       let calls = 0;
       const api = defineApi({
         baseURL,
         transport: createFakeTransport(() => {
           calls++;
-          return { status: 401 };
+          return { status };
         }),
         middleware: { onAttemptResponse: [({ retry }) => retry()] },
         resources: { users: { path: "/users", operations: { action: { method } } } },
       });
-      await expect(api.users.action({})).rejects.toMatchObject({ status: 401 });
-      expect(calls).toBe(method === "GET" ? 2 : 1);
+      await expect(api.users.action({})).rejects.toMatchObject({ status });
+      expect(calls, `${method} ${status}`).toBe(expected);
     }
   });
   it("rechecks in-place body changes and attempt policy mutations", async () => {

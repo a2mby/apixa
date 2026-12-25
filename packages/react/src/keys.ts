@@ -5,6 +5,8 @@ import type { ResourceKeyFactory } from "./types.js";
 export type CreateResourceKeysInput = {
   queryKey: QueryKey;
   scope?: QueryKey;
+  /** Opaque values instead of arguments, ids and queries in every key. */
+  sensitive?: boolean;
 };
 
 // Typed view over the framework-neutral key algorithm shared with other integrations.

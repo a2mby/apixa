@@ -98,7 +98,7 @@ describe("handler transactions and concurrency", () => {
     await expect(api.docs.fail({})).rejects.toThrow("failed");
     expect(await api.docs.getAll()).toEqual([{ id: 1, file: "" }]);
     // The client's response limit rejects the reply, but the server-side write already committed.
-    await expect(api.docs.limited({})).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(api.docs.limited({})).rejects.toMatchObject({ code: "RESPONSE_TOO_LARGE" });
     expect(await api.docs.getAll()).toEqual([
       { id: 1, file: "" },
       { id: 2, file: "value" },

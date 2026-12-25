@@ -124,6 +124,8 @@ export type TransportTransferEvent =
 
 export interface TransportRequest {
   security?: { credentials: "omit"; redirect: "error" };
+  /** `credentials` of the operation; absent → the runtime default. */
+  credentials?: "include" | "same-origin" | "omit";
   /**
    * Origins a redirect may lead to without request headers or credentials (the operation's
    * `redirectOrigins`). The built-in fetch transport follows redirects itself and refuses every
@@ -139,7 +141,8 @@ export interface TransportRequest {
   responseType?: ResponseType;
   /**
    * Opt-in response limits (`maxResponseSize`, `responseAccept`). A transport may enforce them while
-   * reading; the pipeline checks again, so one that ignores them still gets a consistent result.
+   * reading. The pipeline checks the headers and every non-JSON body again; a JSON body arrives here
+   * already parsed, so a transport that reads JSON itself has to count it.
    */
   limits?: { maxResponseBytes?: number; accept?: readonly string[] };
   /**
@@ -161,9 +164,9 @@ export interface TransportResponse {
 export interface Transport {
   /**
    * Security guarantees this transport enforces. An operation that needs one (`presigned`
-   * requests, `redirectOrigins`) is refused on a transport that does not declare it.
+   * requests, `redirectOrigins`, `credentials`) is refused on a transport that does not declare it.
    */
-  capabilities?: { presigned?: true; redirectOrigins?: true };
+  capabilities?: { presigned?: true; redirectOrigins?: true; credentials?: true };
   request(input: TransportRequest): Promise<TransportResponse>;
 }
 

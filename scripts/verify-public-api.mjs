@@ -280,7 +280,8 @@ if (problems.length) {
   for (const p of problems) console.error(`  ${p}`);
   process.exit(1);
 }
+const publicCount = [...entries.keys()].filter((name) => /^apixa(\/|$)/.test(name)).length;
 console.log(
-  `Public API verified: 14 public entries + 13 private reference entries (runtime = declarations = snapshot), ` +
+  `Public API verified: ${publicCount} public entries + ${entries.size - publicCount} private reference entries (runtime = declarations = snapshot), ` +
     `${checkedImports} documented imports resolve.`,
 );

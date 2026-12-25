@@ -86,10 +86,15 @@
       "AttemptMiddleware",
       "AttemptResponseContext",
       "AttemptResponseMiddleware",
+      "AuthOptions",
+      "AuthTokenProvider",
       "BatchResponse",
       "BuiltinHeaders",
       "BuiltinIntent",
       "BuiltinOpName",
+      "BulkItem",
+      "BulkOptions",
+      "BulkResult",
       "CallResult",
       "CapitalCity",
       "Comment",
@@ -215,8 +220,10 @@
       "QueryArrayFormat",
       "QueryOptions",
       "QueryParams",
+      "RequestBodyOptions",
       "RequestMiddleware",
       "RequestOptions",
+      "RequestTransformTargets",
       "ResolvedPagination",
       "ResolvedRetryConfig",
       "ResolvedTimeout",
@@ -278,6 +285,22 @@
       "Widen",
       "WireHazards"
     ]
+  },
+  "@apixa/core/lite": {
+    "values": ["defineApi", "withPlugins"],
+    "types": ["ApixaPlugin"]
+  },
+  "@apixa/core/plugins/mock": {
+    "values": ["mock", "mockEngine", "mockFiles", "resetMock"],
+    "types": []
+  },
+  "@apixa/core/plugins/presets/strapi": {
+    "values": ["strapi"],
+    "types": []
+  },
+  "@apixa/core/plugins/transfers": {
+    "values": ["transferEngine", "transfers"],
+    "types": []
   },
   "@apixa/mocking": {
     "values": [
@@ -501,6 +524,7 @@
       "OperationReturn",
       "OptimisticTarget",
       "OptionalOperationName",
+      "PrefetchResourceOptions",
       "PrefixTarget",
       "QueryClientConfig",
       "QueryOperationName",
@@ -590,8 +614,13 @@
       "AttemptMiddleware",
       "AttemptResponseContext",
       "AttemptResponseMiddleware",
+      "AuthOptions",
+      "AuthTokenProvider",
       "BatchResponse",
       "BuiltinOpName",
+      "BulkItem",
+      "BulkOptions",
+      "BulkResult",
       "ContentDisposition",
       "ConvertKey",
       "CursorResult",
@@ -677,8 +706,10 @@
       "PayloadPagination",
       "QueryArrayFormat",
       "QueryOptions",
+      "RequestBodyOptions",
       "RequestMiddleware",
       "RequestOptions",
+      "RequestTransformTargets",
       "ResolvedPagination",
       "ResolvedTimeout",
       "ResourceClient",
@@ -716,6 +747,16 @@
       "TransportResponse",
       "TransportTransferEvent",
       "WireHazards"
+    ]
+  },
+  "apixa/contract": {
+    "values": ["verifyContract"],
+    "types": [
+      "LookupCheck",
+      "LookupOperation",
+      "VerifyContractOptions",
+      "VerifyContractResult",
+      "VerifyResourceOptions"
     ]
   },
   "apixa/core": {
@@ -805,10 +846,15 @@
       "AttemptMiddleware",
       "AttemptResponseContext",
       "AttemptResponseMiddleware",
+      "AuthOptions",
+      "AuthTokenProvider",
       "BatchResponse",
       "BuiltinHeaders",
       "BuiltinIntent",
       "BuiltinOpName",
+      "BulkItem",
+      "BulkOptions",
+      "BulkResult",
       "CallResult",
       "CapitalCity",
       "Comment",
@@ -934,8 +980,10 @@
       "QueryArrayFormat",
       "QueryOptions",
       "QueryParams",
+      "RequestBodyOptions",
       "RequestMiddleware",
       "RequestOptions",
+      "RequestTransformTargets",
       "ResolvedPagination",
       "ResolvedRetryConfig",
       "ResolvedTimeout",
@@ -997,6 +1045,10 @@
       "Widen",
       "WireHazards"
     ]
+  },
+  "apixa/lite": {
+    "values": ["defineApi", "withPlugins"],
+    "types": ["ApixaPlugin"]
   },
   "apixa/mocking": {
     "values": [
@@ -1100,6 +1152,18 @@
   },
   "apixa/mocking/register": {
     "values": [],
+    "types": []
+  },
+  "apixa/plugins/mock": {
+    "values": ["mock", "mockFiles", "resetMock"],
+    "types": []
+  },
+  "apixa/plugins/presets/strapi": {
+    "values": ["strapi"],
+    "types": []
+  },
+  "apixa/plugins/transfers": {
+    "values": ["transfers"],
     "types": []
   },
   "apixa/react": {
@@ -1220,6 +1284,7 @@
       "OperationReturn",
       "OptimisticTarget",
       "OptionalOperationName",
+      "PrefetchResourceOptions",
       "PrefixTarget",
       "QueryClientConfig",
       "QueryOperationName",

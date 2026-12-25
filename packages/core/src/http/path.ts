@@ -1,7 +1,8 @@
 import { ValidationError } from "../errors/index.js";
 import type { PathParams } from "../types/http.js";
 
-const PARAM = /:([A-Za-z0-9_]+)/g;
+/** `:name`, or `\\:` for a literal colon (`/cards\\:batchDelete`). */
+const PARAM = /\\:|:([A-Za-z0-9_]+)/g;
 
 /** `.`, `..` and their percent-encoded forms: a URL parser (or a server that decodes) resolves them. */
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
@@ -13,7 +14,8 @@ export function interpolatePath(path: string, params?: PathParams): string {
   const tail = absolute ? absolute[2]! : path;
   return (
     head +
-    tail.replace(PARAM, (_, key: string) => {
+    tail.replace(PARAM, (_, key: string | undefined) => {
+      if (key === undefined) return ":";
       const value = params?.[key];
       if (value === undefined || value === null || value === "") {
         throw new ValidationError(`Missing path parameter "${key}" for ${path}`);
@@ -30,8 +32,8 @@ export function interpolatePath(path: string, params?: PathParams): string {
   );
 }
 
-/** Join a resource path with an operation path that may be relative. */
-export function joinPath(base: string, relative?: string): string {
+/** Join a resource path with an operation path that may be relative. `append` adds no slash. */
+export function joinPath(base: string, relative?: string, append?: boolean): string {
   if (!relative || relative === "/") {
     return base.replace(/\/+$/, "") || "/";
   }
@@ -41,19 +43,12 @@ export function joinPath(base: string, relative?: string): string {
   }
 
   const normalizedBase = base.replace(/\/+$/, "");
-  const normalizedRelative = relative.startsWith("/") ? relative : `/${relative}`;
+  const normalizedRelative = append || relative.startsWith("/") ? relative : `/${relative}`;
   return `${normalizedBase}${normalizedRelative}`;
 }
 
 export function extractPathParamNames(path: string): string[] {
-  if (/^https?:\/\//i.test(path)) path = new URL(path).pathname;
-  const names: string[] = [];
-  const re = /:([A-Za-z0-9_]+)/g;
-  let match: RegExpExecArray | null;
-
-  while ((match = re.exec(path)) !== null) {
-    names.push(match[1]!);
-  }
-
-  return names;
+  // Not `new URL()`: it would read the backslash of `\\:` as a slash.
+  if (/^https?:\/\//i.test(path)) path = path.replace(/^[^:]+:\/\/[^/]*/, "").split(/[?#]/, 1)[0]!;
+  return [...path.matchAll(PARAM)].flatMap((match) => match[1] ?? []);
 }

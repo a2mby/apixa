@@ -37,6 +37,11 @@ const curated = JSON.parse(
 const PACKAGES = [["apixa", "."]];
 const SUBPATHS = [
   "apixa",
+  "apixa/lite",
+  "apixa/plugins/mock",
+  "apixa/plugins/transfers",
+  "apixa/plugins/presets/strapi",
+  "apixa/contract",
   "apixa/core",
   "apixa/mocking",
   "apixa/mocking/register",
@@ -196,6 +201,11 @@ try {
           ),
           "./mocking/node",
           "./validation",
+          "./lite",
+          "./plugins/mock",
+          "./plugins/transfers",
+          "./plugins/presets/strapi",
+          "./contract",
           "./react",
           "./react/advanced",
         ],
@@ -234,6 +244,9 @@ import "apixa/mocking/register";
 import * as datasetsFacade from "apixa/mocking/datasets";
 import * as usersFacade from "apixa/mocking/datasets/users";
 import * as nodeFacade from "apixa/mocking/node";
+import { withPlugins } from "apixa/lite";
+import { mock } from "apixa/plugins/mock";
+import { verifyContract } from "apixa/contract";
 ${MOCK_STORAGE_SCENARIO}
 assert.equal(await mockStorageScenario(coreFacade), "seed:next:seed", "Node packed virtual storage lifecycle");
 const core = coreFacade;
@@ -261,6 +274,13 @@ const failure = await api.users.getAll().catch((e) => e);
 assert.ok(failure instanceof root.HttpError && failure instanceof core.HttpError && failure instanceof coreFacade.HttpError, "HttpError identity");
 assert.ok(failure instanceof core.ApiError && failure instanceof root.ApiError);
 assert.equal(root.getOperationMetadata(api.users), core.getOperationMetadata(api.users));
+
+// apixa/lite is the same engine: one HttpError class, plugins by name, and verifyContract accepts its clients.
+const liteConfig = { baseURL: "https://example.test", resources: { users: { path: "/users", mock: [{ id: 1 }] } } };
+assert.throws(() => withPlugins()(liteConfig), (e) => e instanceof root.ConfigError && e.message.includes("apixa/plugins/mock"));
+const lite = withPlugins(mock)(liteConfig);
+assert.equal((await lite.users.getAll()).length, 1, "lite client with the mock plugin");
+assert.equal((await verifyContract(lite)).checks[0].status, "skipped", "a mocked resource is not a backend");
 
 // Registration through the facade reaches the Core the app runs; datasets load lazily.
 const mocked = root.defineApi({ baseURL: "https://example.test", resources: { users: { path: "/users", mock: "users-mock" } } });

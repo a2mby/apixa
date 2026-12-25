@@ -19,10 +19,16 @@ export interface KeyTransformConfig {
   maxDepth?: number;
 }
 
+/** Separate rules for the two parts of a request. An omitted part keeps the inherited rule. */
+export interface RequestTransformTargets {
+  query?: KeyTransformConfig | false;
+  body?: KeyTransformConfig | false;
+}
+
 /** Per-direction key conventions. */
 export interface TransformsConfig {
-  /** Convert outgoing body / query keys to the backend convention at the serialization stage. Pass `false` to disable an inherited rule. */
-  request?: KeyTransformConfig | false;
+  /** Convert outgoing body / query keys to the backend convention at the serialization stage. `{ query?, body? }` sets each on its own. Pass `false` to disable an inherited rule. */
+  request?: KeyTransformConfig | RequestTransformTargets | false;
   /** Convert incoming response keys to the public convention before response middleware. Pass `false` to disable an inherited rule. */
   response?: KeyTransformConfig | false;
 }

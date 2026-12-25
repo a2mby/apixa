@@ -267,7 +267,8 @@ console.log("node utils ok");`,
   // Native Node ESM: which Mocking modules does each import evaluate?
   writeFileSync(
     join(app, "trace-hooks.mjs"),
-    'export async function load(url, ctx, next) { if (url.includes("/apixa/dist/")) process.stderr.write("LOAD " + url + "\\n"); return next(url, ctx); }',
+    // writeSync: the hooks run in a worker, whose buffered stderr is lost when the process exits first.
+    'import { writeSync } from "node:fs"; export async function load(url, ctx, next) { if (url.includes("/apixa/dist/")) writeSync(2, "LOAD " + url + "\\n"); return next(url, ctx); }',
   );
   writeFileSync(
     join(app, "trace-reg.mjs"),

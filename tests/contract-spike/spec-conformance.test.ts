@@ -1633,7 +1633,7 @@ describe("the behaviors the specification claims", () => {
     expect(codes(d)).toEqual([]);
     get(d)["x-apixa"].futureThing = true;
     const message = () => validateProfile(d, options)[0]!.message;
-    expect(message()).toContain("declares profile 1.4.12; this reader implements 1.0");
+    expect(message()).toContain("declares profile 1.4.12; this reader implements 1.1");
     d["x-apixa"].profile = "1.0.7";
     expect(message()).not.toContain("this reader implements");
   });

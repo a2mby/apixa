@@ -28,8 +28,12 @@ describe("development warnings: a custom operation named like a builtin (F-007)"
     const text = String(warn.mock.calls[0]?.[0]);
     expect(text).toContain("me.update");
     expect(text).toContain("(id, body, options?)");
-    expect(text).toContain("Rename the operation");
-    expect(text).not.toContain("declared");
+    expect(text).toContain('Set signature: "declared" or rename the operation');
+  });
+
+  it("does not warn when the operation declares its own signature", () => {
+    build("own", { preset: [], update: { method: "PATCH", path: "", signature: "declared" } });
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("warns once per cause, however often the client is built", () => {
