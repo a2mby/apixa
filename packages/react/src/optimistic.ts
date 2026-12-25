@@ -142,6 +142,7 @@ export class OptimisticLayers {
     // Prepare: pure, no await. Cache and registry stay untouched until every update has run.
     const planned = new Map<string, PlannedEntry>();
     for (const { query, update } of matches) {
+      if (cache.get(query.queryHash) !== query) continue; // removed while waiting: never bring it back
       let plan = planned.get(query.queryHash);
       if (!plan) {
         const existing = this.#entries.get(query.queryHash);

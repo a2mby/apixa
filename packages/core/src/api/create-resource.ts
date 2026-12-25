@@ -1,7 +1,10 @@
 import type { ResourceDefinition, ResourceEntityBrand } from "../types/definition.js";
 import type { InferSchemaOutput, StandardSchemaV1 } from "../types/standard-schema.js";
 
-type SchemaEntity<R> = R extends { schema: { response: infer S extends StandardSchemaV1 } }
+type SchemaEntity<R> = R extends {
+  schema:
+    { entity: infer S extends StandardSchemaV1 } | { response: infer S extends StandardSchemaV1 };
+}
   ? InferSchemaOutput<S>
   : unknown;
 
@@ -9,7 +12,7 @@ type SchemaEntity<R> = R extends { schema: { response: infer S extends StandardS
  * A resource definition that carries its entity type.
  *
  * `createResource<User>()({ path })` attaches an explicit entity. `createResource({ path, schema })`
- * attaches the `schema.response` output when that schema is present. The returned value is the same
+ * attaches the `schema.entity` output when that schema is present. The returned value is the same
  * object. An explicit `defineApi<ApiState>()` entry for the same resource still wins.
  */
 export function createResource<const R extends ResourceDefinition>(

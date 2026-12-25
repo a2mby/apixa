@@ -4,13 +4,23 @@ import type { ResponseType } from "../types/transport.js";
 
 const RAW_TEXT_PREVIEW_LENGTH = 200;
 
+const preview = (text: string): string =>
+  text.length > RAW_TEXT_PREVIEW_LENGTH ? `${text.slice(0, RAW_TEXT_PREVIEW_LENGTH)}…` : text;
+
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch (cause) {
-    const preview =
-      text.length > RAW_TEXT_PREVIEW_LENGTH ? `${text.slice(0, RAW_TEXT_PREVIEW_LENGTH)}…` : text;
-    throw new ParseError(`Failed to parse response body as JSON: ${preview}`, { cause });
+    throw new ParseError(`Failed to parse response body as JSON: ${preview(text)}`, { cause });
+  }
+}
+
+/** An error body, or one without a JSON type: a proxy may label its error page JSON, so text is accepted. */
+function jsonOrText(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
   }
 }
 
@@ -67,17 +77,15 @@ export async function readBody(
   if (isJsonContentType(response.headers)) {
     const text = await response.text();
     if (!text) return null;
-    return parseJson(text);
+    return failed ? jsonOrText(text) : parseJson(text);
   }
 
   if (!failed && responseType === "json") {
     const text = await response.text();
     if (!normalizedType && !text) return null;
     const label = normalizedType ? `content-type "${contentType}"` : "missing content-type";
-    const preview =
-      text.length > RAW_TEXT_PREVIEW_LENGTH ? `${text.slice(0, RAW_TEXT_PREVIEW_LENGTH)}…` : text;
     throw new ParseError(
-      `Expected JSON response body, got ${label}${preview ? `: ${preview}` : ""}.`,
+      `Expected JSON response body, got ${label}${text ? `: ${preview(text)}` : ""}.`,
     );
   }
 
@@ -87,11 +95,5 @@ export async function readBody(
   }
 
   const text = await response.text();
-  if (!text) return null;
-
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
+  return text ? jsonOrText(text) : null;
 }

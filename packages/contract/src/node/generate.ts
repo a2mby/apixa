@@ -6,6 +6,7 @@ import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { diagnostic, errorsOf, type Diagnostic } from "../diagnostics.js";
 import { emitApiModule, planContract, schemaSet, validatorTypes } from "../generate/plan.js";
 import { selfContained, splitContract } from "../reader/extensions.js";
+import { applyViews } from "../reader/views.js";
 
 export interface GenerateOptions {
   /** A lower-case identifier: `store` gives `StoreApi`, `storeConfig` and `store`. */
@@ -119,7 +120,7 @@ export async function generateClient(
   if (errorsOf(diagnostics).length > 0 || !planned.plan) return { files: new Map(), diagnostics };
   const plan = planned.plan;
   // Types and validators read the contract without extensions and `$schema`: Ajv strict mode fails on both (EXT-6, SCH-23).
-  const view = splitContract(contract).view;
+  const view = applyViews(splitContract(contract).view);
 
   const [openapiTS, ajvModule, standalone, formats, esbuild] = await Promise.all([
     need("openapi-typescript", () => import("openapi-typescript"), diagnostics),

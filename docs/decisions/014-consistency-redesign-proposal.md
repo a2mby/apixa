@@ -1,6 +1,6 @@
 # 014 — Consistency redesign: one meaning per word, one error family, one call shape
 
-Status: **proposed (owner answers of 2026-12-16: additive only, within 3.x); R1 approved on 2026-12-17 and started in [`versions/v3.6.0/`](../../versions/v3.6.0/) (decisions R-1, R-2 and R-4); R2 and R3 approved on 2026-12-19 with R-3 (`edition` is the mechanism); R2 is implemented in [`versions/v3.9.0/`](../../versions/v3.9.0/), not released; R3 is not started and has no version folder; R-5 stays proposed.** It was
+Status: **proposed (owner answers of 2026-12-16: additive only, within 3.x); R1 approved on 2026-12-17 and started in [`versions/v3.6.0/`](../../versions/v3.6.0/) (decisions R-1, R-2 and R-4); R2 and R3 approved on 2026-12-19 with R-3 (`edition` is the mechanism); R2 is implemented in [`versions/v3.9.0/`](../../versions/v3.9.0/), not released; R3 is implemented in [`versions/v3.10.0/`](../../versions/v3.10.0/), not released; R-5 stays proposed.** It was
 sequenced **after** the two-way OpenAPI contract work of [ADR 010](./010-two-way-openapi-contracts.md), which is merged: see
 [`docs/roadmap.md`](../roadmap.md) steps 5 to 7. Nothing here changes what ADR 010 or [`versions/v3.1.0/`](../../versions/v3.1.0/)
 decided. Items that need an owner ruling are listed under "Decisions for the owner". Implementation steps start only after the
@@ -129,7 +129,7 @@ cart: { path: "/cart/items", operations: {
 ### C5. Read, write and retry safety are declared (law 6)
 
 - **Tier 2:** `readOnly: true` on any operation (including POST) makes it a read: `useResourceQuery` accepts it, the hooks cache it, GET-only rules do not apply. F-043. Default stays verb-derived.
-- **Tier 2:** `safeToRetry: true | false` and `safeToReplay` per operation, defaulting from today's verb table. `retry()` after a 401 is always allowed (a rejected request had no side effect). F-008, F-009.
+- **Tier 2:** `safeToRetry: true | false` and `safeToReplay` per operation, defaulting from today's verb table. `retry()` after a 401 is allowed for every method (a rejected request had no side effect), unless the operation declares `safeToRetry: false` (corrected after the R2 review: a declaration is never overridden). F-008, F-009.
 - **Tier 2:** a first-party auth hook that owns single-flight refresh:
 
 ```ts

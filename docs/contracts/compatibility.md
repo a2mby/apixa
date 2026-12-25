@@ -14,7 +14,7 @@ A contract carries **three independent version numbers**. They answer different 
 
 ## 1. The profile version
 
-The initial profile is `1.0.0`; the current one is `1.1.0`, which adds `x-apixa.readOnly`, `x-apixa.safeToRetry` and an operation path that continues its resource after a `:` ([specification-v1.md, **XA-11**, **XA-31**, **XA-32**](./specification-v1.md#93-operation-extensions)). `apixa export` declares `1.1.0` only for a contract that uses one of them (**VER-11**). It is the version of **this specification** ([specification-v1.md](./specification-v1.md)). The profile is _the set of documents that are accepted and what they mean_.
+The initial profile is `1.0.0`; the current one is `1.1.0`, which adds `x-apixa.readOnly`, `x-apixa.safeToRetry`, `readOnly` and `writeOnly` in schemas (**SCH-20**) and an operation path that continues its resource after a `:` ([specification-v1.md, **XA-11**, **XA-31**, **XA-32**](./specification-v1.md#93-operation-extensions)). `apixa export` declares `1.1.0` only for a contract that uses one of them (**VER-11**). It is the version of **this specification** ([specification-v1.md](./specification-v1.md)). The profile is _the set of documents that are accepted and what they mean_.
 
 ### 1.1 What a MAJOR, MINOR and PATCH change is
 
@@ -52,7 +52,7 @@ The initial profile is `1.0.0`; the current one is `1.1.0`, which adds `x-apixa.
 - **VER-19** `E` OpenAPI **3.2.x** is rejected (`APX001`) and its new constructs are also rejected structurally (`QUERY`, `additionalOperations`, `$self`, `itemSchema`, `oauth2MetadataUrl` and tag hierarchy: `APX004`; `in: querystring`: `APX030`). The 3.2 device-authorization OAuth flow is rejected by **SEC-4** (`APX060`). **A 3.2 document is never accepted silently.**
 - **VER-20** `D` Why: the Phase 1 experiment fed a 3.2.0 document to `openapi-typescript` 7.13.0, which accepted it and **silently omitted** a `QUERY` operation, an `additionalOperations` entry and an `in: querystring` parameter. A silently lossy toolchain is exactly what this profile exists to prevent, Core has no `QUERY` method, and moving a document restricted to 3.1 constructs to 3.2 only changes the version string, so waiting is cheap.
 - **VER-21** `D` Admitting `3.2.x` later is a **MINOR** change if every 3.1 construct keeps its meaning and the new constructs are either supported or still rejected; it is a MAJOR change otherwise. Before it happens, the following must be investigated: official 3.2 document validation, Redocly and other-language generators' 3.2 support, and whether Apixa wants any 3.2-only construct. The OpenAPI specification reserves the right to make low-impact incompatible changes in minor releases, which is a further reason to pin to `3.1.x`.
-- **VER-22** `D` The profile is a **restricted** subset of OpenAPI 3.1, not a claim of full OpenAPI compatibility. A valid OpenAPI 3.1 document is not necessarily a valid Apixa contract (no `x-apixa`, an unsupported media type, a `readOnly` property); every Apixa contract is designed to be a valid OpenAPI 3.1 document ([interoperability.md](./interoperability.md)).
+- **VER-22** `D` The profile is a **restricted** subset of OpenAPI 3.1, not a claim of full OpenAPI compatibility. A valid OpenAPI 3.1 document is not necessarily a valid Apixa contract (no `x-apixa`, an unsupported media type); every Apixa contract is designed to be a valid OpenAPI 3.1 document ([interoperability.md](./interoperability.md)).
 
 ### JSON Schema dialect
 

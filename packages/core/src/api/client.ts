@@ -37,6 +37,8 @@ export function buildClient(
   config: unknown,
   capabilities: Capabilities,
   collection?: ResolvedScope,
+  /** Name of this client in `defineApis()`. */
+  clientName?: string,
 ): Record<string, Record<string, unknown>> {
   validateRoot(config);
   const apiScope = resolveScopeSettings("defineApi config", config, "api");
@@ -49,6 +51,8 @@ export function buildClient(
     query: serialization.query,
     querySerializer: serialization.querySerializer,
     capabilities,
+    next: config.edition === "next",
+    name: clientName,
   };
   const authLayer = config.auth
     ? { authHooks: createAuthHooks(config.auth as AuthOptions) }
@@ -65,7 +69,7 @@ export function buildClient(
   const all: MockEntry[] = [];
   const described: Record<string, ResourceDescription> = {};
   for (const [name, definition] of Object.entries(config.resources)) {
-    validateResource(name, definition, capabilities);
+    validateResource(name, definition, capabilities, runtime.next);
     const built = createResourceClient(runtime, {
       name,
       definition,
@@ -89,6 +93,8 @@ export function buildClient(
     Object.freeze({
       version: 1 as const,
       baseURL: base.origin ? `${base.origin}${base.path}` : base.raw,
+      ...(runtime.next ? { edition: "next" as const } : {}),
+      ...(config.auth ? { auth: true as const } : {}),
       queryArrayFormat: runtime.queryArrayFormat,
       resources: Object.freeze(described),
     }),

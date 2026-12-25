@@ -6,6 +6,7 @@ import type {
   StandardSchemaV1,
 } from "@apixa/core";
 import { diagnostic, errorsOf, type Diagnostic, type Segment } from "../diagnostics.js";
+import { walkSchema } from "../reader/checks.js";
 import { validateProfile } from "../reader/profile.js";
 
 type Json = Record<string, unknown>;
@@ -55,9 +56,10 @@ export const EXPORT_CODES = {
   APX300: "a function operation cannot be exported: its requests are built in your code",
   APX301: "a schema the contract needs is a TypeScript type only, erased at runtime",
   APX302: "the result of a builtin is not described (no runtime schema), exported without a body",
-  APX303: "a wire hazard (unwrap, parse, validate or key transforms) makes the description inexact",
+  APX303:
+    "a wire hazard (unwrap, parse, validate, key transforms or custom query serialization) makes the description inexact",
   APX304: "a schema cannot be converted to JSON Schema",
-  APX305: "readOnly and writeOnly have no approved design and are not exported",
+  APX305: "readOnly and writeOnly are left out: an exported schema describes one direction",
   APX306: "a schema converts to an unconstrained JSON Schema (nothing is validated)",
   APX307: "the query schema is not an object schema with properties",
   APX308: "the exported document is rejected by the import profile",
@@ -68,22 +70,15 @@ export const EXPORT_CODES = {
   APX313:
     "a paginated operation: its wire envelope is not described by a schema, so it is not exported",
   APX314: "a response type other than JSON is not exported",
-  APX315: "a resource with file fields sends multipart bodies, which are not exported (Q-8)",
+  APX315: "an operation that sends multipart bodies or files is not exported (Q-8)",
   APX316:
     "an array query parameter uses a query array format other than repeat, which a contract cannot state",
   APX317:
     "a bulk operation: its per-item result is not described by a schema, so it is not exported",
+  APX318:
+    "a presigned operation or an advanced transfer: its requests go to URLs that only the call knows",
+  APX319: "the client sends authentication or headers that the document does not state",
 } as const;
-
-const SCHEMA_KEYS_WITH_VIEWS = new Set(["readOnly", "writeOnly"]);
-
-function hasViewKeyword(node: unknown): boolean {
-  if (Array.isArray(node)) return node.some(hasViewKeyword);
-  if (node === null || typeof node !== "object") return false;
-  return Object.entries(node).some(
-    ([key, value]) => (SCHEMA_KEYS_WITH_VIEWS.has(key) && value === true) || hasViewKeyword(value),
-  );
-}
 
 type View = "input" | "output";
 
@@ -136,16 +131,25 @@ function toJsonSchema(
     );
     return undefined;
   }
-  if (hasViewKeyword(json)) {
+  // Each exported schema is already one direction. Kept in a request, `readOnly` would tell other tools not to send a
+  // property that Core requires (`.readonly()` of Zod writes the keyword, and means something else).
+  let marked = false;
+  walkSchema(json, "", (s) => {
+    for (const keyword of ["readOnly", "writeOnly"])
+      if (keyword in s) {
+        marked = true;
+        delete s[keyword];
+      }
+  });
+  if (marked)
     out.push(
       diagnostic(
         "APX305",
-        "readOnly / writeOnly request and response views have no approved design yet, so a schema that uses them is not exported",
+        "readOnly / writeOnly is left out: this schema describes one direction, with every property that direction has",
         at,
+        { severity: "warning" },
       ),
     );
-    return undefined;
-  }
   return json;
 }
 
@@ -278,7 +282,23 @@ function exportOperation(
         where,
       ),
     );
-  if (resource.fileFields.length > 0 && op.hasBody)
+  if (op.presigned || op.transfer)
+    out.push(
+      diagnostic(
+        "APX318",
+        `${key} is ${op.presigned ? "presigned" : "an advanced transfer"}: its requests are not the method and path of the definition. List "${key}" in overlay.skip to leave it out`,
+        where,
+      ),
+    );
+  if (op.dataFormat === "multipart" && op.hasBody)
+    out.push(
+      diagnostic(
+        "APX315",
+        `${key} sends multipart: only JSON bodies are exported (Q-8). List "${key}" in overlay.skip to leave it out`,
+        where,
+      ),
+    );
+  else if (resource.fileFields.length > 0 && op.hasBody)
     out.push(
       diagnostic(
         "APX315",
@@ -389,7 +409,7 @@ function exportOperation(
     }
   } else if (op.builtin && ["getById", "create", "update", "patch", "getAll"].includes(op.name)) {
     noSchema(
-      `${key} returns the entity, but the resource has no runtime entity schema (schema.response): a TypeScript type is erased and cannot be exported; the builtin is left out of the contract`,
+      `${key} returns the entity, but the resource has no runtime entity schema (schema.entity): a TypeScript type is erased and cannot be exported; the builtin is left out of the contract`,
     );
   } else if (op.builtin && !["delete", "deleteMany"].includes(op.name)) {
     // count, exists and the other builtins that return data have no runtime schema to describe it with
@@ -439,6 +459,7 @@ export function exportOpenApi(
   const skip = new Set(overlay.skip ?? []);
   const paths: Record<string, Record<string, Json>> = {};
   const resources: Record<string, Json> = {};
+  let sendsHeaders = false;
 
   for (const resource of Object.values(description.resources)) {
     resources[resource.name] = {
@@ -453,8 +474,18 @@ export function exportOpenApi(
       if (
         op.builtin &&
         "strategy" in ((BUILTIN_CONVENTIONS as Record<string, object>)[op.name] ?? {})
-      )
+      ) {
+        const convention = BUILTIN_CONVENTIONS[op.name as "getBy"];
+        if (op.source === "declarative" && op.path !== `${resource.path}${convention.path}`)
+          diagnostics.push(
+            diagnostic(
+              "APX311",
+              `${key} runs ${op.method} ${op.path}, which no other operation describes. Declare it as a custom operation, or list "${key}" in overlay.skip`,
+              ["resources", resource.name, "operations", op.name],
+            ),
+          );
         continue;
+      }
       if (op.source === "function") {
         diagnostics.push(
           diagnostic(
@@ -475,6 +506,7 @@ export function exportOpenApi(
         diagnostics,
       );
       if (!exported) continue;
+      sendsHeaders ||= op.headers === true;
       const item = (paths[exported.path] ??= {});
       if (item[exported.method]) {
         diagnostics.push(
@@ -490,6 +522,19 @@ export function exportOpenApi(
     }
   }
 
+  const sends = [
+    ...(description.auth && !overlay.security ? ["auth (overlay.security states it)"] : []),
+    ...(sendsHeaders ? ["headers"] : []),
+  ];
+  if (sends.length > 0)
+    diagnostics.push(
+      diagnostic(
+        "APX319",
+        `the client also sends ${sends.join(" and ")}: values are never exported, so add what the backend needs by hand`,
+        [],
+        { severity: "warning" },
+      ),
+    );
   if (!overlay.info)
     diagnostics.push(
       diagnostic(

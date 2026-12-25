@@ -127,3 +127,45 @@ export function finalizeBatch(
     })
     .map(({ item }) => item);
 }
+
+/** Does a row's value answer the filter? `undefined` when the two cannot be compared. */
+function matches(actual: unknown, wanted: unknown): boolean | undefined {
+  if (Array.isArray(wanted)) {
+    const each = wanted.map((value) => matches(actual, value));
+    return (
+      each.includes(true) || (each.length === 0 || each.includes(undefined) ? undefined : false)
+    );
+  }
+  const types = [typeof actual, typeof wanted];
+  if (types.some((type) => type !== "string" && type !== "number" && type !== "boolean"))
+    return undefined;
+  if (types[0] !== types[1]) {
+    if (types.includes("boolean")) return undefined;
+    // A query string has no numbers: `1`, `"1"` and `"1.0"` are the same value.
+    return Number(actual) === Number(wanted);
+  }
+  return actual === wanted;
+}
+
+/**
+ * `getBy` / `findFirst` in edition "next": the row must match every filter that names one of its
+ * fields, as `getMany` checks ids (F-011). Filters that are no field of the row (`sort`, `q`), and
+ * values that are not plain (operators, dates), say nothing about the row and are not compared.
+ */
+export function finalizeLookup(
+  filter: Record<string, unknown> | undefined,
+  wireName: (field: string) => string,
+) {
+  return (row: unknown, status: number, response: ApiResponse<unknown>): unknown => {
+    if (!record(row)) return row;
+    for (const [field, wanted] of Object.entries(filter ?? {})) {
+      const key = [field, wireName(field)].find((name) => Object.hasOwn(row, name));
+      if (key !== undefined && matches(row[key], wanted) === false)
+        throw new ResponseShapeError(
+          `${response.request.resource}.${response.request.operation}: the returned record does not match "${field}". Set verify: false on the operation to accept it.`,
+          { response, status },
+        );
+    }
+    return row;
+  };
+}

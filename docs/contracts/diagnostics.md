@@ -358,11 +358,10 @@ Decision **O-4**, approved 2026-12-16. Each layer owns one range; the codes outs
 
 ### APX081 — error — S
 
-- **Rejected:** `readOnly` or `writeOnly` in a schema.
-- **Why:** one schema serves a request and a response here, so the modifier would silently mis-validate.
-- **Location:** `<schema path>.readOnly` or `.writeOnly`.
-- **Fix:** model separate request and response schemas.
-- **Status:** superseded by [ADR 010](../decisions/010-two-way-openapi-contracts.md) (Q-6): the owner approved supporting `readOnly` and `writeOnly` as request and response views, so this code is to be replaced when the replacement rule is written. Until then the reader reports it.
+- **Rejected:** a `readOnly` or `writeOnly` whose request or response view is ambiguous: both keywords on one property; a keyword on a schema that is not a property (`items`, a branch of `anyOf`); a `$ref` that points at such a property; a composition where one part requires the name and another declares it `readOnly` or `writeOnly`; a schema `<name>Request` beside a schema `<name>` that needs that name for its request view.
+- **Why:** the generated client has one exact schema per direction. An approximate view would refuse valid data or accept invalid data.
+- **Location:** the property, the schema or the component.
+- **Fix:** put `required` next to the property, rename the schema, or write separate request and response schemas.
 - **Rules:** SCH-20.
 
 ### APX082 — error — S
@@ -441,23 +440,25 @@ Only `generate` raises these, because only `generate` runs the tools: `validate`
 
 ### Exporter (`APX3xx`)
 
-| Code     | Meaning                                                                                             |
-| -------- | --------------------------------------------------------------------------------------------------- |
-| `APX300` | a function operation cannot be exported: its requests are built in your code                        |
-| `APX301` | a schema the contract needs is a TypeScript type only, erased at runtime                            |
-| `APX302` | the result of a builtin is not described (no runtime schema), exported without a body               |
-| `APX303` | a wire hazard (unwrap, parse, validate or key transforms) makes the description inexact             |
-| `APX304` | a schema cannot be converted to JSON Schema                                                         |
-| `APX305` | readOnly and writeOnly have no approved design and are not exported                                 |
-| `APX306` | a schema converts to an unconstrained JSON Schema (nothing is validated)                            |
-| `APX307` | the query schema is not an object schema with properties                                            |
-| `APX308` | the exported document is rejected by the import profile                                             |
-| `APX309` | two operations share one method and path                                                            |
-| `APX310` | info was not given: placeholders are used                                                           |
-| `APX311` | a builtin does not use its conventional method or path                                              |
-| `APX312` | a status is not validated (false) while a wider entry (a range or default) validates it             |
-| `APX313` | a paginated operation: its wire envelope is not described by a schema, so it is not exported        |
-| `APX314` | a response type other than JSON is not exported                                                     |
-| `APX315` | a resource with file fields sends multipart bodies, which are not exported (Q-8)                    |
-| `APX316` | an array query parameter uses a query array format other than repeat, which a contract cannot state |
-| `APX317` | a bulk operation: its per-item result is not described by a schema, so it is not exported           |
+| Code     | Meaning                                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------- |
+| `APX300` | a function operation cannot be exported: its requests are built in your code                                        |
+| `APX301` | a schema the contract needs is a TypeScript type only, erased at runtime                                            |
+| `APX302` | the result of a builtin is not described (no runtime schema), exported without a body                               |
+| `APX303` | a wire hazard (unwrap, parse, validate, key transforms or custom query serialization) makes the description inexact |
+| `APX304` | a schema cannot be converted to JSON Schema                                                                         |
+| `APX305` | readOnly and writeOnly are left out: an exported schema describes one direction                                     |
+| `APX306` | a schema converts to an unconstrained JSON Schema (nothing is validated)                                            |
+| `APX307` | the query schema is not an object schema with properties                                                            |
+| `APX308` | the exported document is rejected by the import profile                                                             |
+| `APX309` | two operations share one method and path                                                                            |
+| `APX310` | info was not given: placeholders are used                                                                           |
+| `APX311` | a builtin does not use its conventional method or path                                                              |
+| `APX312` | a status is not validated (false) while a wider entry (a range or default) validates it                             |
+| `APX313` | a paginated operation: its wire envelope is not described by a schema, so it is not exported                        |
+| `APX314` | a response type other than JSON is not exported                                                                     |
+| `APX315` | an operation that sends multipart bodies or files is not exported (Q-8)                                             |
+| `APX316` | an array query parameter uses a query array format other than repeat, which a contract cannot state                 |
+| `APX317` | a bulk operation: its per-item result is not described by a schema, so it is not exported                           |
+| `APX318` | a presigned operation or an advanced transfer: its requests go to URLs that only the call knows                     |
+| `APX319` | the client sends authentication or headers that the document does not state                                         |

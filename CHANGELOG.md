@@ -6,6 +6,40 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 
 ## [Unreleased]
 
+### Added (ADR 014, R3)
+
+- **`edition: "next"` on `defineApi()`** opts one client into the corrected defaults planned for v4: signatures that follow the
+  definition, `HttpError` for every failed response, `undefined` for no content, no body on `DELETE`, a 10 MB response limit,
+  query keys that include the API, one owner of retries in the hooks, and `schema.input` for a body that request middleware replaced. Without it nothing changes. See the
+  [migration guide](./docs/guides/migrations/edition-next.md).
+- **`schema.entity` on a resource** is the new name of `schema.response` there. The old name keeps working (F-011).
+- **`verify: false` on `getBy` and `findFirst`** accepts a row that the edition would report as not matching.
+- **`apixa doctor` reports the edition** of each client.
+- **`readOnly` and `writeOnly` in a contract** give a request and a response view (ADR 010, Q-6). `User` keeps its name for the
+  response and `UserRequest` is generated for the request. An ambiguous view is refused (`APX081`).
+- **`apixa export` reports what it used to drop:** multipart bodies (`APX315`), custom query serialization (`APX303`), lookup
+  builtins with their own path (`APX311`), presigned operations and advanced transfers (`APX318`), and `auth` or `headers`
+  that the document does not state (`APX319`, a warning). `readOnly` and `writeOnly` in a runtime schema are now left out with
+  a warning instead of refused.
+
+### Fixed (after R2)
+
+- **`safeToRetry: false` also stops a retry requested by a hook after a `401`.** The auth plugin or `retry()` could send the
+  request a second time.
+- **A change of `ApixaProvider identity` aborts the running writes of the previous user and drops their callbacks.** A retry
+  could be sent with the next user's token, and a callback could write to the next user's cache in a supplied `client`.
+- **Mutation options retried by TanStack Query keep one idempotency key.** `operationMutationOptions` and
+  `createResourceMutationController` sent a new key with each attempt.
+- **A failed presigned response no longer exposes schema issues**, which can quote its body.
+- **`apixa generate -b laravel` and `-b fastapi` write code that parses** when the contract has status ranges, which
+  `apixa export` writes by default, or, for Laravel, two statuses with the same body.
+- **A failed response that is labelled JSON but is not keeps its status.** It was a `ParseError` without the status, so a
+  proxy's `502` page was not retried, a `401` did not refresh the token and `exists()` failed on a `404`. It is now the
+  `HttpError` with the text as `data`.
+- **An `operationId` such as `toString` generates code that compiles.** It is now called `toString_`, like other reserved names.
+- **A timeout longer than about 24.8 days no longer fails at once.** Timers overflow above 2^31 - 1 ms.
+- **A generated `POST`, `PUT` or `PATCH` without a request body has `hasBody: false`.** The client asked for a body it never sent.
+
 ### Added (ADR 014, R2)
 
 - **`auth: { token, refresh, on401 }` on `defineApi()`.** Bearer tokens with one shared refresh for concurrent `401`s.
@@ -46,6 +80,7 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 ### Changed by R2
 
 - **`retry()` in `onAttemptResponse` works after a `401` for every method.** It did nothing for `POST` and `PATCH`.
+  An operation with `safeToRetry: false` is still never sent twice.
 - **An oversized response has the code `RESPONSE_TOO_LARGE`.** The class is still `ValidationError`, but `error.code` was
   `"VALIDATION"` (F-039).
 - **`getBy("/path/:x", value)` is a `ConfigError`.** It was sent as a query parameter with that name. Put the template in

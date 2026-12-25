@@ -14,7 +14,7 @@ import {
   schemaSet,
 } from "@apixa/contract";
 import type { ContractPlan, PlanOptions } from "@apixa/contract";
-import { GENERATED_IDENTIFIERS, IDENTIFIER, errorsOf } from "@apixa/contract";
+import { GENERATED_IDENTIFIERS, IDENTIFIER, errorsOf, mangle } from "@apixa/contract";
 
 const read = (name: string) =>
   JSON.parse(
@@ -520,6 +520,12 @@ describe("Bugbot (re-review) #2: generated top-level names are all reserved", ()
     expect(plan).toBeUndefined();
     expect(errorsOf(diagnostics).map((d) => d.code)).toContain("APX025");
   });
+  it("an operation named like a member of every object is mangled: TypeScript refuses it as a config key", () => {
+    const members = Object.getOwnPropertyNames(Object.prototype).filter((n) => !n.includes("_"));
+    for (const name of members.filter((n) => n !== "constructor"))
+      expect(mangle(name)).toBe(`${name}_`);
+  });
+
   it("a component named like a generated export is mangled, so the module never declares a name twice (NAM-3)", () => {
     for (const name of ["contractServers", "operationMeta"]) {
       const d = structuredClone(read("store"));

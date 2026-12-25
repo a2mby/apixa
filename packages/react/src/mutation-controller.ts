@@ -2,6 +2,8 @@ import { mutationOptions, type MutationFunctionContext } from "@tanstack/react-q
 import { syncCacheAfterCreate, syncCacheAfterDelete, syncCacheAfterUpdate } from "./cache.js";
 import { createResourceKeys } from "./keys.js";
 import { describeOperations } from "@apixa/internal-shared";
+import { withIdempotencyKey } from "./mutation-store.js";
+import { retries, runInSession, sessionEnd, withoutCoreRetry } from "./query-options.js";
 import type {
   AsyncFn,
   CreateResourceControllerConfig,
@@ -55,6 +57,9 @@ export type OperationMutationConfig<TData, TArgs> = ConsumerMutationHandlers<TDa
   meta?: Record<string, unknown>;
 };
 
+/** One key per execution: its context survives retries, while a render rebuilds the options. */
+const executionKeys = new WeakMap<object, string>();
+
 /**
  * `mutationOptions` for any named operation, called with tuple args: `mutate([id, body])`.
  * On success: `await invalidate(keys.all())` (unless `invalidate: false`), then consumer `onSuccess`.
@@ -73,19 +78,30 @@ export function operationMutationOptions<
 ) {
   type TData = OperationData<TResource, TName>;
   type TArgs = OperationArgs<TResource, TName>;
-  if (describeOperations(resource).get(operationName)?.kind === "read") {
+  const info = describeOperations(resource).get(operationName);
+  if (info?.kind === "read") {
     throw new Error(
       `Operation ${operationName} is a read; use createResourceQueryOptions instead.`,
     );
   }
   return mutationOptions<TData, Error, TArgs>({
     mutationKey: keys.mutation(operationName),
-    mutationFn: (args: TArgs) => {
+    mutationFn: (args: TArgs, context?: MutationFunctionContext) => {
       const run = resource[operationName];
       if (typeof run !== "function") {
         throw new Error(`Resource has no ${operationName} operation.`);
       }
-      return run(...args) as Promise<TData>;
+      let call: readonly unknown[] = args;
+      if (info) {
+        call = withIdempotencyKey(resource, operationName, info, args, executionKeys, context);
+        if (retries(config.retry)) call = withoutCoreRetry(resource, info, call);
+      }
+      return runInSession(
+        run,
+        call,
+        info,
+        context && sessionEnd.get(context.client)?.signal,
+      ) as Promise<TData>;
     },
     onMutate: config.onMutate,
     onSuccess: async (data, variables, onMutateResult, context) => {
@@ -125,7 +141,7 @@ export type ResourceMutationController<R extends object> = {
 export function createResourceMutationController<R extends object>(
   resource: R,
   config: CreateResourceControllerConfig,
-  keys: ResourceKeyFactory = createResourceKeys(config),
+  keys: ResourceKeyFactory = createResourceKeys({ ...config, resource }),
 ): ResourceMutationController<R> {
   const result: Record<string, unknown> = { keys };
   const table = describeOperations(resource);

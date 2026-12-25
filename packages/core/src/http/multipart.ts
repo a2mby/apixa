@@ -1,5 +1,6 @@
 import { SerializationError } from "../errors/index.js";
 import type { MultipartOptions } from "../types/definition.js";
+import { isPlainObject } from "../utils/object.js";
 
 export const MAX_DEPTH = 32;
 
@@ -17,12 +18,6 @@ export const DEFAULT_MULTIPART: MultipartRuntime = {
   aliases: new Map(),
   jsonFields: new Set(),
 };
-
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object") return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
 
 export const isBlob = (value: unknown): value is Blob =>
   typeof Blob !== "undefined" && value instanceof Blob;

@@ -16,7 +16,7 @@ import type {
   InferListQuery,
   InheritedReadName,
   OperationParameters,
-  OperationReturn,
+  ReadReturn,
   OptionalReadName,
   ResourceKeyFactory,
 } from "./types.js";
@@ -79,13 +79,11 @@ export type PrefixTarget = { all: true } | { lists: true };
 /** Raw cached data of a target (never `select` output). */
 export type TargetData<R, T> = T extends { infinite: true; operation?: infer N }
   ? InfiniteData<
-      N extends keyof Req<R>
-        ? OperationReturn<Req<R>, N>
-        : OperationReturn<Req<R>, "getAll" & keyof Req<R>>
+      N extends keyof Req<R> ? ReadReturn<Req<R>, N> : ReadReturn<Req<R>, "getAll" & keyof Req<R>>
     >
   : T extends { operation: infer N extends keyof Req<R> }
-    ? OperationReturn<Req<R>, N>
-    : OperationReturn<Req<R>, "getAll" & keyof Req<R>>;
+    ? ReadReturn<Req<R>, N>
+    : ReadReturn<Req<R>, "getAll" & keyof Req<R>>;
 
 /** Native fetch options a prefetch may set; unset ones are inherited from the hook. */
 export type PrefetchNativeOptions = Pick<

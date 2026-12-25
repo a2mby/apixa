@@ -108,6 +108,39 @@ describe("apixa doctor (ADR 014 C12)", () => {
     expect(out).toContain("0 error(s), 2 warning(s)");
   });
 
+  it("reports which clients use edition next, whose keys hold the resource", async () => {
+    const hooks = `
+      // apixa hooks
+      useResource(api.users, { queryKey: ["items"] });
+      useResource(api.posts, { queryKey: ["items"] });`;
+    const mixed = await doctor(
+      project({
+        ...strict,
+        "src/api.ts": `
+          import { defineApi, defineApis } from "apixa";
+          export const one = defineApi({ edition: "next", resources: {} } as const satisfies Config);
+          export const two = defineApis({
+            a: { edition: "next", resources: {} },
+            b: { resources: {} },
+          });`,
+        "src/lists.ts": hooks,
+      }),
+    );
+    expect(mixed.out).toContain(
+      '1 of 3 client(s) have no edition: "next" in the call (src/api.ts:6)',
+    );
+    expect(mixed.out).toContain("share one cache entry");
+    const all = await doctor(
+      project({
+        ...strict,
+        "src/api.ts": `/* apixa */ export const api = defineApi<S>()({ edition: "next", resources: {} });`,
+        "src/lists.ts": hooks,
+      }),
+    );
+    expect(all.out).toContain('all 1 client(s) use edition "next"');
+    expect(all.out).not.toContain("share one cache entry");
+  });
+
   it("does without TypeScript, and refuses a wrong command line", async () => {
     const plain = await doctor(project({}), () => undefined);
     expect(plain.out).toContain("they need typescript 5 or 6 beside apixa");

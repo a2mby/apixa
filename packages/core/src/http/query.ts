@@ -1,7 +1,8 @@
 import { SerializationError } from "../errors/index.js";
 import type { QueryArrayFormat, QueryOptions } from "../types/definition.js";
 import type { QueryParams } from "../types/http.js";
-import { isPlainObject, MAX_DEPTH } from "./multipart.js";
+import { MAX_DEPTH } from "./multipart.js";
+import { isPlainObject } from "../utils/object.js";
 
 function invalid(path: string, what: string): never {
   throw new SerializationError(`Cannot encode ${what} at ${path} in the query string.`, { path });

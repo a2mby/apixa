@@ -16,5 +16,8 @@ export function isTimeoutError(error: unknown): error is TimeoutError {
 }
 
 export function isMockError(error: unknown): error is MockError {
-  return error instanceof MockError;
+  // In edition "next" a missing mock record is an HttpError, like the 404 of a live backend.
+  return (
+    error instanceof MockError || (error instanceof HttpError && error.code === "MOCK_NOT_FOUND")
+  );
 }

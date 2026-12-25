@@ -32,26 +32,16 @@ export function describeOperations(resource: object): ReadonlyMap<string, Operat
   for (const name of Object.keys(resource)) {
     if (typeof (resource as Record<string, unknown>)[name] !== "function") continue;
     const meta = metadata?.[name];
-    table.set(
-      name,
-      meta
-        ? {
-            kind: meta.kind,
-            builtin: meta.builtin,
-            optionsIndex: meta.optionsIndex,
-            idempotency: meta.idempotency === true,
-          }
-        : metadata
-          ? { kind: "write", builtin: false, optionsIndex: null, idempotency: false }
-          : Object.prototype.hasOwnProperty.call(BUILTIN_CONVENTIONS, name)
-            ? {
-                kind: BUILTIN_CONVENTIONS[name as keyof typeof BUILTIN_CONVENTIONS].access,
-                builtin: true,
-                optionsIndex: null,
-                idempotency: false,
-              }
-            : { kind: "write", builtin: false, optionsIndex: null, idempotency: false },
-    );
+    const convention =
+      !metadata && Object.hasOwn(BUILTIN_CONVENTIONS, name)
+        ? BUILTIN_CONVENTIONS[name as keyof typeof BUILTIN_CONVENTIONS]
+        : undefined;
+    table.set(name, {
+      kind: meta?.kind ?? convention?.access ?? "write",
+      builtin: meta?.builtin ?? convention !== undefined,
+      optionsIndex: meta?.optionsIndex ?? null,
+      idempotency: meta?.idempotency === true,
+    });
   }
   cache.set(resource, table);
   return table;
@@ -67,14 +57,11 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 export function assertNoFullResponse(args: readonly unknown[], info: OperationInfo): void {
   if (info.optionsIndex === null) return;
   const options = args[info.optionsIndex];
-  if (isPlainObject(options) && options.full === true) {
+  if (!isPlainObject(options)) return;
+  if (options.full === true)
     throw new Error(
       "Apixa React hooks return raw payloads; full: true needs the Core client directly.",
     );
-  }
-  if (isPlainObject(options) && options.select !== undefined) {
-    throw new Error(
-      "Apixa React hooks cache whole records; a select in the operation's own options would cache partial ones. Use the hook's select option.",
-    );
-  }
+  if (options.select !== undefined)
+    throw new Error("Apixa React hooks cache whole records. Use the hook's own select option.");
 }

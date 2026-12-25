@@ -1,3 +1,4 @@
+import { extractPathParamNames } from "../http/path.js";
 import { resolveTimeout } from "../request/retry.js";
 import { assertRedirectOrigins } from "../http/redirect-origins.js";
 import { requireCapability, type Capabilities } from "../plugins/capabilities.js";
@@ -13,6 +14,7 @@ import {
 } from "../operation/conventions.js";
 import { resolveRetryConfig } from "../request/retry.js";
 import { isResponseType, RESPONSE_TYPES } from "../transport/read-body.js";
+import type { ResponseType } from "../types/transport.js";
 import { isKeyCase, KEY_CASES } from "../transform/keys.js";
 import type { HttpMethod } from "../types/http.js";
 import type { MiddlewareHooks } from "../types/middleware.js";
@@ -21,6 +23,7 @@ import { assertResourceSlice } from "../utils/slice.js";
 import { normalizeAcceptEntry } from "../validation/rules.js";
 import { validateErrorSchemaOption } from "../schema/error-schemas.js";
 import { isStandardSchema } from "../schema/validate.js";
+import { UNSAFE_NAMES, isPlainObject } from "../utils/object.js";
 
 /**
  * Construction-time validation. Everything TypeScript cannot prove (dynamic spreads, untyped
@@ -29,6 +32,7 @@ import { isStandardSchema } from "../schema/validate.js";
 
 export const ROOT_KEYS = new Set([
   "baseURL",
+  "edition",
   "headers",
   "transport",
   "timeout",
@@ -112,6 +116,7 @@ export const OPERATION_KEYS = new Set([
   "falseOn",
   "notModified",
   "bulk",
+  "verify",
 ]);
 
 export const RUN_KEYS = new Set(["kind", "run", "presigned", "readOnly"]);
@@ -143,20 +148,41 @@ export function validateMethodKind(
       throw new ConfigError(`${where}: readOnly: true makes a read, so kind cannot be "${kind}".`);
     }
     throw new ConfigError(
-      `${where}: Operation kind "${kind}" is incompatible with HTTP method "${method}". ${method} requires kind "${required}". Change the method or kind${required === "write" ? ", or set readOnly: true when the request changes nothing" : ""}.`,
+      `${where}: Operation kind "${kind}" is incompatible with HTTP method "${method}". ${method} requires kind "${required}"${required === "write" ? " (or readOnly: true when the request changes nothing)" : ""}.`,
     );
   }
 }
 const HOOK_KEYS = new Set(["onRequest", "onAttempt", "onAttemptResponse", "onResponse", "onError"]);
 
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
+export function typeName(value: unknown): string {
+  return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
 }
 
-function typeName(value: unknown): string {
-  return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+/** `value` is left out, or one of `choices`. */
+export function assertChoice(label: string, value: unknown, choices: readonly string[]): void {
+  if (value === undefined || choices.includes(value as string)) return;
+  const names = choices.map((choice) => `"${choice}"`);
+  const last = names.pop();
+  throw new ConfigError(
+    `${label} must be ${names.join(", ")} or ${last} (got ${JSON.stringify(value)}).`,
+  );
+}
+
+/** `value` is left out, or a function. */
+function assertFunction(label: string, value: unknown): void {
+  if (value !== undefined && typeof value !== "function")
+    throw new ConfigError(`${label} must be a function (got ${typeName(value)}).`);
+}
+
+/** The `queryArrayFormat`, `query` and `querySerializer` of a client. */
+export function validateSerialization(
+  where: string,
+  value: Record<string, unknown>,
+  queryLabel = `${where}query`,
+): void {
+  assertChoice(`${where}queryArrayFormat`, value.queryArrayFormat, ["repeat", "comma", "brackets"]);
+  if (value.query !== undefined) validateQueryOptions(queryLabel, value.query);
+  assertFunction(`${where}querySerializer`, value.querySerializer);
 }
 
 /**
@@ -204,6 +230,11 @@ export function validateRoot(
     }
     unknownKey("defineApi config", key, ROOT_KEYS);
   }
+  if (config.edition !== undefined && config.edition !== "next") {
+    throw new ConfigError(
+      `edition must be "next" or left out (got ${JSON.stringify(config.edition)}).`,
+    );
+  }
   if (!("resources" in config)) {
     throw new ConfigError(
       `defineApi config needs a "resources" object, e.g. resources: { users: { path: "/users" } }.`,
@@ -220,18 +251,7 @@ export function validateRoot(
       throw new ConfigError(`transport must be an object with a request(input) function.`);
     }
   }
-  if (
-    config.queryArrayFormat !== undefined &&
-    !["repeat", "comma", "brackets"].includes(config.queryArrayFormat as string)
-  ) {
-    throw new ConfigError(
-      `queryArrayFormat must be "repeat", "comma", or "brackets" (got ${String(config.queryArrayFormat)}).`,
-    );
-  }
-  if (config.query !== undefined) validateQueryOptions("defineApi config.query", config.query);
-  if (config.querySerializer !== undefined && typeof config.querySerializer !== "function") {
-    throw new ConfigError(`querySerializer must be a function.`);
-  }
+  validateSerialization("", config, "defineApi config.query");
   if (config.schema !== undefined) {
     if (!isPlainObject(config.schema)) {
       throw new ConfigError(`defineApi config.schema must be an object { error }.`);
@@ -251,30 +271,9 @@ export function validateQueryOptions(where: string, value: unknown): void {
     throw new ConfigError(`${where} must be an object { nulls?, emptyArrays?, booleans? }.`);
   }
   assertKnownKeys(where, value, QUERY_OPTION_KEYS);
-  if (
-    value.nulls !== undefined &&
-    value.nulls !== "omit" &&
-    value.nulls !== "empty" &&
-    value.nulls !== "null"
-  ) {
-    throw new ConfigError(
-      `${where}.nulls must be "omit", "empty", or "null" (got ${JSON.stringify(value.nulls)}).`,
-    );
-  }
-  if (
-    value.emptyArrays !== undefined &&
-    value.emptyArrays !== "omit" &&
-    value.emptyArrays !== "empty"
-  ) {
-    throw new ConfigError(
-      `${where}.emptyArrays must be "omit" or "empty" (got ${JSON.stringify(value.emptyArrays)}).`,
-    );
-  }
-  if (value.booleans !== undefined && value.booleans !== "string" && value.booleans !== "number") {
-    throw new ConfigError(
-      `${where}.booleans must be "string" or "number" (got ${JSON.stringify(value.booleans)}).`,
-    );
-  }
+  assertChoice(`${where}.nulls`, value.nulls, ["omit", "empty", "null"]);
+  assertChoice(`${where}.emptyArrays`, value.emptyArrays, ["omit", "empty"]);
+  assertChoice(`${where}.booleans`, value.booleans, ["string", "number"]);
 }
 
 export function parseUnwrapPath(path: string): string[] | null {
@@ -306,16 +305,9 @@ export function validateResponseOptions(where: string, value: unknown): void {
       throw new ConfigError(`${where}.unwrap must be a path string, function, or false.`);
     }
   }
-  if (value.parse !== undefined && value.parse !== false && typeof value.parse !== "function") {
-    throw new ConfigError(`${where}.parse must be a function or false.`);
-  }
-  if (
-    value.validate !== undefined &&
-    value.validate !== false &&
-    typeof value.validate !== "function"
-  ) {
-    throw new ConfigError(`${where}.validate must be a function or false.`);
-  }
+  for (const key of ["parse", "validate"])
+    if (value[key] !== undefined && value[key] !== false && typeof value[key] !== "function")
+      throw new ConfigError(`${where}.${key} must be a function or false.`);
 }
 
 /** Options shared by root, resource, and operation levels. */
@@ -347,14 +339,7 @@ export function validateLayer(where: string, layer: Record<string, unknown>): vo
       );
     }
   }
-  if (
-    credentials !== undefined &&
-    !["include", "same-origin", "omit"].includes(credentials as string)
-  ) {
-    throw new ConfigError(
-      `${where}.credentials must be "include", "same-origin" or "omit" (got ${JSON.stringify(credentials)}).`,
-    );
-  }
+  assertChoice(`${where}.credentials`, credentials, ["include", "same-origin", "omit"]);
   validateResponseLimits(where, layer);
 }
 
@@ -472,7 +457,6 @@ function assertNoDotDotSegments(label: string, path: string): void {
  * as resource, operation and `defineApis()` names (G-5, PRE-1). A `__proto__` resource read from
  * JSON would otherwise replace the client's prototype.
  */
-export const UNSAFE_NAMES: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 export function assertSafeName(where: string, name: string): void {
   if (UNSAFE_NAMES.has(name)) {
@@ -486,6 +470,7 @@ export function validateResource(
   name: string,
   value: unknown,
   capabilities: Capabilities,
+  next = false,
 ): asserts value is Record<string, unknown> & { path: string } {
   const where = `resources.${name}`;
   assertSafeName(where, name);
@@ -558,7 +543,7 @@ export function validateResource(
       for (const [op, definition] of Object.entries(operations)) {
         if (op === "preset") continue;
         assertSafeName(`${where}.operations.${op}`, op);
-        validateOperation(`${where}.operations.${op}`, op, definition, capabilities);
+        validateOperation(`${where}.operations.${op}`, op, definition, capabilities, next);
       }
     } else {
       throw new ConfigError(`${where}.operations must be a preset, builtin list, or object.`);
@@ -566,9 +551,35 @@ export function validateResource(
   }
 }
 
-/** Is `name` a builtin here? `signature: "declared"` makes it a custom operation (F-007, F-022). */
-export function isBuiltinOperation(name: string, value: unknown): name is BuiltinConventionName {
-  return isBuiltinName(name) && !(isPlainObject(value) && value.signature === "declared");
+const IDENTITY_BUILTINS: ReadonlySet<string> = new Set(["getById", "update", "patch", "delete"]);
+
+/**
+ * Is `name` a builtin here? `signature: "declared"` makes it a custom operation (F-007, F-022). So
+ * does, with `edition: "next"`, a path without a parameter on a builtin that takes an id: the id
+ * would have nowhere to go (F-004).
+ */
+export function isBuiltinOperation(
+  name: string,
+  value: unknown,
+  next = false,
+): name is BuiltinConventionName {
+  if (!isBuiltinName(name)) return false;
+  if (!isPlainObject(value)) return true;
+  if (value.signature === "declared") return false;
+  return !(
+    next &&
+    IDENTITY_BUILTINS.has(name) &&
+    typeof value.path === "string" &&
+    extractPathParamNames(value.path).length === 0
+  );
+}
+
+/** The method an operation sends: its own, else that of the builtin it is named after. */
+export function operationMethod(name: string, value: Record<string, unknown>): HttpMethod {
+  if (value.method !== undefined) return value.method as HttpMethod;
+  return isBuiltinName(name) && value.signature !== "declared"
+    ? BUILTIN_CONVENTIONS[name].method
+    : "GET";
 }
 
 /** Options that only one kind of operation understands. */
@@ -579,9 +590,11 @@ function validateWireOptions(
   builtin: boolean,
   kind: "read" | "write",
 ): void {
-  const { signature, join, falseOn, notModified, bulk } = value;
+  const { signature, join, falseOn, notModified, bulk, verify } = value;
   if (signature !== undefined && signature !== "declared")
     throw new ConfigError(`${where}.signature must be "declared".`);
+  if (verify !== undefined && (verify !== false || (name !== "getBy" && name !== "findFirst")))
+    throw new ConfigError(`${where}.verify can only be false, on getBy or findFirst.`);
   if (join !== undefined && (join !== "append" || typeof value.path !== "string"))
     throw new ConfigError(`${where}.join must be "append", together with a path.`);
   if (falseOn !== undefined) {
@@ -618,8 +631,9 @@ function validateOperation(
   name: string,
   value: unknown,
   capabilities: Capabilities,
+  next: boolean,
 ): void {
-  const builtin = isBuiltinOperation(name, value);
+  const builtin = isBuiltinOperation(name, value, next);
   if (value === undefined || value === false) return;
   if (typeof value === "function") {
     if (!builtin)
@@ -663,7 +677,7 @@ function validateOperation(
     }
     if (Object.hasOwn(value, "schema")) {
       throw new ConfigError(
-        `${where}.schema: a { kind, run } operation executes your function, so Apixa cannot place a schema around it. Validate inside run, or use a declarative operation ({ method, path, schema }).`,
+        `${where}.schema: a { kind, run } operation executes your function. Validate inside run, or use a declarative operation.`,
       );
     }
     assertKnownKeys(where, value, RUN_KEYS);
@@ -678,8 +692,7 @@ function validateOperation(
       `${where}.method must be one of ${[...METHODS].join(", ")} (got ${JSON.stringify(value.method)}).`,
     );
   }
-  const method = (value.method ??
-    (builtin ? BUILTIN_CONVENTIONS[name].method : "GET")) as HttpMethod;
+  const method = operationMethod(name, value);
   const readOnly = value.readOnly as boolean | undefined;
   const kind = builtin
     ? operationKind(method, readOnly)
@@ -722,11 +735,7 @@ function validateOperation(
   if (value.hasBody !== undefined && typeof value.hasBody !== "boolean")
     throw new ConfigError(`${where}.hasBody must be a boolean.`);
   validateIdempotency(where, value.idempotency, kind);
-  if (value.onTransfer !== undefined && typeof value.onTransfer !== "function") {
-    throw new ConfigError(
-      `${where}.onTransfer must be a function (got ${typeName(value.onTransfer)}).`,
-    );
-  }
+  assertFunction(`${where}.onTransfer`, value.onTransfer);
   if (value.responseType !== undefined && !isResponseType(value.responseType)) {
     throw new ConfigError(
       `${where}.responseType must be one of ${RESPONSE_TYPES.map((t) => JSON.stringify(t)).join(", ")} (got ${
@@ -756,17 +765,21 @@ function validateOperation(
 }
 
 const SCHEMA_KEYS = new Set(["body", "query", "item", "response", "error", "entity"]);
-const RESOURCE_SCHEMA_KEYS = new Set(["input", "response", "error"]);
+const RESOURCE_SCHEMA_KEYS = new Set(["input", "entity", "response", "error"]);
 
 function validateResourceSchema(where: string, value: unknown): void {
   if (!isPlainObject(value)) {
     throw new ConfigError(
-      `${where}: Expected an object { input?, response?, error? } (got ${typeName(value)}). A resource schema does not accept body or query.`,
+      `${where}: Expected an object { entity?, input?, error? } (got ${typeName(value)}). A resource schema does not accept body or query.`,
     );
   }
   assertKnownKeys(where, value, RESOURCE_SCHEMA_KEYS);
   let declared = 0;
-  for (const key of ["input", "response", "error"] as const) {
+  if (value.entity !== undefined && value.response !== undefined)
+    throw new ConfigError(
+      `${where}: entity and response are the same option on a resource; keep entity.`,
+    );
+  for (const key of ["input", "entity", "response", "error"] as const) {
     if (value[key] === undefined) continue;
     declared++;
     if (key === "error") {
@@ -778,7 +791,7 @@ function validateResourceSchema(where: string, value: unknown): void {
     }
   }
   if (declared === 0) {
-    throw new ConfigError(`${where}: Declare input, response or error.`);
+    throw new ConfigError(`${where}: Declare entity, input or error.`);
   }
 }
 
@@ -929,21 +942,8 @@ function validateMultipart(where: string, value: unknown): void {
   ) {
     throw new ConfigError(`${at}.jsonFields must be an array of non-empty field names.`);
   }
-  if (value.nulls !== undefined && value.nulls !== "empty" && value.nulls !== "omit") {
-    throw new ConfigError(
-      `${at}.nulls must be "empty" or "omit" (got ${JSON.stringify(value.nulls)}).`,
-    );
-  }
-  if (
-    value.arrays !== undefined &&
-    value.arrays !== "brackets" &&
-    value.arrays !== "indices" &&
-    value.arrays !== "repeat"
-  ) {
-    throw new ConfigError(
-      `${at}.arrays must be "brackets", "indices" or "repeat" (got ${JSON.stringify(value.arrays)}).`,
-    );
-  }
+  assertChoice(`${at}.nulls`, value.nulls, ["empty", "omit"]);
+  assertChoice(`${at}.arrays`, value.arrays, ["brackets", "indices", "repeat"]);
 }
 
 const IDEMPOTENCY_KEYS = new Set(["header", "generate"]);
@@ -968,7 +968,25 @@ function validateIdempotency(where: string, value: unknown, kind: "read" | "writ
   ) {
     throw new ConfigError(`${where}.idempotency.header must be a valid HTTP header name.`);
   }
-  if (value.generate !== undefined && typeof value.generate !== "function") {
-    throw new ConfigError(`${where}.idempotency.generate must be a function.`);
-  }
+  assertFunction(`${where}.idempotency.generate`, value.generate);
+}
+
+/** Pagination and `settings.response.order` both read a decoded JSON body, and not together. */
+export function assertJsonStages(
+  where: string,
+  responseType: ResponseType,
+  paginated: boolean,
+  ordered: boolean,
+): void {
+  const json = responseType === "json" || responseType === "auto";
+  if (paginated && !json)
+    throw new ConfigError(
+      `${where}: pagination needs a JSON response; responseType "${responseType}" cannot be normalized.`,
+    );
+  if (ordered && (paginated || !json))
+    throw new ConfigError(
+      paginated
+        ? `${where}: settings.response.order cannot change a paginated operation, because pagination reads the raw envelope first.`
+        : `${where}: settings.response.order applies to JSON responses only (responseType "${responseType}").`,
+    );
 }
