@@ -23,6 +23,7 @@ import { assertResourceSlice } from "../utils/slice.js";
 import { normalizeAcceptEntry } from "../validation/rules.js";
 import { validateErrorSchemaOption } from "../schema/error-schemas.js";
 import { isStandardSchema } from "../schema/validate.js";
+import { UNSAFE_NAMES, isPlainObject } from "../utils/object.js";
 
 /**
  * Construction-time validation. Everything TypeScript cannot prove (dynamic spreads, untyped
@@ -152,12 +153,6 @@ export function validateMethodKind(
   }
 }
 const HOOK_KEYS = new Set(["onRequest", "onAttempt", "onAttemptResponse", "onResponse", "onError"]);
-
-export function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
 
 export function typeName(value: unknown): string {
   return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
@@ -462,7 +457,6 @@ function assertNoDotDotSegments(label: string, path: string): void {
  * as resource, operation and `defineApis()` names (G-5, PRE-1). A `__proto__` resource read from
  * JSON would otherwise replace the client's prototype.
  */
-export const UNSAFE_NAMES: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
 
 export function assertSafeName(where: string, name: string): void {
   if (UNSAFE_NAMES.has(name)) {

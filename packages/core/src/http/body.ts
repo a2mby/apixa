@@ -4,12 +4,12 @@ import {
   assertMultipartEncodable,
   containsBinary,
   isBinaryView,
-  isPlainObject,
   MAX_DEPTH,
   serializeMultipart,
   unsupportedBinary,
   type MultipartRuntime,
 } from "./multipart.js";
+import { isPlainObject } from "../utils/object.js";
 
 export function isJsonContentType(headers: Headers): boolean {
   const contentType = (headers.get("content-type") ?? "").toLowerCase();

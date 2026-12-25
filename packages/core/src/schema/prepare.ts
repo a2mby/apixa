@@ -2,6 +2,7 @@ import { ConfigError, SchemaValidationError } from "../errors/index.js";
 import type { QueryParams } from "../types/http.js";
 import type { StandardSchemaV1 } from "../types/standard-schema.js";
 import { validateAsync, validateSync, type SchemaSite } from "./validate.js";
+import { isRecord } from "../utils/object.js";
 
 /** Per-operation validators, resolved once at construction. */
 export interface PreparedSchemas {
@@ -12,10 +13,6 @@ export interface PreparedSchemas {
 
 /** How a resource entity schema applies to one builtin. */
 export type EntitySchemaMode = "entity" | "nullable" | "list" | "bulk";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 /**
  * Validate entities with the resource schema and keep the parsed output.

@@ -3,6 +3,7 @@ import { abortable } from "./abort.js";
 import { isRawBody } from "../http/multipart.js";
 import { clone } from "./clone.js";
 import { validateRecords, type MockSource, type Row } from "./source.js";
+import { UNSAFE_NAMES } from "../utils/object.js";
 
 type Id = string | number;
 
@@ -19,7 +20,6 @@ const own = (row: Row, key: string): unknown => (Object.hasOwn(row, key) ? row[k
  * Keys that would change an object's prototype or constructor chain. Mock input containing one
  * (at any depth) is rejected, so a mutation can never alter inherited behavior.
  */
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 function findUnsafeKey(root: unknown): string | undefined {
   const stack: unknown[] = [root];
@@ -29,7 +29,7 @@ function findUnsafeKey(root: unknown): string | undefined {
     if (value === null || typeof value !== "object" || seen.has(value)) continue;
     seen.add(value);
     for (const key of Object.keys(value)) {
-      if (UNSAFE_KEYS.has(key)) return key;
+      if (UNSAFE_NAMES.has(key)) return key;
       stack.push((value as Record<string, unknown>)[key]);
     }
   }

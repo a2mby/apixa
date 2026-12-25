@@ -4,6 +4,7 @@ import type {
   PaginationStrategy,
 } from "../types/definition.js";
 import type { ResolvedPagination } from "./pagination.js";
+import { UNSAFE_NAMES } from "../utils/object.js";
 
 type Row = Record<string, unknown>;
 type Fail = (message: string) => never;
@@ -29,7 +30,6 @@ export function controlQueryKeys(
   }
   return [...keys];
 }
-const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/;
 
@@ -191,7 +191,7 @@ export function buildLivePaginationRequest(
     const query: Row = ctx.transform(rest);
     const paginationQuery: Row = Object.create(null) as Row;
     for (const [key, value] of Object.entries(parts.query ?? {})) {
-      if (UNSAFE.has(key)) fail(`pagination request name "${key}" is not allowed.`);
+      if (UNSAFE_NAMES.has(key)) fail(`pagination request name "${key}" is not allowed.`);
       if (Object.hasOwn(query, key) || Object.hasOwn(rest, key)) {
         fail(
           `pagination \`buildRequest\` query name "${key}" collides with an existing query value.`,
@@ -211,7 +211,7 @@ export function buildLivePaginationRequest(
       } else if (isPlain(body)) {
         const merged: Row = { ...body };
         for (const [key, value] of Object.entries(parts.body as Row)) {
-          if (UNSAFE.has(key)) fail(`pagination request name "${key}" is not allowed.`);
+          if (UNSAFE_NAMES.has(key)) fail(`pagination request name "${key}" is not allowed.`);
           if (Object.hasOwn(merged, key)) {
             fail(
               `pagination \`buildRequest\` body field "${key}" collides with an existing body field.`,

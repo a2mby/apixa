@@ -81,6 +81,7 @@ import type { RetryOption } from "../types/retry.js";
 import type { ApiResponse, GetManyOptions, RequestOptions } from "../types/transport.js";
 import { randomUUID } from "../utils/uuid.js";
 import { applyResourceSliceToListResult, type ResourceSlice } from "../utils/slice.js";
+import { isRecord } from "../utils/object.js";
 
 type Fn = (...args: unknown[]) => Promise<unknown>;
 
@@ -230,10 +231,6 @@ function prepareFiles(
     fileRules: resolved.size > 0 || hasLimits ? { fields: resolved, partNames, limits } : undefined,
     redirectOrigins: declared?.redirectOrigins,
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function toArray(result: unknown, response: ApiResponse<unknown>): unknown[] {

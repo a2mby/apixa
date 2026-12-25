@@ -12,7 +12,8 @@ import type {
 import { ALL_CAPABILITIES } from "../plugins/all.js";
 import { buildClient } from "./client.js";
 import { resolveApisOptions } from "./settings.js";
-import { assertSafeName, isPlainObject } from "./validate.js";
+import { assertSafeName } from "./validate.js";
+import { isPlainObject } from "../utils/object.js";
 
 type CollectionParse<Options> = Options extends { settings: { response: { parse: infer P } } }
   ? [P] extends [undefined]

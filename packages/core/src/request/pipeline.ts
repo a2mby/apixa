@@ -113,6 +113,7 @@ import {
   resolveRetryConfig,
   resolveTimeout,
 } from "./retry.js";
+import { isPlainObject, isRecord } from "../utils/object.js";
 
 /** Client-wide state, fixed at construction. */
 export interface ClientRuntime {
@@ -322,11 +323,11 @@ export interface CallInput {
 /** `select`: only the requested fields of each record, whatever the backend sent. */
 function project(data: unknown, keys: readonly string[], paginated: boolean): unknown {
   const pickFields = (row: unknown) =>
-    isRecordValue(row)
+    isRecord(row)
       ? Object.fromEntries(keys.flatMap((k) => (Object.hasOwn(row, k) ? [[k, row[k]]] : [])))
       : row;
   if (Array.isArray(data)) return data.map(pickFields);
-  if (paginated && isRecordValue(data) && Array.isArray(data.data))
+  if (paginated && isRecord(data) && Array.isArray(data.data))
     return { ...data, data: data.data.map(pickFields) };
   return pickFields(data);
 }
@@ -335,12 +336,6 @@ function project(data: unknown, keys: readonly string[], paginated: boolean): un
 const DEFAULT_RESPONSE_SIZE = 10 * 1024 * 1024;
 
 const REQUEST_KEYS = ["method", "url", "headers", "signal", "meta"] as const;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object") return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
 
 function applyTransform(value: unknown, rule: KeyTransformConfig | undefined): unknown {
   if (!rule) return value;
@@ -361,11 +356,7 @@ function transformQuery(
 
 function transformedKeyName(key: string, rule: KeyTransformConfig): string {
   const out = applyTransform({ [key]: true }, rule);
-  return isRecordValue(out) ? (Object.keys(out)[0] ?? key) : key;
-}
-
-function isRecordValue(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return isRecord(out) ? (Object.keys(out)[0] ?? key) : key;
 }
 
 async function applyUnwrap(
@@ -395,7 +386,7 @@ async function applyUnwrap(
   }
   let current: unknown = data;
   for (const segment of segments) {
-    if (!isRecordValue(current) || !Object.hasOwn(current, segment)) {
+    if (!isRecord(current) || !Object.hasOwn(current, segment)) {
       throw new ResponseShapeError(
         `${ctx.resource}.${ctx.operation}: expected response envelope property "${unwrap}" (missing "${segment}").`,
         { status: ctx.status, data: sourceResponse.source, response: sourceResponse },
@@ -1761,7 +1752,7 @@ export async function runOperation(
           }
           if (op.responseTransform) {
             data =
-              decoded || (call.paginated && isRecordValue(data) && Array.isArray(data.data))
+              decoded || (call.paginated && isRecord(data) && Array.isArray(data.data))
                 ? {
                     ...(data as Record<string, unknown>),
                     data: applyTransform((data as { data: unknown }).data, op.responseTransform),

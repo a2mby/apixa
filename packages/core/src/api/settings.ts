@@ -7,13 +7,12 @@ import { resolveRetryConfig, resolveTimeout } from "../request/retry.js";
 import type { AuthHooks } from "./auth.js";
 import {
   assertKnownKeys,
-  isPlainObject,
   typeName,
-  UNSAFE_NAMES,
   validateHooks,
   validateResponseOptions,
   validateSerialization,
 } from "./validate.js";
+import { isPlainObject, UNSAFE_NAMES } from "../utils/object.js";
 
 /**
  * One scope of advanced settings, already checked and folded into the legacy layer fields.

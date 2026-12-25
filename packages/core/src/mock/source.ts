@@ -10,6 +10,7 @@ import {
   loadNamedDataset,
   MOCK_DATASETS,
 } from "./datasets.js";
+import { isRecord } from "../utils/object.js";
 
 export type Row = Record<string, unknown>;
 
@@ -33,10 +34,6 @@ export interface MockSource {
 const MOCK_OBJECT_KEYS = new Set(["data", "idKey", "seed", "storage", "fixtures"]);
 const SEED_KEYS = new Set(["limit", "offset"]);
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 function describe(value: unknown): string {
   return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
 }
@@ -53,7 +50,7 @@ export function normalizeMockSource(
   let seed: MockSource["seed"];
   const extras: Pick<MockSource, "storage" | "fixtures"> = {};
 
-  if (isPlainObject(value)) {
+  if (isRecord(value)) {
     for (const key of Object.keys(value)) {
       if (!MOCK_OBJECT_KEYS.has(key)) {
         throw new ConfigError(
@@ -80,7 +77,7 @@ export function normalizeMockSource(
       extras.storage = { ...(value.storage as MockStorageOptions) };
     }
     if (value.fixtures !== undefined) {
-      if (!isPlainObject(value.fixtures) || Array.isArray(value.fixtures))
+      if (!isRecord(value.fixtures) || Array.isArray(value.fixtures))
         throw new ConfigError(`${label}.fixtures must be a registry object.`);
       for (const [key, fixture] of Object.entries(value.fixtures)) {
         if (!key) throw new ConfigError(`${label}.fixtures keys must be non-empty.`);
@@ -155,7 +152,7 @@ export function normalizeMockSource(
 }
 
 function normalizeSeed(label: string, value: unknown): NonNullable<MockSource["seed"]> {
-  if (!isPlainObject(value)) throw new ConfigError(`${label}.seed must be { limit?, offset? }.`);
+  if (!isRecord(value)) throw new ConfigError(`${label}.seed must be { limit?, offset? }.`);
   for (const key of Object.keys(value)) {
     if (!SEED_KEYS.has(key))
       throw new ConfigError(`${label}.seed has unknown option "${key}". Supported: limit, offset.`);
@@ -187,7 +184,7 @@ function assertArray(label: string, records: unknown): readonly unknown[] {
 export function validateRecords(label: string, records: readonly unknown[], idKey: string): void {
   const seen = new Set<string>();
   records.forEach((record, i) => {
-    if (!isPlainObject(record)) {
+    if (!isRecord(record)) {
       throw new ConfigError(`${label}[${i}] must be a plain object (got ${describe(record)}).`);
     }
     const id = record[idKey];
