@@ -20,13 +20,14 @@ import {
   createResourceKeys,
   describeOperations,
   isPlainObject,
+  resourceIdentity,
   type OperationInfo,
 } from "@apixa/internal-shared";
 import type {
   AsyncFn,
   InferListQuery,
   OperationParameters,
-  OperationReturn,
+  ReadReturn,
   QueryOperationName,
 } from "./types.js";
 
@@ -79,8 +80,8 @@ type ListShorthand<R extends { getAll: AsyncFn }> =
 
 export type DefaultResourceQueryOptions<
   R extends { getAll: AsyncFn },
-  TSelected = OperationReturn<R, "getAll">,
-> = ResourceQueryNativeOptions<OperationReturn<R, "getAll">, TSelected> &
+  TSelected = ReadReturn<R, "getAll">,
+> = ResourceQueryNativeOptions<ReadReturn<R, "getAll">, TSelected> &
   (
     | (OptionalArguments<R, "getAll"> & {
         operation?: undefined;
@@ -95,8 +96,8 @@ export type DefaultResourceQueryOptions<
 export type ExplicitResourceQueryOptions<
   R,
   N extends QueryOperationName<R>,
-  TSelected = OperationReturn<R, N>,
-> = ResourceQueryNativeOptions<OperationReturn<R, N>, TSelected> &
+  TSelected = ReadReturn<R, N>,
+> = ResourceQueryNativeOptions<ReadReturn<R, N>, TSelected> &
   OptionalArguments<R, N> & {
     operation: N;
     query?: N extends "getAll" ? InferListQuery<R & { getAll: AsyncFn }> : never;
@@ -115,34 +116,34 @@ export type GeneratedDefinedQueryOptions<TRaw, TSelected = TRaw> = GeneratedQuer
 export function createResourceQueryOptions<
   R,
   const N extends QueryOperationName<R>,
-  TSelected = OperationReturn<R, N>,
+  TSelected = ReadReturn<R, N>,
 >(
   resource: R,
   options: { operation: N } & ExplicitResourceQueryOptions<R, NoInfer<N>, TSelected> &
-    DefinedData<OperationReturn<R, N>>,
-): GeneratedDefinedQueryOptions<OperationReturn<R, N>, TSelected>;
+    DefinedData<ReadReturn<R, N>>,
+): GeneratedDefinedQueryOptions<ReadReturn<R, N>, TSelected>;
 export function createResourceQueryOptions<
   R,
   const N extends QueryOperationName<R>,
-  TSelected = OperationReturn<R, N>,
+  TSelected = ReadReturn<R, N>,
 >(
   resource: R,
   options: { operation: N } & ExplicitResourceQueryOptions<R, NoInfer<N>, TSelected>,
-): GeneratedQueryOptions<OperationReturn<R, N>, TSelected>;
+): GeneratedQueryOptions<ReadReturn<R, N>, TSelected>;
 export function createResourceQueryOptions<
   R extends { getAll: AsyncFn },
-  TSelected = OperationReturn<R, "getAll">,
+  TSelected = ReadReturn<R, "getAll">,
 >(
   resource: R,
-  options: DefaultResourceQueryOptions<R, TSelected> & DefinedData<OperationReturn<R, "getAll">>,
-): GeneratedDefinedQueryOptions<OperationReturn<R, "getAll">, TSelected>;
+  options: DefaultResourceQueryOptions<R, TSelected> & DefinedData<ReadReturn<R, "getAll">>,
+): GeneratedDefinedQueryOptions<ReadReturn<R, "getAll">, TSelected>;
 export function createResourceQueryOptions<
   R extends { getAll: AsyncFn },
-  TSelected = OperationReturn<R, "getAll">,
+  TSelected = ReadReturn<R, "getAll">,
 >(
   resource: R,
   options: DefaultResourceQueryOptions<R, TSelected>,
-): GeneratedQueryOptions<OperationReturn<R, "getAll">, TSelected>;
+): GeneratedQueryOptions<ReadReturn<R, "getAll">, TSelected>;
 export function createResourceQueryOptions(
   resource: object,
   options: RuntimeQueryOptions,
@@ -212,7 +213,7 @@ export function buildResourceQueryOptions(
   if (keyParts !== undefined) guardKeyParts(keyParts, presignedUrlIn(staticArgs, info));
 
   checkQueryKeyOwner(resource, queryKey, scope);
-  const keys = createResourceKeys({ queryKey, scope, sensitive });
+  const keys = createResourceKeys({ queryKey, scope, sensitive, resource });
   const identity = keyParts ?? normalizeIdentity(staticArgs ?? [], info);
   let generatedKey: QueryKey;
   if (operation === "getAll") {
@@ -252,7 +253,7 @@ export function buildResourceQueryOptions(
         typeof args === "function"
           ? callArgs
           : withOptions(callArgs, info, { signal: bindSignal(callArgs, info, context.signal) });
-      return (run as (...values: unknown[]) => Promise<unknown>)(...bound);
+      return callRead(run, resource, info, bound, context);
     },
   }) as GeneratedQueryOptions<unknown>;
 }
@@ -264,6 +265,43 @@ export type RuntimeQueryOptions = ResourceQueryNativeOptions<unknown> & {
   query?: unknown;
   params?: unknown;
 };
+
+/** Does this TanStack `retry` setting send a failed request again? */
+export function retries(retry: unknown): boolean {
+  return retry !== undefined && retry !== false && retry !== 0;
+}
+
+/**
+ * Edition "next": one owner of retries (F-055). When TanStack repeats the call, Core sends it once,
+ * so the attempts do not multiply. A `retry` in the call's own options is explicit and stays.
+ */
+export function withoutCoreRetry(
+  resource: object,
+  info: OperationInfo,
+  values: readonly unknown[],
+): readonly unknown[] {
+  const index = info.optionsIndex;
+  if (index === null || resourceIdentity(resource)?.key === undefined) return values;
+  const current = values[index];
+  if (isPlainObject(current) && current.retry !== undefined) return values;
+  return withOptions(values, info, { retry: false });
+}
+
+/** Run a read for the cache. TanStack refuses `undefined` as data, so "no content" is cached as `null`. */
+async function callRead(
+  run: unknown,
+  resource: object,
+  info: OperationInfo,
+  values: readonly unknown[],
+  context: Pick<QueryFunctionContext, "client" | "queryKey">,
+): Promise<unknown> {
+  const query = context.client?.getQueryCache().find({ queryKey: context.queryKey, exact: true });
+  // TanStack's own default: 3 in a browser, none on a server.
+  const retry = query && (query.options.retry ?? typeof window !== "undefined");
+  const args = retries(retry) ? withoutCoreRetry(resource, info, values) : values;
+  const data = await (run as (...values: unknown[]) => Promise<unknown>)(...args);
+  return data === undefined ? null : data;
+}
 
 /** A signal that aborts when any of the given signals does (`AbortSignal.any` where available). */
 function anySignal(signals: readonly AbortSignal[]): AbortSignal {
@@ -295,10 +333,6 @@ function bindSignal(
 }
 
 /**
- * Merge `extra` into Core's `RequestOptions` slot at its known position. Never touches functions
- * whose signature Core doesn't own (`optionsIndex: null`), nor a slot holding a non-object.
- */
-/**
  * `args` with the options `query` replaced by the operation's parsed query (`schema.query`), so keys
  * describe the request that is really sent. A query that fails its schema keeps its raw form: the call
  * itself then rejects with the `SchemaValidationError` like any other failed query.
@@ -325,6 +359,10 @@ function withPreparedQuery(
   }
 }
 
+/**
+ * Merge `extra` into Core's `RequestOptions` slot at its known position. Never touches functions
+ * whose signature Core doesn't own (`optionsIndex: null`), nor a slot holding a non-object.
+ */
 export function withOptions(
   values: readonly unknown[],
   info: OperationInfo,
@@ -343,32 +381,34 @@ export function withOptions(
 /** Same bound for the binary walk and the presigned-URL walk. */
 const IDENTITY_WALK_DEPTH = 16;
 
-type IdentityKind = [name: string, test: (value: object) => boolean];
-
-const defined = (name: string) =>
-  typeof (globalThis as Record<string, unknown>)[name] === "function";
-
 /** Bytes, forms and streams: their content is never a cache key. */
-const BINARY_KINDS: readonly IdentityKind[] = [
-  ["Blob/File", (v) => typeof Blob !== "undefined" && v instanceof Blob],
-  ["ArrayBuffer", (v) => v instanceof ArrayBuffer],
-  ["SharedArrayBuffer", (v) => defined("SharedArrayBuffer") && v instanceof SharedArrayBuffer],
-  ["DataView", (v) => v instanceof DataView],
-  ["FormData", (v) => typeof FormData !== "undefined" && v instanceof FormData],
-  ["ReadableStream", (v) => typeof ReadableStream !== "undefined" && v instanceof ReadableStream],
+const BINARY_KINDS = [
+  "Blob",
+  "ArrayBuffer",
+  "SharedArrayBuffer",
+  "DataView",
+  "FormData",
+  "ReadableStream",
 ];
 
 /** Built-ins whose state lives in internal slots: `JSON.stringify` writes `{}` for every instance. */
-const OPAQUE_KINDS: readonly IdentityKind[] = [
-  ["URLSearchParams", (v) => defined("URLSearchParams") && v instanceof URLSearchParams],
-  ["Map", (v) => v instanceof Map],
-  ["Set", (v) => v instanceof Set],
-  ["WeakMap", (v) => v instanceof WeakMap],
-  ["WeakSet", (v) => v instanceof WeakSet],
-  ["Headers", (v) => defined("Headers") && v instanceof Headers],
-  ["Request", (v) => defined("Request") && v instanceof Request],
-  ["Response", (v) => defined("Response") && v instanceof Response],
+const OPAQUE_KINDS = [
+  "URLSearchParams",
+  "Map",
+  "Set",
+  "WeakMap",
+  "WeakSet",
+  "Headers",
+  "Request",
+  "Response",
 ];
+
+/** The first of `names` (globals this runtime has) that `value` is an instance of. */
+const kindOf = (value: object, names: readonly string[]) =>
+  names.find((name) => {
+    const type = (globalThis as Record<string, unknown>)[name];
+    return typeof type === "function" && value instanceof type;
+  });
 
 /** A typed array holds only numbers: nothing to find inside, so the walk does not visit each one. */
 const isTypedArray = (value: object) => ArrayBuffer.isView(value) && !(value instanceof DataView);
@@ -384,8 +424,10 @@ function assertNoBinaryIdentity(identity: readonly unknown[]): void {
   const seen = new Set<object>();
   const walk = (value: unknown, depth: number): [string, boolean] | undefined => {
     if (value === null || typeof value !== "object") return undefined;
-    for (const [name, test] of BINARY_KINDS) if (test(value)) return [name, true];
-    for (const [name, test] of OPAQUE_KINDS) if (test(value)) return [name, false];
+    const binary = kindOf(value, BINARY_KINDS);
+    if (binary) return [binary === "Blob" ? "Blob/File" : binary, true];
+    const opaque = kindOf(value, OPAQUE_KINDS);
+    if (opaque) return [opaque, false];
     if (isTypedArray(value) || depth > IDENTITY_WALK_DEPTH || seen.has(value)) return undefined;
     seen.add(value);
     for (const child of Array.isArray(value) ? value : Object.values(value)) {
@@ -400,8 +442,8 @@ function assertNoBinaryIdentity(identity: readonly unknown[]): void {
   throw new Error(
     `A ${name} cannot be part of a query's identity: it would hash like {} and share one cache entry with every other value. ` +
       (binary
-        ? "Send files with a mutation, or give the query an explicit identity with `keyParts` (for example a content hash or an id)."
-        : "Pass a plain value instead (for example `Object.fromEntries(map)`, `[...set]` or `params.toString()`), or give the query an explicit identity with `keyParts`."),
+        ? "Send files with a mutation, or give the query an explicit identity with `keyParts`."
+        : "Pass a plain value instead (`[...set]`, `params.toString()`), or give the query an explicit identity with `keyParts`."),
   );
 }
 
@@ -524,8 +566,8 @@ type PageArguments<R, N extends keyof R, TPageParam> =
 /** Paging config of an infinite resource query (native TanStack semantics). */
 export type ResourceInfiniteConfig<R, N extends keyof R, TPageParam> = {
   initialPageParam: TPageParam;
-  getNextPageParam: GetNextPageParamFunction<TPageParam, OperationReturn<R, N>>;
-  getPreviousPageParam?: GetPreviousPageParamFunction<TPageParam, OperationReturn<R, N>>;
+  getNextPageParam: GetNextPageParamFunction<TPageParam, ReadReturn<R, N>>;
+  getPreviousPageParam?: GetPreviousPageParamFunction<TPageParam, ReadReturn<R, N>>;
   /** Native `maxPages`: older pages are dropped from the cache entry. */
   maxPages?: number;
 } & PageArguments<R, N, TPageParam>;
@@ -546,8 +588,8 @@ export type ResourceInfiniteQueryOptions<
   R,
   N extends QueryOperationName<R>,
   TPageParam,
-  TSelected = InfiniteData<OperationReturn<R, N>, TPageParam>,
-> = ResourceInfiniteNativeOptions<OperationReturn<R, N>, TPageParam, TSelected> & {
+  TSelected = InfiniteData<ReadReturn<R, N>, TPageParam>,
+> = ResourceInfiniteNativeOptions<ReadReturn<R, N>, TPageParam, TSelected> & {
   /** Resource root, shared with the other hooks. */
   queryKey: QueryKey;
   scope?: QueryKey;
@@ -582,15 +624,15 @@ export function createResourceInfiniteQueryOptions<
   R,
   const N extends QueryOperationName<R> = "getAll" & QueryOperationName<R>,
   TPageParam = unknown,
-  TSelected = InfiniteData<OperationReturn<R, N>, TPageParam>,
+  TSelected = InfiniteData<ReadReturn<R, N>, TPageParam>,
 >(
   resource: R,
   options: ResourceInfiniteQueryOptions<R, N, TPageParam, TSelected>,
-): GeneratedInfiniteQueryOptions<OperationReturn<R, N>, TPageParam, TSelected> {
+): GeneratedInfiniteQueryOptions<ReadReturn<R, N>, TPageParam, TSelected> {
   return buildResourceInfiniteQueryOptions(
     resource as object,
     options as unknown as RuntimeInfiniteQueryOptions,
-  ) as unknown as GeneratedInfiniteQueryOptions<OperationReturn<R, N>, TPageParam, TSelected>;
+  ) as unknown as GeneratedInfiniteQueryOptions<ReadReturn<R, N>, TPageParam, TSelected>;
 }
 
 export type RuntimeInfiniteConfig = {
@@ -668,7 +710,7 @@ export function buildResourceInfiniteQueryOptions(
   // Page arguments are a function. Do not call them just to look for a signed URL.
   if (keyParts !== undefined) guardKeyParts(keyParts);
   checkQueryKeyOwner(resource, queryKey, scope);
-  const keys = createResourceKeys({ queryKey, scope, sensitive });
+  const keys = createResourceKeys({ queryKey, scope, sensitive, resource });
   const { query: pageQuery, args: pageArgs, initialPageParam, maxPages } = infinite;
 
   return infiniteQueryOptions({
@@ -696,7 +738,7 @@ export function buildResourceInfiniteQueryOptions(
             : withOptions([], info, extra);
       }
       assertNoFullResponse(callArgs, info);
-      return (run as (...values: unknown[]) => Promise<unknown>)(...callArgs);
+      return callRead(run, resource, info, callArgs, context);
     },
   } as never) as unknown as GeneratedInfiniteQueryOptions<unknown, unknown, unknown>;
 }

@@ -497,7 +497,7 @@ export const validateContract = (
 ): Diagnostic[] => plan(doc, options, options.name).diagnostics;
 
 /**
- * Core's resource-level `schema.response` is applied to a builtin per EntitySchemaMode (resource-client.ts,
+ * Core's resource-level `schema.entity` is applied to a builtin per EntitySchemaMode (resource-client.ts,
  * ENTITY_SCHEMA_MODE; a test compares this copy with Core's source). `nullable` builtins (getBy, findFirst) and builtins
  * with no mode (count, exists, delete, ...) are never covered, so they always get their own response validator.
  */
@@ -639,7 +639,7 @@ export function emitApiModule(
     w(`      path: ${JSON.stringify(toCorePath(r.path))},`);
     if (r.idKey) w(`      idKey: ${JSON.stringify(r.idKey)},`);
     const rs: string[] = [];
-    if (r.entity) rs.push(`response: ${varOf(r.entity, "required")}`);
+    if (r.entity) rs.push(`entity: ${varOf(r.entity, "required")}`);
     if (rs.length) w(`      schema: { ${rs.join(", ")} },`);
     w("      operations: {");
     w("        preset: [],");
@@ -665,6 +665,8 @@ export function emitApiModule(
       const props: string[] = [];
       if (!o.builtin)
         props.push(`method: ${JSON.stringify(o.method)}`, `path: ${JSON.stringify(o.rel)}`);
+      // Edition "next" sends a DELETE without a body unless the operation says otherwise.
+      if (o.method === "DELETE" && o.body && !o.builtin) props.push("hasBody: true");
       // `/cards:batchDelete` continues the resource path without a slash.
       if (!o.builtin && o.rel.startsWith("\\:")) props.push('join: "append"');
       if (o.readOnly) props.push("readOnly: true");

@@ -2,6 +2,7 @@ import { mutationOptions, type MutationFunctionContext } from "@tanstack/react-q
 import { syncCacheAfterCreate, syncCacheAfterDelete, syncCacheAfterUpdate } from "./cache.js";
 import { createResourceKeys } from "./keys.js";
 import { describeOperations } from "@apixa/internal-shared";
+import { retries, withoutCoreRetry } from "./query-options.js";
 import type {
   AsyncFn,
   CreateResourceControllerConfig,
@@ -73,7 +74,8 @@ export function operationMutationOptions<
 ) {
   type TData = OperationData<TResource, TName>;
   type TArgs = OperationArgs<TResource, TName>;
-  if (describeOperations(resource).get(operationName)?.kind === "read") {
+  const info = describeOperations(resource).get(operationName);
+  if (info?.kind === "read") {
     throw new Error(
       `Operation ${operationName} is a read; use createResourceQueryOptions instead.`,
     );
@@ -85,7 +87,8 @@ export function operationMutationOptions<
       if (typeof run !== "function") {
         throw new Error(`Resource has no ${operationName} operation.`);
       }
-      return run(...args) as Promise<TData>;
+      const call = info && retries(config.retry) ? withoutCoreRetry(resource, info, args) : args;
+      return run(...(call as TArgs)) as Promise<TData>;
     },
     onMutate: config.onMutate,
     onSuccess: async (data, variables, onMutateResult, context) => {
@@ -125,7 +128,7 @@ export type ResourceMutationController<R extends object> = {
 export function createResourceMutationController<R extends object>(
   resource: R,
   config: CreateResourceControllerConfig,
-  keys: ResourceKeyFactory = createResourceKeys(config),
+  keys: ResourceKeyFactory = createResourceKeys({ ...config, resource }),
 ): ResourceMutationController<R> {
   const result: Record<string, unknown> = { keys };
   const table = describeOperations(resource);

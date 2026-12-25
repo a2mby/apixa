@@ -389,7 +389,7 @@ function exportOperation(
     }
   } else if (op.builtin && ["getById", "create", "update", "patch", "getAll"].includes(op.name)) {
     noSchema(
-      `${key} returns the entity, but the resource has no runtime entity schema (schema.response): a TypeScript type is erased and cannot be exported; the builtin is left out of the contract`,
+      `${key} returns the entity, but the resource has no runtime entity schema (schema.entity): a TypeScript type is erased and cannot be exported; the builtin is left out of the contract`,
     );
   } else if (op.builtin && !["delete", "deleteMany"].includes(op.name)) {
     // count, exists and the other builtins that return data have no runtime schema to describe it with

@@ -1,6 +1,8 @@
 /** Hierarchical resource cache keys. Plain arrays only: no framework or query-library types. */
 export type ResourceKeysInput = {
   queryKey: readonly unknown[];
+  /** Resource client. With `edition: "next"` its identity goes in front of `queryKey` (F-054). */
+  resource?: object;
   scope?: readonly unknown[];
   /** Replace arguments, ids and queries in the keys with an opaque value (`isSensitiveKey`). */
   sensitive?: boolean;
@@ -17,8 +19,17 @@ export type ResourceKeys = {
   mutation: (op: string) => readonly unknown[];
 };
 
+/** What Core writes on every resource client. `key` is set by `edition: "next"` only. */
+export type ResourceIdentity = { name: string; path: string; base?: string; key?: string };
+
+export function resourceIdentity(resource: object | undefined): ResourceIdentity | undefined {
+  return (resource as { [key: symbol]: ResourceIdentity | undefined } | undefined)?.[
+    Symbol.for("apixa.resource")
+  ];
+}
+
 /**
- * Hierarchical keys:
+ * Hierarchical keys (`queryKey` follows the resource identity in edition "next"):
  * `[...scope, ...queryKey]`
  * `[...scope, ...queryKey, "list", query?]`
  * `[...scope, ...queryKey, "detail", id]`
@@ -29,34 +40,27 @@ export type ResourceKeys = {
  * With `sensitive`, everything after the kind is one opaque segment.
  */
 export function createResourceKeys(input: ResourceKeysInput): ResourceKeys {
-  const root: readonly unknown[] = [...(input.scope ?? []), ...input.queryKey];
+  const key = resourceIdentity(input.resource)?.key;
+  const root: readonly unknown[] = [
+    ...(input.scope ?? []),
+    ...(key === undefined ? [] : [key]),
+    ...input.queryKey,
+  ];
 
-  if (input.sensitive) {
-    return {
-      all: () => root,
-      lists: () => [...root, "list"],
-      list: (query) => [...root, "list", opaque(query === undefined ? [] : [query])],
-      detail: (id, rest = []) => [
-        ...root,
-        "detail",
-        opaque([id]),
-        ...(rest.length === 0 ? [] : [opaque(rest)]),
-      ],
-      operation: (op, parts = []) => [...root, "operation", op, opaque(parts)],
-      infinites: () => [...root, "infinite"],
-      infinite: (op = "getAll", parts = []) => [...root, "infinite", op, opaque(parts)],
-      mutation: (op) => [...root, "mutation", op],
-    };
-  }
-
+  const segments = (parts: readonly unknown[]) => (input.sensitive ? [opaque(parts)] : parts);
   return {
     all: () => root,
     lists: () => [...root, "list"],
-    list: (query?: unknown) => (query === undefined ? [...root, "list"] : [...root, "list", query]),
-    detail: (id, rest = []) => [...root, "detail", id, ...rest],
-    operation: (op, parts = []) => [...root, "operation", op, ...parts],
+    list: (query) => [...root, "list", ...segments(query === undefined ? [] : [query])],
+    detail: (id, rest = []) => [
+      ...root,
+      "detail",
+      ...segments([id]),
+      ...(rest.length === 0 ? [] : segments(rest)),
+    ],
+    operation: (op, parts = []) => [...root, "operation", op, ...segments(parts)],
     infinites: () => [...root, "infinite"],
-    infinite: (op = "getAll", parts = []) => [...root, "infinite", op, ...parts],
+    infinite: (op = "getAll", parts = []) => [...root, "infinite", op, ...segments(parts)],
     mutation: (op) => [...root, "mutation", op],
   };
 }

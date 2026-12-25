@@ -16,7 +16,7 @@ import {
   isPlainObject,
   type OperationInfo,
 } from "@apixa/internal-shared";
-import { withOptions } from "./query-options.js";
+import { retries, withOptions, withoutCoreRetry } from "./query-options.js";
 import type { ResourceKeyFactory } from "./types.js";
 
 type AnyFn = (...args: unknown[]) => Promise<unknown>;
@@ -157,6 +157,7 @@ export class ResourceMutationStore {
     const own = <K extends "onMutate" | "onSuccess" | "onError">(key: K) =>
       Object.prototype.hasOwnProperty.call(entry, key) ? entry[key] : defaults[key];
     const success = own("onSuccess");
+    const retry = "retry" in native ? native.retry : defaults.retry;
     const layers = optimistic ? OptimisticLayers.for(this.client) : undefined;
     const targets = optimistic ? optimisticTargets(name, optimistic, keys) : undefined;
     const idempotencyKeys = this.#idempotencyKeys;
@@ -170,7 +171,8 @@ export class ResourceMutationStore {
         assertNoFullResponse(args, info);
         const run = resource[name];
         if (typeof run !== "function") throw new Error(`Resource has no ${name} operation.`);
-        return run(...withIdempotencyKey(owner, name, info, args, idempotencyKeys));
+        const call = withIdempotencyKey(owner, name, info, args, idempotencyKeys);
+        return run(...(retries(retry) ? withoutCoreRetry(owner, info, call) : call));
       },
       onSuccess: async (data, args, onMutateResult, context) => {
         // Fetches of optimistic entries sent before the server had this change are stale.

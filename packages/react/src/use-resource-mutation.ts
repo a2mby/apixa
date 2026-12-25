@@ -73,7 +73,12 @@ export function useResourceMutationState(
       new ResourceMutationStore(
         client,
         resource,
-        createResourceKeys({ queryKey: options.queryKey, scope: options.scope, sensitive }),
+        createResourceKeys({
+          queryKey: options.queryKey,
+          scope: options.scope,
+          sensitive,
+          resource,
+        }),
         config,
       ),
     // The key is hashed exactly like TanStack hashes keys; config changes go through commit().

@@ -28,6 +28,7 @@ export const DOCTOR_USAGE = [
   "  - the installed peers have a version this apixa supports",
   "  - no two resources use one queryKey in the React hooks",
   "  - hooks of a client that sends a token have a scope, or the provider an identity",
+  '  - which clients use edition "next", the behavior a later major version makes the default',
   "",
   "options:",
   "  -h, --help                show this help",
@@ -161,6 +162,7 @@ interface HookUse {
 function scan(ts: Ts, files: ReadonlyMap<string, string>, directory: string) {
   const imports = new Set<string>();
   const hooks: HookUse[] = [];
+  const clients: { at: string; next: boolean }[] = [];
   let token: string | undefined;
   let identity = false;
   for (const [path, text] of files) {
@@ -202,10 +204,20 @@ function scan(ts: Ts, files: ReadonlyMap<string, string>, directory: string) {
             });
           }
         }
-        if (/^defineApis?$/.test(callee) || isDefineCall(ts, node))
+        // `defineApi<State>()` only returns the function that takes the config.
+        const curried = isDefineCall(ts, node);
+        if ((/^defineApis?$/.test(callee) && node.arguments.length > 0) || curried) {
           node.arguments.forEach((argument) => {
             token ??= tokenIn(ts, argument, source) ? at(node) : undefined;
           });
+          const [config] = node.arguments;
+          const many = !curried && callee === "defineApis";
+          for (const client of config && many ? apisOf(ts, config) : [config])
+            clients.push({
+              at: at(client ?? node),
+              next: !!client && usesNext(ts, client, source),
+            });
+        }
       }
       if (
         (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
@@ -218,7 +230,46 @@ function scan(ts: Ts, files: ReadonlyMap<string, string>, directory: string) {
     };
     visit(source);
   }
-  return { imports, hooks, token, identity };
+  return { imports, hooks, token, identity, clients };
+}
+
+/** The configs of `defineApis({ name: config })`, as far as they are written out. */
+function apisOf(ts: Ts, configs: tsModule.Expression): readonly tsModule.Expression[] {
+  if (!ts.isObjectLiteralExpression(configs)) return [configs];
+  return configs.properties.flatMap((p) => (ts.isPropertyAssignment(p) ? [p.initializer] : []));
+}
+
+/** Is `edition: "next"` written in this config? */
+function usesNext(ts: Ts, config: tsModule.Expression, source: tsModule.SourceFile): boolean {
+  while (
+    ts.isAsExpression(config) ||
+    ts.isSatisfiesExpression(config) ||
+    ts.isParenthesizedExpression(config)
+  )
+    config = config.expression;
+  return (
+    ts.isObjectLiteralExpression(config) &&
+    config.properties.some(
+      (p) =>
+        ts.isPropertyAssignment(p) &&
+        p.name.getText(source) === "edition" &&
+        /^["'`]next["'`]/.test(p.initializer.getText(source)),
+    )
+  );
+}
+
+function editionFinding(clients: ReturnType<typeof scan>["clients"]): Finding {
+  const others = clients.filter(({ next }) => !next);
+  const message =
+    clients.length === 0
+      ? "no defineApi() or defineApis() call was found"
+      : others.length === 0
+        ? `all ${clients.length} client(s) use edition "next"`
+        : `${others.length} of ${clients.length} client(s) have no edition: "next" in the call (${others
+            .slice(0, 3)
+            .map(({ at }) => at)
+            .join(", ")}); see the edition guide in the documentation before you switch`;
+  return { level: "info", message: `edition: ${message}` };
 }
 
 /** `defineApi<State>()({ ... })` */
@@ -239,13 +290,15 @@ function tokenIn(ts: Ts, node: tsModule.Node, source: tsModule.SourceFile): bool
   return ts.forEachChild(node, (child) => tokenIn(ts, child, source) || undefined) ?? false;
 }
 
-function checkHooks({ hooks, token, identity }: ReturnType<typeof scan>): Finding[] {
+function checkHooks({ hooks, token, identity, clients }: ReturnType<typeof scan>): Finding[] {
   if (hooks.length === 0) return [];
   const findings: Finding[] = [];
+  // Edition "next" puts the resource in every key, so equal keys do not meet.
+  const keyed = clients.length > 0 && clients.every(({ next }) => next);
   const owners = new Map<string, HookUse>();
   const reported = new Set<string>();
   for (const use of hooks) {
-    if (use.key === undefined) continue;
+    if (use.key === undefined || keyed) continue;
     const id = `${use.scope ?? ""}|${use.key}`;
     const owner = owners.get(id);
     if (!owner) owners.set(id, use);
@@ -332,6 +385,7 @@ export async function runDoctorCommand(
   const ts = loadTypeScript();
   const findings: Finding[] = [];
   let imports: ReadonlySet<string> = new Set();
+  let edition: Finding | undefined;
   if (ts) {
     const files = new Map<string, string>();
     for (const path of await sources(directory)) {
@@ -340,6 +394,7 @@ export async function runDoctorCommand(
     }
     const found = scan(ts, files, directory);
     imports = found.imports;
+    edition = editionFinding(found.clients);
     findings.push(
       ...checkStrict(ts, directory, (await installed("typescript", directory))?.version),
       ...checkHooks(found),
@@ -347,12 +402,11 @@ export async function runDoctorCommand(
   } else
     findings.push({
       level: "info",
-      message: "strict, query keys, scope: not checked, they need typescript 5 or 6 beside apixa",
+      message:
+        "strict, query keys, scope, edition: not checked, they need typescript 5 or 6 beside apixa",
     });
-  findings.push(...(await checkPeers(project, directory, imports)), {
-    level: "info",
-    message: "edition: this apixa has one edition, there is nothing to switch on",
-  });
+  findings.push(...(await checkPeers(project, directory, imports)));
+  if (edition) findings.push(edition);
 
   for (const { level, message } of findings) io.out(`${level.padEnd(7)} ${message}\n`);
   const count = (level: Level) => findings.filter((finding) => finding.level === level).length;

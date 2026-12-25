@@ -93,11 +93,11 @@ export interface OperationSchema {
   entity?: false;
 }
 
-/**
- * Resource-level schemas. `response` is the entity validator, not an operation result schema.
- * `body` and `query` are rejected here: they differ per operation.
- */
+/** Resource-level schemas. `body` and `query` are rejected here: they differ per operation. */
 export interface ResourceSchema {
+  /** One record. It validates every record the builtins return and types them. */
+  entity?: StandardSchemaV1;
+  /** The older name of `entity`, with the same meaning. Edition "next" warns about it. */
   response?: StandardSchemaV1;
   /**
    * What a new record looks like. It validates the body of `create` and each item of `createMany`,

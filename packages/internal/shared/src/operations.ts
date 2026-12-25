@@ -32,26 +32,16 @@ export function describeOperations(resource: object): ReadonlyMap<string, Operat
   for (const name of Object.keys(resource)) {
     if (typeof (resource as Record<string, unknown>)[name] !== "function") continue;
     const meta = metadata?.[name];
-    table.set(
-      name,
-      meta
-        ? {
-            kind: meta.kind,
-            builtin: meta.builtin,
-            optionsIndex: meta.optionsIndex,
-            idempotency: meta.idempotency === true,
-          }
-        : metadata
-          ? { kind: "write", builtin: false, optionsIndex: null, idempotency: false }
-          : Object.prototype.hasOwnProperty.call(BUILTIN_CONVENTIONS, name)
-            ? {
-                kind: BUILTIN_CONVENTIONS[name as keyof typeof BUILTIN_CONVENTIONS].access,
-                builtin: true,
-                optionsIndex: null,
-                idempotency: false,
-              }
-            : { kind: "write", builtin: false, optionsIndex: null, idempotency: false },
-    );
+    const convention =
+      !metadata && Object.hasOwn(BUILTIN_CONVENTIONS, name)
+        ? BUILTIN_CONVENTIONS[name as keyof typeof BUILTIN_CONVENTIONS]
+        : undefined;
+    table.set(name, {
+      kind: meta?.kind ?? convention?.access ?? "write",
+      builtin: meta?.builtin ?? convention !== undefined,
+      optionsIndex: meta?.optionsIndex ?? null,
+      idempotency: meta?.idempotency === true,
+    });
   }
   cache.set(resource, table);
   return table;

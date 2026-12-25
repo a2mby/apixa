@@ -31,7 +31,7 @@ function build(configs: unknown, options?: unknown): unknown {
   for (const [name, config] of Object.entries(configs)) {
     assertSafeName(`defineApis.${name}`, name);
     try {
-      out[name] = buildClient(config, ALL_CAPABILITIES, collection);
+      out[name] = buildClient(config, ALL_CAPABILITIES, collection, name);
     } catch (error) {
       if (error instanceof ApiError && error.code === "CONFIG") {
         throw new ConfigError(`defineApis.${name}: ${error.message}`, { cause: error });

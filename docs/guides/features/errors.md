@@ -19,4 +19,6 @@ Status: **implemented**. These classes are exported from `apixa` and `apixa/core
 | A URL left the allowed origin                                 | `SecurityError`         | A redirect or path targeted another origin                                                                                                                                                                             |
 | The mock store rejected the call                              | `MockError`             | Bad mock data, a missing or duplicate record, or an unsupported mock call. `isMockError` narrows it                                                                                                                    |
 
+With [`edition: "next"`](../migrations/edition-next.md), a failed response is an `HttpError` even when its body fails `schema.error`: `error.bodyIssues` holds the issues and `error.data` the body that was not understood. A missing mock record is an `HttpError` with status 404, and `isMockError` still matches it.
+
 `isApiError` matches the shared `ApiError` family. File and transfer failures may also set `ApiError.transfer` or `ApiError.advancedTransfer`. What Apixa will and will not recover is in [Production file handling](./production-file-handling.md).

@@ -90,7 +90,7 @@ export interface ResourceDescription {
   readonly idKey: string;
   /** `true` when the resource runs on mock data. No mock data is carried. */
   readonly mocked: boolean;
-  /** The resource entity schema (`schema.response` of the resource), when declared. */
+  /** The resource entity schema (`schema.entity` of the resource), when declared. */
   readonly entity?: StandardSchemaV1;
   /** The resource-level error schemas, before an operation merges its own. */
   readonly error?: ErrorSchemaDescription;
@@ -110,6 +110,8 @@ export interface ApiDescription {
   readonly version: 1;
   /** Origin and path of `baseURL`, without credentials, query or fragment. */
   readonly baseURL: string;
+  /** Present when the client opted into `edition: "next"`. */
+  readonly edition?: "next";
   readonly queryArrayFormat: QueryArrayFormat;
   readonly resources: Readonly<Record<string, ResourceDescription>>;
 }

@@ -24,7 +24,12 @@ import {
   type ErrorSchemaTable,
   type PreparedSchemas,
 } from "../schema/index.js";
-import { normalizeCount, prepareBatchIds, finalizeBatch } from "../operation/results.js";
+import {
+  finalizeBatch,
+  finalizeLookup,
+  normalizeCount,
+  prepareBatchIds,
+} from "../operation/results.js";
 import { READ_ONLY_RETRY_METHODS, resolveTimeout } from "../request/retry.js";
 import { controlQueryKeys } from "./pagination-request.js";
 import type { HttpMethod, QueryParams } from "../types/http.js";
@@ -38,8 +43,10 @@ import {
   type ResourceDescription,
 } from "./describe.js";
 import {
+  assertJsonStages,
   isBuiltinOperation,
   operationKind,
+  operationMethod,
   parseUnwrapPath,
   validateMethodKind,
 } from "./validate.js";
@@ -143,6 +150,7 @@ function prepareLayers(
     responseValidate: rawValidate === false ? undefined : rawValidate,
     responseOrder: canonicalResponseOrder(pick(...present.map((l) => l.responseOrder))),
     strict: strict === true,
+    ...(maxResponseSize === false ? { unlimited: true } : {}),
     maxResponseSize: maxResponseSize === false ? undefined : maxResponseSize,
     responseAccept: responseAccept === false ? undefined : resolveResponseAccept(responseAccept),
   };
@@ -273,9 +281,13 @@ export function createResourceClient(
   const resourcePath = def.path;
   const resourceLayer = resolveScopeSettings(`resources.${name}`, def, "resource").layer;
   const resourceSchema = isRecord(def.schema) ? def.schema : undefined;
-  const resourceEntity = isStandardSchema(resourceSchema?.response)
-    ? resourceSchema.response
-    : undefined;
+  const entitySchema = resourceSchema?.entity ?? resourceSchema?.response;
+  const resourceEntity = isStandardSchema(entitySchema) ? entitySchema : undefined;
+  if (client.next && resourceSchema?.response !== undefined)
+    warnOnce(
+      `schema-response:${name}`,
+      `resources.${name}.schema.response is named schema.entity in edition "next".`,
+    );
   const resourceInput = isStandardSchema(resourceSchema?.input) ? resourceSchema.input : undefined;
   const resourceError = inheritErrorSchemas(input.rootError, resourceSchema?.error);
   const listLayer = def.list ? { response: def.list as LayerInput["response"] } : undefined;
@@ -326,7 +338,7 @@ export function createResourceClient(
   const queryPreparers: Record<string, (query: unknown) => unknown> = {};
   for (const [opName, definition] of Object.entries(operations)) {
     const where = `resources.${name}.operations.${opName}`;
-    const convention = isBuiltinOperation(opName, definition)
+    const convention = isBuiltinOperation(opName, definition, client.next)
       ? BUILTIN_CONVENTIONS[opName]
       : undefined;
     const fn =
@@ -368,19 +380,21 @@ export function createResourceClient(
     if (
       convention?.path.includes("/:id") &&
       declared.path !== undefined &&
-      !/\/:id(?![\w-])/.test(declared.path)
+      extractPathParamNames(declared.path).length === 0
     ) {
       warnOnce(
         `builtin-name:${name}.${opName}`,
-        `${name}.${opName} reuses the builtin name "${opName}", so it keeps the builtin call shape (id, body, options?) even though its path has no :id. Set signature: "declared" or rename the operation to give it its own signature.`,
+        `${name}.${opName} keeps the builtin call shape (id, body, options?), but its path has no parameter for the id. Set signature: "declared" or rename the operation.`,
       );
     }
-    const method = declared.method ?? convention?.method ?? "GET";
+    const method = operationMethod(opName, declared as Record<string, unknown>);
     const relativePath = declared.path ?? convention?.path ?? "";
     const hasBody =
       declared.hasBody ??
       (convention && "hasBody" in convention ? convention.hasBody : undefined) ??
-      (convention && "strategy" in convention ? false : BODY_METHODS.has(method));
+      (convention && "strategy" in convention
+        ? false
+        : BODY_METHODS.has(method) && !(client.next && method === "DELETE"));
     const op: PreparedOperation = {
       name: opName,
       method,
@@ -469,31 +483,12 @@ export function createResourceClient(
       if (errorSchema) op.errorSchema = errorSchema;
     }
     if (declared.notModified) op.notModified = true;
-    if (op.responseOrder && op.pagination) {
-      throw new ConfigError(
-        `${where}: settings.response.order cannot change a paginated operation. Pagination reads the raw envelope before entity transforms so page metadata is kept.`,
-      );
-    }
-    if (
-      op.responseOrder &&
-      op.responseType !== undefined &&
-      op.responseType !== "json" &&
-      op.responseType !== "auto"
-    ) {
-      throw new ConfigError(
-        `${where}: settings.response.order applies to JSON responses only (responseType "${op.responseType}").`,
-      );
-    }
-    if (
-      op.pagination &&
-      op.responseType !== undefined &&
-      op.responseType !== "json" &&
-      op.responseType !== "auto"
-    ) {
-      throw new ConfigError(
-        `${where}: pagination needs a JSON response; responseType "${op.responseType}" cannot be normalized.`,
-      );
-    }
+    assertJsonStages(
+      where,
+      op.responseType ?? "json",
+      op.pagination !== undefined,
+      op.responseOrder !== undefined,
+    );
     if (declared.onTransfer !== undefined) op.onTransfer = declared.onTransfer;
     if (declared.mock !== undefined) {
       op.mockHandler = declared.mock as PreparedOperation["mockHandler"];
@@ -535,6 +530,7 @@ export function createResourceClient(
           idKey: (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id",
           paginated: op.pagination !== undefined,
           falseOn: declared.falseOn,
+          verify: client.next && declared.verify !== false,
           bulk: declared.bulk,
         })
       : declarativeOperation(op, run, declared.bulk);
@@ -544,7 +540,16 @@ export function createResourceClient(
   // Identity for integrations (the query-key collision warning). A registered symbol, so it is
   // found across duplicated bundles; it is not a public export.
   Object.defineProperty(out, Symbol.for("apixa.resource"), {
-    value: Object.freeze({ name, path: resourcePath }),
+    value: Object.freeze({
+      name,
+      path: resourcePath,
+      base: client.base.origin ? `${client.base.origin}${client.base.path}` : client.base.raw,
+      // edition "next": the resource is part of every generated query key (F-054), and the hooks own
+      // the retries (F-055).
+      ...(client.next
+        ? { key: `${client.name === undefined ? "" : `${client.name}.`}${name}:${resourcePath}` }
+        : {}),
+    }),
   });
   if (Object.keys(generators).length > 0)
     registerIdempotencyGenerators(out, Object.freeze(generators));
@@ -628,6 +633,8 @@ interface BuiltinContext {
   paginated?: boolean;
   /** Statuses `exists` reads as `false`. */
   falseOn?: readonly number[];
+  /** `getBy` and `findFirst` reject a row that does not match what was asked for. */
+  verify?: boolean;
   bulk?: BulkOptions;
 }
 
@@ -809,6 +816,7 @@ function builtinOperation(
           query: options?.query,
           options,
           fromHttp: (data, _status, response) => toArray(data, response)[0] ?? null,
+          ...(ctx.verify ? { finalize: finalizeLookup(options?.query, keyName) } : {}),
           intent: (wire) => ({ op: "findFirst", query: wire.query }),
         });
       };
@@ -819,7 +827,7 @@ function builtinOperation(
         if (CALL_SITE_TEMPLATE.test(field)) {
           return Promise.reject(
             new ConfigError(
-              `${op.name}: the first argument is a field name, not a path (got ${JSON.stringify(field)}). Set the path once in the definition, for example operations: { getBy: { path: "/by/:field/:value" } }.`,
+              `${op.name}: the first argument is a field name, not a path (got ${JSON.stringify(field)}). Set the path in the definition: operations: { getBy: { path: "/by/:field/:value" } }.`,
             ),
           );
         }
@@ -837,6 +845,7 @@ function builtinOperation(
           query: options?.query,
           ...(hasTemplate ? {} : { queryExtra: { [wireField]: value as string | number } }),
           options,
+          ...(ctx.verify ? { finalize: finalizeLookup({ [field]: value }, keyName) } : {}),
           emptyOn: [404],
           fromHttp: (data, status, response) => {
             if (status === 404 || data === null || data === undefined) return null;

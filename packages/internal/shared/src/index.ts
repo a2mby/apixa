@@ -1,4 +1,4 @@
-export { createResourceKeys, isSensitiveKey } from "./keys.js";
+export { createResourceKeys, isSensitiveKey, resourceIdentity } from "./keys.js";
 export type { ResourceKeys, ResourceKeysInput } from "./keys.js";
 export {
   describeOperations,
