@@ -314,7 +314,7 @@ This roadmap describes possible future capabilities. Do not implement them all a
 
 ## 11. Immediate Objective
 
-The active milestone is [v3.10.0](../versions/v3.10.0/): ADR 014 R3 (`edition: "next"`) and an audit of every package, in one pull request. No npm release
+The active milestone is [v3.10.0](../versions/v3.10.0/): ADR 014 R3 (`edition: "next"`) and an audit of the packages, in one pull request. No npm release
 happens until Apixa v4 is implemented and independently audited (owner). Before it, [v3.8.0](../versions/v3.8.0/): the contract reader and generator follow every rule of
 the approved specification, and gates G-1 to G-3 run in CI. All its steps are implemented and the owner approved
 the public API and packaging (G-6) on 2026-12-24; merging and releasing are separate decisions. It corrects what

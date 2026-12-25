@@ -21,10 +21,17 @@ One branch, one pull request ([#233](https://github.com/a2mby/apixa/issues/233))
 | P1       | Generated Laravel and FastAPI code did not parse for a contract with status ranges                                                                                      |
 | P2       | `apixa export` dropped multipart, presigned, custom query and `auth` settings without a word                                                                            |
 | P2       | A generated write without a request body asked for one                                                                                                                  |
+| P2       | An `operationId` named like a member of every object (`toString`) generated a config that did not compile                                                               |
 | P2       | A timeout above 2^31 - 1 ms failed at once                                                                                                                              |
 
-Known and deferred (P3): an `operationId` `toString` generates a config that does not compile; an id with a lone surrogate is a
-plain `URIError`. A `useMutation(operationMutationOptions(...))` built by hand belongs to whoever is signed in when it is called (documented).
+Known and deferred (P3): an id with a lone surrogate is a plain `URIError`.
+A `useMutation(operationMutationOptions(...))` built by hand belongs to whoever is signed in when it is called (documented).
+
+## Beyond the approved design
+
+Two things need an explicit yes from the owner. Under `edition: "next"`, `schema.input` also checks a body that request middleware
+replaced, as `schema.body` always did; ADR 014 does not list it. And the reserved words of the contract specification (Appendix)
+gained six names that every object has.
 
 ## Size
 
@@ -33,7 +40,7 @@ plain `URIError`. A `useMutation(operationMutationOptions(...))` built by hand b
 | `apixa`, one resource      | 57.9 KB | 58.1 KB | 58.5 KB |
 | `apixa/lite`, one resource | 41.2 KB | 41.4 KB | 42.0 KB |
 | `apixa`, one error guard   | 0.5 KB  | 0.5 KB  | 1.2 KB  |
-| `apixa/react`, one query   | 63.6 KB | 64.1 KB | 64.1 KB |
+| `apixa/react`, one query   | 63.6 KB | 64.0 KB | 64.1 KB |
 
 `apixa/lite` under 20 KB is not reachable with one engine: without any error text it would still be about 33 KB. The proposal for the
 owner is to accept 42 KB as its ceiling.

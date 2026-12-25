@@ -57,14 +57,11 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 export function assertNoFullResponse(args: readonly unknown[], info: OperationInfo): void {
   if (info.optionsIndex === null) return;
   const options = args[info.optionsIndex];
-  if (isPlainObject(options) && options.full === true) {
+  if (!isPlainObject(options)) return;
+  if (options.full === true)
     throw new Error(
       "Apixa React hooks return raw payloads; full: true needs the Core client directly.",
     );
-  }
-  if (isPlainObject(options) && options.select !== undefined) {
-    throw new Error(
-      "Apixa React hooks cache whole records; a select in the operation's own options would cache partial ones. Use the hook's select option.",
-    );
-  }
+  if (options.select !== undefined)
+    throw new Error("Apixa React hooks cache whole records. Use the hook's own select option.");
 }

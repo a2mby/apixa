@@ -10,7 +10,7 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 
 - **`edition: "next"` on `defineApi()`** opts one client into the corrected defaults planned for v4: signatures that follow the
   definition, `HttpError` for every failed response, `undefined` for no content, no body on `DELETE`, a 10 MB response limit,
-  query keys that include the API, and one owner of retries in the hooks. Without it nothing changes. See the
+  query keys that include the API, one owner of retries in the hooks, and `schema.input` for a body that request middleware replaced. Without it nothing changes. See the
   [migration guide](./docs/guides/migrations/edition-next.md).
 - **`schema.entity` on a resource** is the new name of `schema.response` there. The old name keeps working (F-011).
 - **`verify: false` on `getBy` and `findFirst`** accepts a row that the edition would report as not matching.
@@ -36,6 +36,7 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **A failed response that is labelled JSON but is not keeps its status.** It was a `ParseError` without the status, so a
   proxy's `502` page was not retried, a `401` did not refresh the token and `exists()` failed on a `404`. It is now the
   `HttpError` with the text as `data`.
+- **An `operationId` such as `toString` generates code that compiles.** It is now called `toString_`, like other reserved names.
 - **A timeout longer than about 24.8 days no longer fails at once.** Timers overflow above 2^31 - 1 ms.
 - **A generated `POST`, `PUT` or `PATCH` without a request body has `hasBody: false`.** The client asked for a body it never sent.
 

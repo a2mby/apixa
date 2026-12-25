@@ -20,7 +20,7 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 ## Current
 
-**[v3.10.0](./v3.10.0/)** — ADR 014 R3 (`edition: "next"`), a review of R2, contract views and an audit of every package; implemented in one pull request; owner approval pending; not released. The number is the next free one, not a release decision.
+**[v3.10.0](./v3.10.0/)** — ADR 014 R3 (`edition: "next"`), a review of R2, contract views and an audit of the packages; implemented in one pull request; owner approval pending; not released. The number is the next free one, not a release decision.
 
 Previous: [v3.9.0](./v3.9.0/) — ADR 014 R2: all Tier 2 options (auth refresh, retry safety, read-only `POST`, response limits, identity and sensitive queries, schemas and wire formats), `apixa/lite` with plugins, `apixa/contract` and `apixa doctor`; implemented in one pull request; merged; owner approval pending; not released, and no npm release before v4 is implemented and audited (owner).
 

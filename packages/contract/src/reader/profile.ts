@@ -232,6 +232,13 @@ export const RESERVED_WORDS = new Set([
   "from",
   "get",
   "set",
+  // members of every object: TypeScript checks a config key of this name against the inherited method
+  "toString",
+  "toLocaleString",
+  "valueOf",
+  "hasOwnProperty",
+  "isPrototypeOf",
+  "propertyIsEnumerable",
 ]);
 /** Identifiers the generated module declares itself (the plan adds the contract-name-derived ones). */
 export const GENERATED_IDENTIFIERS = new Set([
