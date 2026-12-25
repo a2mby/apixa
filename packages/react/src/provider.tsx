@@ -11,8 +11,8 @@ export type ApixaProviderProps = {
   config?: QueryClientConfig;
   /**
    * Who the cached data belongs to: a user id, or a tenant id with it. When it changes, the cache is cleared,
-   * running reads are cancelled and the tree below is mounted again, so nothing of the previous identity is
-   * shown. The first value keeps what was hydrated. Pass it from the first render.
+   * running reads are cancelled, running mutations lose their callbacks and the tree below is mounted again,
+   * so nothing of the previous identity is shown. The first value keeps what was hydrated. Pass it from the first render.
    */
   identity?: string | number | null;
   children?: ReactNode;
@@ -20,6 +20,21 @@ export type ApixaProviderProps = {
 
 /** The identity a client's cache was filled for. By client: a provider that mounts again must see it. */
 const sessions = new WeakMap<QueryClient, { identity: unknown; generation: number }>();
+
+/**
+ * Empty a client for the next identity. Its running mutations cannot be stopped, but they lose their
+ * callbacks, which would write the previous identity's rows, and an attempt that has not started (a
+ * retry, a write queued offline) is refused instead of being sent with the next identity's token.
+ */
+function endSession(client: QueryClient): void {
+  for (const mutation of client.getMutationCache().getAll())
+    mutation.setOptions({
+      mutationKey: mutation.options.mutationKey,
+      mutationFn: () =>
+        Promise.reject(new Error("The identity changed before this mutation was sent.")),
+    });
+  client.clear();
+}
 
 /**
  * Provides Apixa's cache to every Apixa hook below it. Optional: the hooks also work under
@@ -34,8 +49,8 @@ export function ApixaProvider(props: ApixaProviderProps) {
   // Done while rendering, because an effect would run after the children showed the old data once.
   if ("identity" in props && (!session || !Object.is(session.identity, identity))) {
     if (session) {
-      resolved.clear();
-      // A new client also stops callbacks of the old identity's running mutations from writing here.
+      endSession(resolved);
+      // Code that kept the old client (after an awaited mutation) then writes to a client nobody reads.
       if (!client) resolved = owned.current = new QueryClient(config);
     }
     session = { identity, generation: session ? session.generation + 1 : 0 };

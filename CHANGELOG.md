@@ -6,6 +6,26 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 
 ## [Unreleased]
 
+### Added (ADR 014, R3)
+
+- **`edition: "next"` on `defineApi()`** opts one client into the corrected defaults planned for v4: signatures that follow the
+  definition, `HttpError` for every failed response, `undefined` for no content, no body on `DELETE`, a 10 MB response limit,
+  query keys that include the API, and one owner of retries in the hooks. Without it nothing changes. See the
+  [migration guide](./docs/guides/migrations/edition-next.md).
+- **`schema.entity` on a resource** is the new name of `schema.response` there. The old name keeps working (F-011).
+- **`verify: false` on `getBy` and `findFirst`** accepts a row that the edition would report as not matching.
+- **`apixa doctor` reports the edition** of each client.
+
+### Fixed (after R2)
+
+- **`safeToRetry: false` also stops a retry requested by a hook after a `401`.** The auth plugin or `retry()` could send the
+  request a second time.
+- **`ApixaProvider identity` with your own `client` drops the running mutations of the previous user.** Their callbacks could
+  write to the next user's cache, and a retry or a paused mutation could still be sent.
+- **Mutation options retried by TanStack Query keep one idempotency key.** `operationMutationOptions` and
+  `createResourceMutationController` sent a new key with each attempt.
+- **A failed presigned response no longer exposes schema issues**, which can quote its body.
+
 ### Added (ADR 014, R2)
 
 - **`auth: { token, refresh, on401 }` on `defineApi()`.** Bearer tokens with one shared refresh for concurrent `401`s.
@@ -46,6 +66,7 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 ### Changed by R2
 
 - **`retry()` in `onAttemptResponse` works after a `401` for every method.** It did nothing for `POST` and `PATCH`.
+  An operation with `safeToRetry: false` is still never sent twice.
 - **An oversized response has the code `RESPONSE_TOO_LARGE`.** The class is still `ValidationError`, but `error.code` was
   `"VALIDATION"` (F-039).
 - **`getBy("/path/:x", value)` is a `ConfigError`.** It was sent as a query parameter with that name. Put the template in

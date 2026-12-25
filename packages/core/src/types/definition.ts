@@ -316,7 +316,7 @@ export interface OperationDefinition<S = OperationSchema> extends LayerOptions {
   /**
    * May the retry policy (and `retry()` in `onAttemptResponse`) send this request again after a
    * failure? Default: `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE`, plus `retry.methods`. `retry()`
-   * after a `401` is always allowed. It adds no retries by itself: `retry` still sets the count.
+   * after a `401` is also allowed unless this is `false`. It adds no retries by itself: `retry` still sets the count.
    */
   safeToRetry?: boolean;
   /** May `onError` replay the whole call? Default: the same methods as `safeToRetry`. */

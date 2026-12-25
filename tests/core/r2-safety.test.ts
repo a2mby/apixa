@@ -110,6 +110,128 @@ describe("safeToRetry and safeToReplay (F-008, F-009)", () => {
   });
 });
 
+describe("a 401 and the declared safety of an operation", () => {
+  const refreshable = (config: Record<string, unknown> = {}) => {
+    const state = { token: "old", refreshes: 0 };
+    const seen: Headers[] = [];
+    const transport = createFakeTransport(({ headers }) => {
+      seen.push(headers);
+      return headers.get("authorization") === "Bearer new" ? { body: { id: 1 } } : { status: 401 };
+    });
+    const api = defineApi({
+      baseURL,
+      transport,
+      auth: {
+        token: () => state.token,
+        refresh: async () => {
+          state.refreshes++;
+          state.token = "new";
+        },
+      },
+      ...config,
+      resources: {
+        jobs: {
+          path: "/jobs",
+          operations: {
+            plain: { method: "POST" },
+            change: { method: "PATCH" },
+            keyed: { method: "POST", idempotency: true },
+            never: { method: "POST", safeToRetry: false },
+            neverRead: { method: "GET", safeToRetry: false },
+            noReplay: { method: "POST", safeToReplay: false },
+          },
+        },
+      },
+    });
+    return { api, seen, state };
+  };
+
+  it.each(["never", "neverRead"] as const)(
+    "safeToRetry: false is sent once, and the token is refreshed for the next call (%s)",
+    async (name) => {
+      const { api, seen, state } = refreshable();
+      const call = () => (name === "never" ? api.jobs.never({}) : api.jobs.neverRead());
+      await expect(call()).rejects.toMatchObject({ status: 401 });
+      expect(seen).toHaveLength(1);
+      expect(state).toEqual({ token: "new", refreshes: 1 });
+      await expect(call()).resolves.toEqual({ id: 1 });
+    },
+  );
+
+  it("an undeclared write is still sent once more, with the same idempotency key", async () => {
+    for (const name of ["plain", "change", "keyed", "noReplay"] as const) {
+      const { api, seen, state } = refreshable();
+      await expect(api.jobs[name]({})).resolves.toEqual({ id: 1 });
+      expect(seen).toHaveLength(2);
+      expect(state.refreshes).toBe(1);
+      if (name === "keyed") {
+        const keys = seen.map((headers) => headers.get("idempotency-key"));
+        expect(keys[0]).toBeTruthy();
+        expect(keys[1]).toBe(keys[0]);
+      }
+    }
+  });
+
+  it("retry() from a hook of your own cannot override safeToRetry: false either", async () => {
+    const { api, seen } = refreshable({
+      auth: undefined,
+      middleware: { onAttemptResponse: [({ retry }: { retry: () => void }) => retry()] },
+    });
+    await expect(api.jobs.never({})).rejects.toMatchObject({ status: 401 });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("a stream body, a second 401 and an onError replay stay bounded", async () => {
+    const stream = refreshable();
+    const body = new ReadableStream({ start: (c) => c.close() });
+    await expect(stream.api.jobs.plain(body)).rejects.toMatchObject({ status: 401 });
+    expect(stream.seen).toHaveLength(1);
+
+    let refreshes = 0;
+    const { transport, seen } = counting(() => ({ status: 401 }));
+    const api = defineApi({
+      baseURL,
+      transport,
+      auth: { token: () => "same", refresh: async () => void refreshes++ },
+      middleware: { onError: [(_error, { replay }) => replay?.()] },
+      resources: { jobs: { path: "/jobs" } },
+    });
+    await expect(api.jobs.getAll()).rejects.toMatchObject({ status: 401 });
+    expect([seen.length, refreshes]).toEqual([4, 2]);
+  });
+
+  it("cancelling one call during a refresh leaves the refresh to the others", async () => {
+    let finish!: () => void;
+    let refreshes = 0;
+    let token = "old";
+    const { transport, seen } = counting((_n, headers) =>
+      headers.get("authorization") === "Bearer new" ? { body: [] } : { status: 401 },
+    );
+    const api = defineApi({
+      baseURL,
+      transport,
+      auth: {
+        token: () => token,
+        refresh: () => {
+          refreshes++;
+          return new Promise<void>((done) => (finish = done));
+        },
+      },
+      resources: { jobs: { path: "/jobs" } },
+    });
+    const controller = new AbortController();
+    const cancelled = api.jobs.getAll({ signal: controller.signal });
+    const waiting = api.jobs.getAll();
+    await new Promise((done) => setTimeout(done, 5));
+    controller.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    token = "new";
+    finish();
+    await expect(waiting).resolves.toEqual([]);
+    expect([seen.length, refreshes]).toEqual([3, 1]);
+  });
+});
+
 describe("auth (F-010)", () => {
   function session(options: { refresh?: () => Promise<void>; valid?: string } = {}) {
     const state = { token: "old", refreshes: 0 };

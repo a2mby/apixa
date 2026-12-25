@@ -141,6 +141,64 @@ describe("ApixaProvider identity (F-056)", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("with a supplied client, running work of the previous user never reaches the next user's cache", async () => {
+    const replies: (() => void)[] = [];
+    const api = defineApi<{ rows: Row }>()({
+      baseURL: "https://x.dev",
+      transport: createFakeTransport(async ({ method }) => {
+        await new Promise<void>((reply) => replies.push(reply));
+        return {
+          body: method === "GET" ? [{ id: "1", owner: "alice" }] : { id: "9", owner: "alice" },
+        };
+      }),
+      resources: { rows: { path: "/rows" } },
+    });
+    const client = newClient();
+    let create!: () => Promise<unknown>;
+    function Rows({ read }: { read: boolean }) {
+      const rows = useResource(api.rows, {
+        queryKey: ["rows"],
+        query: { enabled: read },
+        mutations: {
+          create: {
+            optimistic: { list: (list: Row[]) => [...list, { id: "tmp", owner: "alice" }] },
+            onSuccess: (
+              row: Row,
+              _args: unknown,
+              _result: unknown,
+              context: { client: typeof client },
+            ) => {
+              context.client.setQueryData(["rows", "detail", row.id], row);
+            },
+          },
+        },
+      } as never) as unknown as { operations: { create: (row: object) => Promise<unknown> } };
+      create = () => rows.operations.create({ owner: "alice" });
+      return null;
+    }
+    const ui = (identity: string) => (
+      <ApixaProvider client={client} identity={identity}>
+        <Rows read={identity === "alice"} />
+      </ApixaProvider>
+    );
+    const view = render(ui("alice"));
+    await waitFor(() => expect(replies).toHaveLength(1)); // a read is running
+    const mutation = create();
+    await waitFor(() => expect(replies).toHaveLength(2)); // and a write
+    view.rerender(ui("bob"));
+    replies.forEach((reply) => reply());
+    await expect(mutation).resolves.toEqual({ id: "9", owner: "alice" }); // the caller still gets its result
+    await new Promise((done) => setTimeout(done, 10));
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state.data ?? null),
+      ),
+    ).not.toContain("alice");
+  });
+
   it("a mutation of the previous user cannot write into the next user's own client", () => {
     const { api } = backend();
     const { tree } = app(api);

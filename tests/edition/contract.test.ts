@@ -22,11 +22,11 @@ describe('edition "next" in descriptions, contracts and apixa/lite', () => {
 
   it("describes what is sent: the edition, declared signatures, DELETE without a body", () => {
     const description = describeApi(api);
-    const { update, remove } = description.resources.me.operations;
+    const { update, remove } = description.resources.me!.operations;
     expect(description.edition).toBe("next");
     expect(update).toMatchObject({ builtin: false, method: "PUT", path: "/me", hasBody: true });
     expect(remove).toMatchObject({ method: "DELETE", hasBody: false });
-    expect(description.resources.me.entity).toBe(User);
+    expect(description.resources.me?.entity).toBe(User);
     expect(
       describeApi(defineApi({ baseURL: "https://api.test", resources: {} })),
     ).not.toHaveProperty("edition");

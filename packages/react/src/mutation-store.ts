@@ -328,22 +328,23 @@ function optimisticTargets(
  * and reused by TanStack retries (they pass the same variables). A key already in the call
  * options wins. Signatures Core does not own are never touched.
  */
-function withIdempotencyKey(
+export function withIdempotencyKey(
   resource: object,
   name: string,
   info: OperationInfo,
-  args: unknown[],
+  args: readonly unknown[],
   keys: WeakMap<object, string>,
-): unknown[] {
+  call: object = args,
+): readonly unknown[] {
   if (!info.idempotency || info.optionsIndex === null) return args;
   const current = args[info.optionsIndex];
   if (current !== undefined && !isPlainObject(current)) return args;
   if (isPlainObject(current) && current.idempotencyKey !== undefined) return args;
-  let key = keys.get(args);
+  let key = keys.get(call);
   if (key === undefined) {
     key = createIdempotencyKey(resource, name);
     if (key === undefined) return args;
-    keys.set(args, key);
+    keys.set(call, key);
   }
   return withOptions(args, info, { idempotencyKey: key });
 }

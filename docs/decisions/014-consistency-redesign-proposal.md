@@ -129,7 +129,7 @@ cart: { path: "/cart/items", operations: {
 ### C5. Read, write and retry safety are declared (law 6)
 
 - **Tier 2:** `readOnly: true` on any operation (including POST) makes it a read: `useResourceQuery` accepts it, the hooks cache it, GET-only rules do not apply. F-043. Default stays verb-derived.
-- **Tier 2:** `safeToRetry: true | false` and `safeToReplay` per operation, defaulting from today's verb table. `retry()` after a 401 is always allowed (a rejected request had no side effect). F-008, F-009.
+- **Tier 2:** `safeToRetry: true | false` and `safeToReplay` per operation, defaulting from today's verb table. `retry()` after a 401 is allowed for every method (a rejected request had no side effect), unless the operation declares `safeToRetry: false` (corrected after the R2 review: a declaration is never overridden). F-008, F-009.
 - **Tier 2:** a first-party auth hook that owns single-flight refresh:
 
 ```ts

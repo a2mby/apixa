@@ -591,6 +591,17 @@ function redactPresigned(request: ApiRequest, signal: AbortSignal): ApiRequest {
   return request;
 }
 
+/** The error itself: its text, cause, body and the issues a schema found in that body may quote the URL. */
+function redactPresignedError(error: ApiError): void {
+  error.message = error.stack = "Presigned request failed.";
+  delete error.cause;
+  error.data = error.response = undefined;
+  const found = error as { -readonly [K in "issues" | "bodyIssues"]?: readonly unknown[] };
+  if (error instanceof SchemaValidationError && /^(response|error)$/.test(error.phase))
+    found.issues = [];
+  delete found.bodyIssues;
+}
+
 function attach<E extends ApiError>(error: E, request?: ApiRequest): E {
   error.request ??= request;
   return error;
@@ -1822,11 +1833,7 @@ export async function runOperation(
         // Apixa's own mock refusal: no destination in it, keep the explanation.
         delete thrown.cause;
       } else if (thrown instanceof ApiError) {
-        thrown.message = "Presigned request failed.";
-        thrown.stack = "Presigned request failed.";
-        delete thrown.cause;
-        thrown.data = undefined;
-        thrown.response = undefined;
+        redactPresignedError(thrown);
       } else thrown = new NetworkError("Presigned request failed.");
     }
     if (client.next && thrown instanceof MockError && thrown.code === "MOCK_NOT_FOUND") {
@@ -2231,18 +2238,18 @@ async function sendWithRetry(input: SendInput) {
       error: failure,
     };
     // A hook-requested attempt (for example after a token refresh on 401): at most one per
-    // logical call and only for a replayable body. A 401 was refused before it had any effect, so
-    // every operation may be sent again; after another status an unsafe write may not.
+    // logical call and only for a replayable body. What the operation declares
+    // wins. Undeclared, a 401 may be sent again (the server refused it), another status only when safe.
     const hookRetry =
       retryRequested &&
       !hookRetryUsed &&
       replayable &&
       !signal.aborted &&
-      (failedResponse?.status === 401 ||
-        (op.safeToRetry ??
-          (SAFE_REPLAY_METHODS.includes(request.method) ||
-            retry?.methods.includes(request.method) === true ||
-            input.idempotencyKey !== undefined)));
+      (op.safeToRetry ??
+        (failedResponse?.status === 401 ||
+          SAFE_REPLAY_METHODS.includes(request.method) ||
+          retry?.methods.includes(request.method) === true ||
+          input.idempotencyKey !== undefined));
     const asked = failedResponse && !hookRetry ? retry?.delayFrom?.(failedResponse) : undefined;
     const retryAfter =
       typeof asked === "number" && Number.isFinite(asked)
@@ -2265,11 +2272,7 @@ async function sendWithRetry(input: SendInput) {
         (retryAfter === undefined || (retryAfter <= retry.maxDelay && retryAfter < remaining)));
     failure.retryable = canRetry;
     if (request.delegated) {
-      failure.message = "Presigned request failed.";
-      failure.stack = "Presigned request failed.";
-      delete failure.cause;
-      failure.data = undefined;
-      failure.response = undefined;
+      redactPresignedError(failure);
       failure.request = redactPresigned({ ...request }, signal);
     }
     channel?.fail({ kind: "error", error: failure, willRetry: canRetry });

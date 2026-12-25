@@ -34,11 +34,10 @@ Only a filter that is a field of the row is compared, and only when both values 
 Some backends have a word for "every value" in a field that rows also have, such as GitHub's `state: "all"`. Apixa cannot know that word, so the lookup fails. Set `verify: false` there:
 
 ```ts
-operations: {
-  findFirst: {
-    verify: false;
-  }
-}
+const issues = {
+  path: "/issues",
+  operations: { findFirst: { verify: false } },
+};
 ```
 
 ## Query keys

@@ -76,13 +76,14 @@ const api = defineApi({
 ```
 
 - A `401` refreshes once and sends the request one more time, for every method. The call then ends with its result.
+- An operation with `safeToRetry: false` is never sent twice. Its `401` still refreshes the token, for the next call.
 - A call whose token was replaced while it was in flight only retries. It does not refresh again.
 - When `refresh` fails, each waiting call ends with its own `401` `HttpError`.
 - An `Authorization` header set by the call or by `headers` is left alone and never refreshed.
 - If `refreshToken()` goes through the same client, set `auth: false` on its operation. Otherwise its own `401` would wait for itself.
 - The state belongs to the client, and a retry sends the token that is current then. Build a new client when another user signs in, and one client per request on a server. Otherwise a write that one user started could be sent again with the token of the next.
 
-`retry()` in your own `onAttemptResponse` hook is always allowed after a `401`, because the server refused the request. For other statuses it follows the method, unless the operation sets `safeToRetry`. `safeToReplay` does the same for `replay()` in `onError`.
+`retry()` in your own `onAttemptResponse` hook is allowed after a `401`, because the server refused the request. For other statuses it follows the method. An explicit `safeToRetry` decides in both cases, so set it to `false` when your backend may act before it answers `401`. `safeToReplay` does the same for `replay()` in `onError`.
 
 ## Where it applies
 

@@ -2,6 +2,7 @@ import { mutationOptions, type MutationFunctionContext } from "@tanstack/react-q
 import { syncCacheAfterCreate, syncCacheAfterDelete, syncCacheAfterUpdate } from "./cache.js";
 import { createResourceKeys } from "./keys.js";
 import { describeOperations } from "@apixa/internal-shared";
+import { withIdempotencyKey } from "./mutation-store.js";
 import { retries, withoutCoreRetry } from "./query-options.js";
 import type {
   AsyncFn,
@@ -56,6 +57,9 @@ export type OperationMutationConfig<TData, TArgs> = ConsumerMutationHandlers<TDa
   meta?: Record<string, unknown>;
 };
 
+/** One key per execution: its context survives retries, while a render rebuilds the options. */
+const executionKeys = new WeakMap<object, string>();
+
 /**
  * `mutationOptions` for any named operation, called with tuple args: `mutate([id, body])`.
  * On success: `await invalidate(keys.all())` (unless `invalidate: false`), then consumer `onSuccess`.
@@ -82,12 +86,16 @@ export function operationMutationOptions<
   }
   return mutationOptions<TData, Error, TArgs>({
     mutationKey: keys.mutation(operationName),
-    mutationFn: (args: TArgs) => {
+    mutationFn: (args: TArgs, context?: MutationFunctionContext) => {
       const run = resource[operationName];
       if (typeof run !== "function") {
         throw new Error(`Resource has no ${operationName} operation.`);
       }
-      const call = info && retries(config.retry) ? withoutCoreRetry(resource, info, args) : args;
+      let call: readonly unknown[] = args;
+      if (info) {
+        call = withIdempotencyKey(resource, operationName, info, args, executionKeys, context);
+        if (retries(config.retry)) call = withoutCoreRetry(resource, info, call);
+      }
       return run(...(call as TArgs)) as Promise<TData>;
     },
     onMutate: config.onMutate,

@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, expectTypeOf, it } from "vitest";
 import type { ReactNode } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { z } from "zod";
 import { defineApi, defineApis, type Transport } from "apixa";
 import {
@@ -15,6 +16,7 @@ import { ApixaHydrationBoundary } from "apixa/react";
 import {
   createResourceController,
   createResourceKeys,
+  createResourceMutationController,
   createResourceQueryOptions,
   dehydrate,
   prefetchResourceQuery,
@@ -227,6 +229,42 @@ describe('edition "next": one owner of retries (F-055)', () => {
       await act(async () => void (await result.current.create({}).catch(() => {})));
       expect(calls).toHaveLength(expected);
     }
+  });
+
+  it("mutation options retried by TanStack keep one idempotency key", async () => {
+    const keys: (string | null)[] = [];
+    const api = defineApi({
+      baseURL,
+      edition: "next",
+      retry: { count: 2, delay: 0, methods: ["POST"] },
+      transport: {
+        request: async ({ headers }) => {
+          keys.push(headers.get("idempotency-key"));
+          return { status: 503, headers: new Headers(), body: null, raw: new Response() };
+        },
+      },
+      resources: { a: { path: "/a", operations: { create: { idempotency: true } } } },
+    });
+    const { createOptions } = createResourceMutationController(api.a, { queryKey: ["a"] });
+    const { result } = renderHook(
+      () => useMutation({ ...createOptions({ retry: 1 }), retryDelay: 0 }),
+      {
+        wrapper: wrapperFor(quiet()),
+      },
+    );
+    await act(async () => void (await result.current.mutateAsync([{}]).catch(() => {})));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+
+    // A second call is a new write, also with the very same variables.
+    const args: [object] = [{}];
+    keys.length = 0;
+    for (let call = 0; call < 2; call++) {
+      await act(async () => void (await result.current.mutateAsync(args).catch(() => {})));
+    }
+    expect(keys).toHaveLength(4);
+    expect(new Set(keys).size).toBe(2);
   });
 
   it("unmounting cancels: no attempt follows", async () => {
