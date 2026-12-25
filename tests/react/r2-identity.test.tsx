@@ -332,6 +332,17 @@ describe("ApixaProvider identity (F-056)", () => {
       expect(sent).toHaveLength(1);
     });
 
+    it("a callback kept from an unmounted provider sends nothing for the next user", async () => {
+      const { sent, state, ui, create } = writer();
+      const view = render(ui("alice"));
+      const late = create();
+      view.unmount();
+      state.user = "bob";
+      render(ui("bob"));
+      await expect(late({ id: "1", owner: "alice" })).rejects.toMatchObject({ name: "AbortError" });
+      expect(sent).toHaveLength(0);
+    });
+
     it.each([true, false])(
       "a callback of the old tree sends nothing (same client: %s)",
       async (same) => {

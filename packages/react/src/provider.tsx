@@ -22,11 +22,14 @@ export type ApixaProviderProps = {
 /** The identity a client's cache was filled for. By client: a provider that mounts again must see it. */
 const sessions = new WeakMap<QueryClient, unknown>();
 
-/** Clients that no provider shows any more while a write of theirs still runs. Only a browser fills it. */
-const left = new Set<QueryClient>();
+/** Clients no provider shows any more: a write or a callback of theirs may still run. Only a browser fills it. */
+let left: readonly WeakRef<QueryClient>[] = [];
+function stay(client: QueryClient): void {
+  left = left.filter((ref) => ![client, undefined].includes(ref.deref()));
+}
 function leave(client: QueryClient): void {
-  for (const other of left) if (other.isMutating() === 0) left.delete(other);
-  if (client.isMutating() > 0) left.add(client);
+  stay(client);
+  left = [...left, new WeakRef(client)];
 }
 
 /**
@@ -36,7 +39,7 @@ function leave(client: QueryClient): void {
  * queued offline) is refused.
  */
 function endSession(client: QueryClient): void {
-  left.delete(client);
+  stay(client);
   sessionEnd.get(client)?.abort();
   for (const mutation of client.getMutationCache().getAll())
     mutation.setOptions({
@@ -67,7 +70,8 @@ export function ApixaProvider(props: ApixaProviderProps) {
       endSession(previous.client);
     } else if (previous && previous.client !== resolved) leave(previous.client);
     if (changed || !previous)
-      for (const other of left) if (!Object.is(sessions.get(other), identity)) endSession(other);
+      for (const other of left.map((ref) => ref.deref()))
+        if (other && !Object.is(sessions.get(other), identity)) endSession(other);
     if (sessions.has(resolved) && !Object.is(sessions.get(resolved), identity)) {
       if (previous?.client !== resolved) endSession(resolved);
       resolved.clear();
@@ -75,14 +79,14 @@ export function ApixaProvider(props: ApixaProviderProps) {
       if (!client) resolved = owned.current = new QueryClient(config);
     }
     sessions.set(resolved, identity);
-    left.delete(resolved);
+    stay(resolved);
     if (sessionEnd.get(resolved)?.signal.aborted !== false)
       sessionEnd.set(resolved, new AbortController());
     last.current = { client: resolved, identity, generation };
   }
   // A write outlives the tree. It ends when the next provider shows somebody else.
   useEffect(() => {
-    if (last.current) left.delete(last.current.client);
+    if (last.current) stay(last.current.client);
     return () => {
       if (last.current) leave(last.current.client);
     };
