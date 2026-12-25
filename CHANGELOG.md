@@ -20,8 +20,8 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 
 - **`safeToRetry: false` also stops a retry requested by a hook after a `401`.** The auth plugin or `retry()` could send the
   request a second time.
-- **`ApixaProvider identity` with your own `client` drops the running mutations of the previous user.** Their callbacks could
-  write to the next user's cache, and a retry or a paused mutation could still be sent.
+- **A change of `ApixaProvider identity` aborts the running writes of the previous user and drops their callbacks.** A retry
+  could be sent with the next user's token, and a callback could write to the next user's cache in a supplied `client`.
 - **Mutation options retried by TanStack Query keep one idempotency key.** `operationMutationOptions` and
   `createResourceMutationController` sent a new key with each attempt.
 - **A failed presigned response no longer exposes schema issues**, which can quote its body.

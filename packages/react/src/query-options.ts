@@ -266,6 +266,23 @@ export type RuntimeQueryOptions = ResourceQueryNativeOptions<unknown> & {
   params?: unknown;
 };
 
+/** Per client with an `ApixaProvider identity`: aborted when that identity ends. */
+export const sessionEnd = new WeakMap<object, AbortController>();
+
+/**
+ * Tie a write to the identity that started it. Otherwise Core could repeat it after a `401` or `503`
+ * with the token of the next user.
+ */
+export function withSession(
+  values: readonly unknown[],
+  info: OperationInfo,
+  client: object | undefined,
+): readonly unknown[] {
+  const signal = client && sessionEnd.get(client)?.signal;
+  if (!signal || info.optionsIndex === null) return values;
+  return withOptions(values, info, { signal: bindSignal(values, info, signal) });
+}
+
 /** Does this TanStack `retry` setting send a failed request again? */
 export function retries(retry: unknown): boolean {
   return retry !== undefined && retry !== false && retry !== 0;

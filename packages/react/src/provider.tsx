@@ -3,6 +3,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Fragment, useRef, type ReactNode } from "react";
 import { QueryClient, type QueryClientConfig } from "./query-client.js";
+import { sessionEnd } from "./query-options.js";
 
 export type ApixaProviderProps = {
   /** Use this client. When omitted, one is created once from `config` and kept for the lifetime of the provider. */
@@ -11,7 +12,7 @@ export type ApixaProviderProps = {
   config?: QueryClientConfig;
   /**
    * Who the cached data belongs to: a user id, or a tenant id with it. When it changes, the cache is cleared,
-   * running reads are cancelled, running mutations lose their callbacks and the tree below is mounted again,
+   * running reads and writes are aborted, mutations lose their callbacks and the tree below is mounted again,
    * so nothing of the previous identity is shown. The first value keeps what was hydrated. Pass it from the first render.
    */
   identity?: string | number | null;
@@ -22,11 +23,12 @@ export type ApixaProviderProps = {
 const sessions = new WeakMap<QueryClient, { identity: unknown; generation: number }>();
 
 /**
- * Empty a client for the next identity. Its running mutations cannot be stopped, but they lose their
- * callbacks, which would write the previous identity's rows, and an attempt that has not started (a
- * retry, a write queued offline) is refused instead of being sent with the next identity's token.
+ * Empty a client for the next identity. Its running writes are aborted, so Core never repeats one with
+ * the next identity's token. Its mutations lose their callbacks, which would write the previous
+ * identity's rows, and one that TanStack has yet to send (a retry, a write queued offline) is refused.
  */
 function endSession(client: QueryClient): void {
+  sessionEnd.get(client)?.abort();
   for (const mutation of client.getMutationCache().getAll())
     mutation.setOptions({
       mutationKey: mutation.options.mutationKey,
@@ -55,6 +57,7 @@ export function ApixaProvider(props: ApixaProviderProps) {
     }
     session = { identity, generation: session ? session.generation + 1 : 0 };
     sessions.set(resolved, session);
+    sessionEnd.set(resolved, new AbortController());
   }
   return (
     <QueryClientProvider client={resolved}>

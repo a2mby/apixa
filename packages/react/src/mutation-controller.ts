@@ -3,7 +3,7 @@ import { syncCacheAfterCreate, syncCacheAfterDelete, syncCacheAfterUpdate } from
 import { createResourceKeys } from "./keys.js";
 import { describeOperations } from "@apixa/internal-shared";
 import { withIdempotencyKey } from "./mutation-store.js";
-import { retries, withoutCoreRetry } from "./query-options.js";
+import { retries, withoutCoreRetry, withSession } from "./query-options.js";
 import type {
   AsyncFn,
   CreateResourceControllerConfig,
@@ -94,6 +94,7 @@ export function operationMutationOptions<
       let call: readonly unknown[] = args;
       if (info) {
         call = withIdempotencyKey(resource, operationName, info, args, executionKeys, context);
+        call = withSession(call, info, context?.client);
         if (retries(config.retry)) call = withoutCoreRetry(resource, info, call);
       }
       return run(...(call as TArgs)) as Promise<TData>;
