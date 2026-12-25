@@ -50,6 +50,12 @@ function endSession(client: QueryClient): void {
   void client.cancelQueries();
 }
 
+/** End the clients that left under another identity. */
+function endOthers(identity: unknown): void {
+  for (const other of left.map((ref) => ref.deref()))
+    if (other && !Object.is(sessions.get(other), identity)) endSession(other);
+}
+
 /**
  * Provides Apixa's cache to every Apixa hook below it. Optional: the hooks also work under
  * TanStack's own `QueryClientProvider`.
@@ -69,9 +75,7 @@ export function ApixaProvider(props: ApixaProviderProps) {
       generation++;
       endSession(previous.client);
     } else if (previous && previous.client !== resolved) leave(previous.client);
-    if (changed || !previous)
-      for (const other of left.map((ref) => ref.deref()))
-        if (other && !Object.is(sessions.get(other), identity)) endSession(other);
+    if (changed || !previous) endOthers(identity);
     if (sessions.has(resolved) && !Object.is(sessions.get(resolved), identity)) {
       if (previous?.client !== resolved) endSession(resolved);
       resolved.clear();
@@ -86,7 +90,11 @@ export function ApixaProvider(props: ApixaProviderProps) {
   }
   // A write outlives the tree. It ends when the next provider shows somebody else.
   useEffect(() => {
-    if (last.current) stay(last.current.client);
+    if (last.current) {
+      stay(last.current.client);
+      // A provider that this one replaced (another `key`) left after this one rendered.
+      endOthers(last.current.identity);
+    }
     return () => {
       if (last.current) leave(last.current.client);
     };

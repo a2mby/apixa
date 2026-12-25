@@ -2,7 +2,7 @@
 import { defineApi, isHttpError } from "@apixa/core";
 import { dehydrate as dehydrateTanStack, useMutation, useQuery } from "@tanstack/react-query";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createResourceKeys,
@@ -341,6 +341,20 @@ describe("ApixaProvider identity (F-056)", () => {
       render(ui("bob"));
       await expect(late({ id: "1", owner: "alice" })).rejects.toMatchObject({ name: "AbortError" });
       expect(sent).toHaveLength(0);
+    });
+
+    it("ends when a provider with another key and identity replaces the old one", async () => {
+      const { sent, state, ui, write, reply } = writer();
+      const keyed = (identity: string) => <Fragment key={identity}>{ui(identity)}</Fragment>;
+      const view = render(keyed("alice"));
+      const result = write();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      state.user = "bob";
+      view.rerender(keyed("bob"));
+      reply();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      await quiet();
+      expect(sent).toHaveLength(1);
     });
 
     it.each([true, false])(
