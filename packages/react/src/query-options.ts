@@ -277,9 +277,8 @@ export function runInSession(
   run: AsyncFn,
   values: readonly unknown[],
   info: OperationInfo | undefined,
-  client: object | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<unknown> {
-  const signal = client && sessionEnd.get(client)?.signal;
   if (!signal || !info) return run(...values);
   if (info.optionsIndex !== null)
     return run(...withOptions(values, info, { signal: bindSignal(values, info, signal) }));

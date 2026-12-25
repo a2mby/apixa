@@ -266,6 +266,91 @@ describe("ApixaProvider identity (F-056)", () => {
     },
   );
 
+  describe("a write that outlives its tree", () => {
+    function writer() {
+      const sent: string[] = [];
+      let reply!: () => void;
+      const state = { user: "alice" };
+      const api = defineApi<{ rows: Row }>()({
+        baseURL: "https://x.dev",
+        auth: { token: () => state.user, refresh: async () => state.user },
+        transport: createFakeTransport(async ({ headers }) => {
+          sent.push(headers.get("authorization") ?? "");
+          await new Promise<void>((done) => (reply = done));
+          return { status: 401 };
+        }),
+        resources: { rows: { path: "/rows" } },
+      });
+      let create!: (row: Row) => Promise<unknown>;
+      function Rows() {
+        create = useResourceMutation(api.rows, { queryKey: ["rows"] }).operations.create as never;
+        return null;
+      }
+      const ui = (identity: string, client?: ReturnType<typeof newClient>) => (
+        <ApixaProvider client={client} identity={identity}>
+          <Rows />
+        </ApixaProvider>
+      );
+      const write = () => {
+        const result = create({ id: "1", owner: state.user });
+        result.catch(() => {});
+        return result;
+      };
+      return { sent, state, ui, write, create: () => create, reply: () => reply() };
+    }
+    const quiet = () => new Promise((done) => setTimeout(done, 20));
+
+    it("ends when another identity mounts, and keeps running for the same one", async () => {
+      const { sent, state, ui, write, reply } = writer();
+      const first = render(ui("alice"));
+      const result = write();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      first.unmount();
+      const again = render(ui("alice"));
+      reply();
+      await waitFor(() => expect(sent).toHaveLength(2)); // refreshed and repeated for the same user
+      again.unmount();
+      state.user = "bob";
+      render(ui("bob"));
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      reply();
+      await quiet();
+      expect(sent).toEqual(["Bearer alice", "Bearer alice"]);
+    });
+
+    it("ends on a client that was swapped out before the identity changed", async () => {
+      const { sent, state, ui, write, reply } = writer();
+      const view = render(ui("alice", newClient()));
+      const result = write();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      view.rerender(ui("alice", newClient()));
+      state.user = "bob";
+      view.rerender(ui("bob", newClient()));
+      reply();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      await quiet();
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each([true, false])(
+      "a callback of the old tree sends nothing (same client: %s)",
+      async (same) => {
+        const { sent, state, ui, create } = writer();
+        const client = same ? newClient() : undefined;
+        const view = render(ui("alice", client));
+        const late = create();
+        state.user = "bob";
+        view.rerender(ui("bob", client));
+        await expect(late({ id: "1", owner: "alice" })).rejects.toMatchObject({
+          name: "AbortError",
+        });
+        expect(sent).toHaveLength(0);
+        create()({ id: "2", owner: "bob" }).catch(() => {});
+        await waitFor(() => expect(sent).toEqual(["Bearer bob"]));
+      },
+    );
+  });
+
   it("a new client for a new identity mounts the tree again and stops the old client's reads", async () => {
     const { api, state } = backend();
     const { tree } = app(api);

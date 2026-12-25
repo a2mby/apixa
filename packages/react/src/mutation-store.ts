@@ -16,7 +16,13 @@ import {
   isPlainObject,
   type OperationInfo,
 } from "@apixa/internal-shared";
-import { retries, runInSession, withOptions, withoutCoreRetry } from "./query-options.js";
+import {
+  retries,
+  runInSession,
+  sessionEnd,
+  withOptions,
+  withoutCoreRetry,
+} from "./query-options.js";
 import type { ResourceKeyFactory } from "./types.js";
 
 type AnyFn = (...args: unknown[]) => Promise<unknown>;
@@ -56,6 +62,8 @@ export class ResourceMutationStore {
   renderConfig: RuntimeMutationsConfig;
   /** Idempotency key per call, keyed by the call's variables (TanStack retries reuse them). */
   readonly #idempotencyKeys = new WeakMap<object, string>();
+  /** The identity this tree was mounted for: a callback it left behind must not write for the next one. */
+  readonly #ended: AbortSignal | undefined;
 
   constructor(
     readonly client: QueryClient,
@@ -64,6 +72,7 @@ export class ResourceMutationStore {
     config: RuntimeMutationsConfig,
   ) {
     this.table = describeOperations(resource);
+    this.#ended = sessionEnd.get(client)?.signal;
     this.#config = validateConfig(this.table, config);
     this.renderConfig = this.#config;
   }
@@ -162,7 +171,7 @@ export class ResourceMutationStore {
     const targets = optimistic ? optimisticTargets(name, optimistic, keys) : undefined;
     const idempotencyKeys = this.#idempotencyKeys;
     const owner = this.resource;
-    const client = this.client;
+    const ended = this.#ended;
 
     const options: MutationObserverOptions<unknown, Error, unknown[], unknown> = {
       ...native,
@@ -177,7 +186,7 @@ export class ResourceMutationStore {
           run,
           retries(retry) ? withoutCoreRetry(owner, info, call) : call,
           info,
-          client,
+          ended,
         );
       },
       onSuccess: async (data, args, onMutateResult, context) => {

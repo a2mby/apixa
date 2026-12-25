@@ -1,7 +1,7 @@
 "use client";
 
 import { QueryClientProvider } from "@tanstack/react-query";
-import { Fragment, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { QueryClient, type QueryClientConfig } from "./query-client.js";
 import { sessionEnd } from "./query-options.js";
 
@@ -22,14 +22,22 @@ export type ApixaProviderProps = {
 /** The identity a client's cache was filled for. By client: a provider that mounts again must see it. */
 const sessions = new WeakMap<QueryClient, unknown>();
 
+/** Clients that no provider shows any more while a write of theirs still runs. Only a browser fills it. */
+const left = new Set<QueryClient>();
+function leave(client: QueryClient): void {
+  for (const other of left) if (other.isMutating() === 0) left.delete(other);
+  if (client.isMutating() > 0) left.add(client);
+}
+
 /**
  * Stop the work of an identity that ended: Core would repeat a request with the next identity's token.
- * Running requests are aborted. Mutations lose their callbacks, which would write the old rows, and one
- * that TanStack has yet to send (a retry, a write queued offline) is refused.
+ * Running requests are aborted, and so is a call that the old tree still makes. Mutations lose their
+ * callbacks, which would write the old rows, and one that TanStack has yet to send (a retry, a write
+ * queued offline) is refused.
  */
 function endSession(client: QueryClient): void {
+  left.delete(client);
   sessionEnd.get(client)?.abort();
-  sessionEnd.set(client, new AbortController());
   for (const mutation of client.getMutationCache().getAll())
     mutation.setOptions({
       mutationKey: mutation.options.mutationKey,
@@ -57,7 +65,9 @@ export function ApixaProvider(props: ApixaProviderProps) {
     if (changed) {
       generation++;
       endSession(previous.client);
-    }
+    } else if (previous && previous.client !== resolved) leave(previous.client);
+    if (changed || !previous)
+      for (const other of left) if (!Object.is(sessions.get(other), identity)) endSession(other);
     if (sessions.has(resolved) && !Object.is(sessions.get(resolved), identity)) {
       if (previous?.client !== resolved) endSession(resolved);
       resolved.clear();
@@ -65,9 +75,18 @@ export function ApixaProvider(props: ApixaProviderProps) {
       if (!client) resolved = owned.current = new QueryClient(config);
     }
     sessions.set(resolved, identity);
-    if (!sessionEnd.has(resolved)) sessionEnd.set(resolved, new AbortController());
+    left.delete(resolved);
+    if (sessionEnd.get(resolved)?.signal.aborted !== false)
+      sessionEnd.set(resolved, new AbortController());
     last.current = { client: resolved, identity, generation };
   }
+  // A write outlives the tree. It ends when the next provider shows somebody else.
+  useEffect(() => {
+    if (last.current) left.delete(last.current.client);
+    return () => {
+      if (last.current) leave(last.current.client);
+    };
+  }, []);
   return (
     <QueryClientProvider client={resolved}>
       <Fragment key={generation}>{children}</Fragment>
