@@ -109,6 +109,7 @@ import {
   decideRetry,
   delay,
   failedByStatus,
+  MAX_TIMER,
   parseRetryAfter,
   resolveRetryConfig,
   resolveTimeout,
@@ -527,7 +528,7 @@ function createCallSignal(
     };
     const remaining = deadline - Date.now();
     if (remaining <= 0) expire();
-    else timer = setTimeout(expire, remaining);
+    else timer = setTimeout(expire, Math.min(remaining, MAX_TIMER));
   }
   return {
     signal: controller.signal,
@@ -648,10 +649,13 @@ function createAttemptSignal(parent: AbortSignal, ms: number | undefined) {
   const onAbort = () => controller.abort(parent.reason);
   if (parent.aborted) onAbort();
   else parent.addEventListener("abort", onAbort, { once: true });
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort(new TimeoutError(`Attempt timed out after ${ms}ms`));
-  }, ms);
+  const timer = setTimeout(
+    () => {
+      timedOut = true;
+      controller.abort(new TimeoutError(`Attempt timed out after ${ms}ms`));
+    },
+    Math.min(ms, MAX_TIMER),
+  );
   return {
     signal: controller.signal,
     timedOut: () => timedOut,
@@ -928,13 +932,23 @@ export async function runOperation(
     let callerQuery: QueryParams | undefined = call.schemaValidated
       ? call.query
       : (call.query ?? options.query);
+    const at = (phase: "body" | "query") => ({
+      resource: resource.name,
+      operation: op.name,
+      phase,
+    });
+    const checkBody = (body: unknown) =>
+      waitForSignal(
+        op.schema?.body
+          ? validateAsync(op.schema.body, body, at("body"))
+          : Promise.resolve(
+              op.inputSchema && op.inputMode
+                ? applyEntitySchema(body, op.inputSchema, op.inputMode, at("body"), false)
+                : body,
+            ),
+        signal,
+      );
     if ((op.schema || op.inputSchema) && !call.schemaValidated) {
-      const at = (phase: "body" | "query") => ({
-        resource: resource.name,
-        operation: op.name,
-        phase,
-      });
-      let body = call.body;
       if (op.schema?.query) {
         callerQuery = prepareQuery(
           op.schema.query,
@@ -943,14 +957,7 @@ export async function runOperation(
           paginationConfig ? controlQueryKeys(paginationConfig) : undefined,
         );
       }
-      if (op.schema?.body) {
-        body = await waitForSignal(validateAsync(op.schema.body, body, at("body")), signal);
-      } else if (op.inputSchema && op.inputMode) {
-        body = await waitForSignal(
-          applyEntitySchema(body, op.inputSchema, op.inputMode, at("body"), false),
-          signal,
-        );
-      }
+      const body = await checkBody(call.body);
       call = { ...call, query: callerQuery, body, schemaValidated: true };
     }
     const appCallerQuery = callerQuery;
@@ -1069,20 +1076,13 @@ export async function runOperation(
         );
       }
       if (
-        op.schema?.body &&
+        (op.schema?.body || client.next) &&
         (call.hasBody ?? op.hasBody) &&
         !call.preserveBody &&
         (request.body !== bodyBeforeMiddleware || !bodyUnchanged())
       ) {
         // A replaced body is the effective logical input: it must satisfy the same schema.
-        request.body = await waitForSignal(
-          validateAsync(op.schema.body, request.body, {
-            resource: resource.name,
-            operation: op.name,
-            phase: "body",
-          }),
-          signal,
-        );
+        request.body = await checkBody(request.body);
       }
     }
 
@@ -1168,11 +1168,7 @@ export async function runOperation(
         const parsed = prepareQuery(
           op.schema.query,
           logical as QueryParams,
-          {
-            resource: resource.name,
-            operation: op.name,
-            phase: "query",
-          },
+          at("query"),
           paginationConfig ? controlQueryKeys(paginationConfig) : undefined,
         );
         const transformedApp = transformQuery(parsed as QueryParams, op.queryTransform) ?? {};

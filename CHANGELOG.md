@@ -33,6 +33,10 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **A failed presigned response no longer exposes schema issues**, which can quote its body.
 - **`apixa generate -b laravel` and `-b fastapi` write code that parses** when the contract has status ranges, which
   `apixa export` writes by default, or, for Laravel, two statuses with the same body.
+- **A failed response that is labelled JSON but is not keeps its status.** It was a `ParseError` without the status, so a
+  proxy's `502` page was not retried, a `401` did not refresh the token and `exists()` failed on a `404`. It is now the
+  `HttpError` with the text as `data`.
+- **A timeout longer than about 24.8 days no longer fails at once.** Timers overflow above 2^31 - 1 ms.
 - **A generated `POST`, `PUT` or `PATCH` without a request body has `hasBody: false`.** The client asked for a body it never sent.
 
 ### Added (ADR 014, R2)

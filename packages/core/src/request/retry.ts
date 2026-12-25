@@ -217,6 +217,9 @@ export function computeBackoffMs(
   return capped;
 }
 
+/** The longest delay a timer keeps (about 24.8 days): a longer one overflows and fires at once. */
+export const MAX_TIMER = 2 ** 31 - 1;
+
 /** Resolves after `ms`, or rejects with the signal's reason as soon as it aborts (no leaked timers). */
 export function delay(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {

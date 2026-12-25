@@ -289,3 +289,29 @@ it('schema.response on a resource warns once in edition "next" only', () => {
   expect(warn.mock.calls[0]![0]).toContain("schema.entity");
   warn.mockRestore();
 });
+
+describe('edition "next": schema.input after request middleware', () => {
+  const client = (edition: { edition?: "next" }) => {
+    const { transport, calls } = answering({ body: { id: 1, name: "a" } });
+    const api = defineApi({
+      baseURL,
+      transport,
+      ...edition,
+      middleware: { onRequest: [(request) => ({ ...request, body: { name: 5 } })] },
+      resources: { users: { path: "/users", schema: { input: z.object({ name: z.string() }) } } },
+    });
+    return {
+      create: () => (api.users.create as (body: object) => Promise<unknown>)({ name: "a" }),
+      calls,
+    };
+  };
+
+  it("checks the body that a hook put in place, as schema.body does", async () => {
+    const next = client({ edition: "next" });
+    await expect(next.create()).rejects.toMatchObject({ phase: "body" });
+    expect(next.calls()).toBe(0);
+    const before = client({});
+    await before.create();
+    expect(before.calls()).toBe(1);
+  });
+});

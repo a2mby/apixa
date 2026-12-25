@@ -259,4 +259,24 @@ describe("timeout and cancellation (one budget for the whole logical call)", () 
     await api.users.getAll({ signal: controller.signal });
     expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
   });
+
+  it("waits for a timeout longer than a timer can hold", async () => {
+    vi.useFakeTimers();
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    const api = defineApi({
+      baseURL: "https://x.dev",
+      timeout: { total: 3_000_000_000, perAttempt: 2_900_000_000 },
+      transport: hanging,
+      resources,
+    });
+    const controller = new AbortController();
+    const settled = api.users.getAll({ signal: controller.signal }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(1000);
+    // A longer delay overflows to 1 ms in browsers and Node: the call would fail at once.
+    const delays = timers.mock.calls.map(([, ms]) => ms);
+    expect(delays).toHaveLength(2);
+    expect(delays.every((ms) => ms! <= 2 ** 31 - 1)).toBe(true);
+    controller.abort();
+    expect(await settled).toBeInstanceOf(AbortError);
+  });
 });
