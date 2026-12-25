@@ -273,14 +273,19 @@ export const sessionEnd = new WeakMap<object, AbortController>();
  * Tie a write to the identity that started it. Otherwise Core could repeat it after a `401` or `503`
  * with the token of the next user.
  */
-export function withSession(
+export function runInSession(
+  run: AsyncFn,
   values: readonly unknown[],
-  info: OperationInfo,
+  info: OperationInfo | undefined,
   client: object | undefined,
-): readonly unknown[] {
+): Promise<unknown> {
   const signal = client && sessionEnd.get(client)?.signal;
-  if (!signal || info.optionsIndex === null) return values;
-  return withOptions(values, info, { signal: bindSignal(values, info, signal) });
+  if (!signal || !info) return run(...values);
+  if (info.optionsIndex !== null)
+    return run(...withOptions(values, info, { signal: bindSignal(values, info, signal) }));
+  const bind = Reflect.get(run, Symbol.for("apixa.bind")) as
+    ((signal: AbortSignal) => AsyncFn) | undefined;
+  return (bind?.(signal) ?? run)(...values);
 }
 
 /** Does this TanStack `retry` setting send a failed request again? */

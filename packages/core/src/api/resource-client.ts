@@ -959,7 +959,7 @@ function functionOperation(
     ...prepareFiles(client.capabilities, def, undefined, layers.requestTransform?.keys),
     ...(resourceError ? { errorSchema: resourceError } : {}),
   };
-  const ctx: OperationFnContext = {
+  const context = (ended?: AbortSignal): OperationFnContext => ({
     transfer: <T, F extends boolean = false>(
       config: import("../types/advanced-transfer.js").AdvancedTransferConfig<T>,
       body: unknown,
@@ -971,7 +971,7 @@ function functionOperation(
         client,
         runtime,
         { ...base, transfer: config, hasBody: true, method: "POST" },
-        { body, options },
+        { body, options, ended },
       ) as Promise<F extends true ? import("../types/transport.js").ApiResponse<T> : T>;
     },
     resource: runtime.name,
@@ -1016,8 +1016,17 @@ function functionOperation(
         hasBody: init.body !== undefined,
         routed: true,
         options,
+        ended,
       }) as Promise<T>;
     },
-  };
-  return (...args) => Promise.resolve().then(() => fn(ctx, ...args));
+  });
+  const start =
+    (ctx: OperationFnContext): Fn =>
+    (...args) =>
+      Promise.resolve().then(() => fn(ctx, ...args));
+  // Core does not own these arguments, so the hooks tie the requests to a signal through a
+  // registered symbol. Like `apixa.resource`, it is not a public export.
+  return Object.defineProperty(start(context()), Symbol.for("apixa.bind"), {
+    value: (ended: AbortSignal) => start(context(ended)),
+  });
 }

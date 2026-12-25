@@ -217,7 +217,17 @@ describe("ApixaProvider identity (F-056)", () => {
           await new Promise<void>((done) => (reply = done));
           return { status };
         }),
-        resources: { rows: { path: "/rows" } },
+        resources: {
+          rows: {
+            path: "/rows",
+            operations: {
+              save: {
+                kind: "write",
+                run: (ctx, body: object) => ctx.request({ method: "POST", path: "/save", body }),
+              },
+            },
+          },
+        },
       });
       const keys = createResourceKeys({ queryKey: ["rows"] });
       const calls: ((row: Partial<Row>) => Promise<unknown>)[] = [];
@@ -228,19 +238,22 @@ describe("ApixaProvider identity (F-056)", () => {
         );
         calls[0] = (row) => own.operations.create(row as never);
         calls[1] = (row) => plain.mutateAsync([row] as never);
+        calls[2] = (row) => own.operations.save(row);
         return null;
       }
+      // The last write also changes to a client of its own, as the guide suggests.
+      const own = [newClient(), newClient()];
       const ui = (identity: string) => (
-        <ApixaProvider identity={identity}>
+        <ApixaProvider client={own[["alice3", "bob3"].indexOf(identity)]} identity={identity}>
           <Rows />
         </ApixaProvider>
       );
       const view = render(ui(user));
-      for (const index of [0, 1]) {
+      for (const index of [0, 1, 2, 3]) {
         user = `alice${index}`;
         view.rerender(ui(user));
         sent.length = 0;
-        const write = calls[index]!({ owner: user });
+        const write = calls[index % 3]!({ owner: user });
         write.catch(() => {});
         await waitFor(() => expect(sent).toEqual([`Bearer ${user}`]));
         user = `bob${index}`;
@@ -252,6 +265,27 @@ describe("ApixaProvider identity (F-056)", () => {
       }
     },
   );
+
+  it("a new client for a new identity mounts the tree again and stops the old client's reads", async () => {
+    const { api, state } = backend();
+    const { tree } = app(api);
+    const [first, second] = [newClient(), newClient()];
+    const ui = (client: typeof first, identity: string) => (
+      <ApixaProvider client={client} identity={identity}>
+        {tree}
+      </ApixaProvider>
+    );
+    const view = render(ui(first, "alice"));
+    await screen.findByText("alice:");
+    act(() => screen.getByRole("button").click());
+    await screen.findByText("alice:draft");
+    state.user = "bob";
+    view.rerender(ui(second, "bob"));
+    await screen.findByText("bob:");
+    // The first client was not emptied: it still belongs to alice alone.
+    expect(JSON.stringify(dehydrateTanStack(first))).toContain("alice");
+    expect(JSON.stringify(dehydrateTanStack(first))).not.toContain("bob");
+  });
 
   it("a mutation of the previous user cannot write into the next user's own client", () => {
     const { api } = backend();

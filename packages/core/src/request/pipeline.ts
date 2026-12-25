@@ -277,6 +277,8 @@ export interface CallInput {
   preserveBody?: boolean;
   /** Internal: protocol writes only expose safe, explicit middleware replay. */
   replayAllowed?: boolean;
+  /** Aborts the requests of a function operation beside their own signals (the `apixa.bind` symbol). */
+  ended?: AbortSignal;
   /** The key chosen for this logical call; a replay reuses it. */
   idempotencyKey?: string;
   /**
@@ -503,16 +505,16 @@ function failFromSignal(
 /** One controller per logical call: overall timeout + caller signal, cleaned up in `finally`. */
 function createCallSignal(
   timeout: number | undefined,
-  external: AbortSignal | undefined,
+  external: readonly (AbortSignal | undefined)[],
   deadline: number | undefined,
 ) {
   const controller = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const onAbort = () => controller.abort(external!.reason);
-  if (external) {
-    if (external.aborted) controller.abort(external.reason);
-    else external.addEventListener("abort", onAbort, { once: true });
+  const onAbort = (event: Event) => controller.abort((event.target as AbortSignal).reason);
+  for (const signal of external) {
+    if (signal?.aborted) controller.abort(signal.reason);
+    else signal?.addEventListener("abort", onAbort, { once: true });
   }
   if (deadline !== undefined && !controller.signal.aborted) {
     const expire = () => {
@@ -532,7 +534,7 @@ function createCallSignal(
     timedOut: () => timedOut,
     cleanup: () => {
       if (timer) clearTimeout(timer);
-      external?.removeEventListener("abort", onAbort);
+      for (const signal of external) signal?.removeEventListener("abort", onAbort);
     },
   };
 }
@@ -755,7 +757,11 @@ export async function runOperation(
     throw new ConfigError(`${label}: onTransfer must be a function.`);
   }
   const session: TransferSession = { observer };
-  const { signal, timedOut, cleanup } = createCallSignal(totalTimeout, options.signal, deadline);
+  const { signal, timedOut, cleanup } = createCallSignal(
+    totalTimeout,
+    [options.signal, call.ended],
+    deadline,
+  );
   let ownsCleanup = false;
   let boundStream: ReadableStream<Uint8Array> | undefined;
   /**

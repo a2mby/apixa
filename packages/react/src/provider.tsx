@@ -20,22 +20,23 @@ export type ApixaProviderProps = {
 };
 
 /** The identity a client's cache was filled for. By client: a provider that mounts again must see it. */
-const sessions = new WeakMap<QueryClient, { identity: unknown; generation: number }>();
+const sessions = new WeakMap<QueryClient, unknown>();
 
 /**
- * Empty a client for the next identity. Its running writes are aborted, so Core never repeats one with
- * the next identity's token. Its mutations lose their callbacks, which would write the previous
- * identity's rows, and one that TanStack has yet to send (a retry, a write queued offline) is refused.
+ * Stop the work of an identity that ended: Core would repeat a request with the next identity's token.
+ * Running requests are aborted. Mutations lose their callbacks, which would write the old rows, and one
+ * that TanStack has yet to send (a retry, a write queued offline) is refused.
  */
 function endSession(client: QueryClient): void {
   sessionEnd.get(client)?.abort();
+  sessionEnd.set(client, new AbortController());
   for (const mutation of client.getMutationCache().getAll())
     mutation.setOptions({
       mutationKey: mutation.options.mutationKey,
       mutationFn: () =>
         Promise.reject(new Error("The identity changed before this mutation was sent.")),
     });
-  client.clear();
+  void client.cancelQueries();
 }
 
 /**
@@ -45,23 +46,31 @@ function endSession(client: QueryClient): void {
 export function ApixaProvider(props: ApixaProviderProps) {
   const { client, config, identity, children } = props;
   const owned = useRef<QueryClient | null>(null);
+  const last = useRef<{ client: QueryClient; identity: unknown; generation: number }>(null);
   if (!client && owned.current === null) owned.current = new QueryClient(config);
   let resolved = client ?? (owned.current as QueryClient);
-  let session = sessions.get(resolved);
+  let generation = last.current?.generation ?? 0;
   // Done while rendering, because an effect would run after the children showed the old data once.
-  if ("identity" in props && (!session || !Object.is(session.identity, identity))) {
-    if (session) {
-      endSession(resolved);
+  if ("identity" in props) {
+    const previous = last.current;
+    const changed = previous !== null && !Object.is(previous.identity, identity);
+    if (changed) {
+      generation++;
+      endSession(previous.client);
+    }
+    if (sessions.has(resolved) && !Object.is(sessions.get(resolved), identity)) {
+      if (previous?.client !== resolved) endSession(resolved);
+      resolved.clear();
       // Code that kept the old client (after an awaited mutation) then writes to a client nobody reads.
       if (!client) resolved = owned.current = new QueryClient(config);
     }
-    session = { identity, generation: session ? session.generation + 1 : 0 };
-    sessions.set(resolved, session);
-    sessionEnd.set(resolved, new AbortController());
+    sessions.set(resolved, identity);
+    if (!sessionEnd.has(resolved)) sessionEnd.set(resolved, new AbortController());
+    last.current = { client: resolved, identity, generation };
   }
   return (
     <QueryClientProvider client={resolved}>
-      <Fragment key={session?.generation ?? 0}>{children}</Fragment>
+      <Fragment key={generation}>{children}</Fragment>
     </QueryClientProvider>
   );
 }
