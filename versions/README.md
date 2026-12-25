@@ -20,7 +20,9 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 ## Current
 
-**[v3.9.0](./v3.9.0/)** — ADR 014 R2: all Tier 2 options (auth refresh, retry safety, read-only `POST`, response limits, identity and sensitive queries, schemas and wire formats), `apixa/lite` with plugins, `apixa/contract` and `apixa doctor`; implemented in one pull request; owner approval pending; not released, and no npm release before v4 is implemented and audited (owner).
+**[v3.10.0](./v3.10.0/)** — ADR 014 R3 (`edition: "next"`), a review of R2, contract views and an audit of every package; implemented in one pull request; owner approval pending; not released. The number is the next free one, not a release decision.
+
+Previous: [v3.9.0](./v3.9.0/) — ADR 014 R2: all Tier 2 options (auth refresh, retry safety, read-only `POST`, response limits, identity and sensitive queries, schemas and wire formats), `apixa/lite` with plugins, `apixa/contract` and `apixa doctor`; implemented in one pull request; merged; owner approval pending; not released, and no npm release before v4 is implemented and audited (owner).
 
 Previous: [v3.8.0](./v3.8.0/) — contract correctness: the reader and generator behind `apixa validate` and `apixa generate` follow every rule of the approved specification (all 23 gaps closed), and gates G-1, G-2 and G-3 run in CI; G-1 to G-6 are met; owner approval of the specification changes, public API and packaging recorded 2026-12-24; not released.
 
@@ -47,7 +49,8 @@ an unchecked frozen box is not inferred as passed.
 
 | Version | Status                                                                                                          | Topic                                                     |
 | ------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| v3.9.0  | All groups implemented in one pull request; owner approval pending; not released                                | ADR 014 R2: additive options, lite entry, doctor          |
+| v3.10.0 | All batches implemented in one pull request; owner approval pending; not released                               | ADR 014 R3, contract views and an audit before v4         |
+| v3.9.0  | Merged; owner approval pending; not released                                                                    | ADR 014 R2: additive options, lite entry, doctor          |
 | v3.8.0  | All six steps implemented in one pull request; G-1 to G-6 met; owner approval recorded 2026-12-24; not released | Contract correctness and production readiness             |
 | v3.7.0  | All five steps implemented in one pull request; G-5 met; not released                                           | Public `validate` and `generate`, backend generators, G-5 |
 | v3.6.0  | Started; all five steps implemented, milestone boxes met; owner sign-off not inferred; not released             | ADR 014 R1: safe consistency fixes                        |

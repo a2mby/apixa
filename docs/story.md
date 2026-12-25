@@ -2,6 +2,14 @@
 
 Project log. Newest entry first. Links and paths inside an entry stay as they were written, including paths that have since moved. Current guides are in [docs/README.md](./README.md).
 
+## 2026-12-25 — v3.10.0: `edition: "next"`, and an audit before v4
+
+ADR 014 R3 is one switch, `edition: "next"`, and it changes nothing for a client that does not set it: the 20 field-test systems pass unchanged. With it, 265 of 267 checks pass, and the other two assert the old behaviour. It is not the default; that is the owner's decision for v4.
+
+The review of R2 found the most serious defects in the change of user. A write that Core or TanStack Query repeated after the switch could go out with the next user's token. Closing that took several rounds, because a retry, a function operation, a replaced client, an unmounted tree and a kept callback each reach the network by another way. The audit then found that a failed response labelled JSON that is not JSON lost its status, so a proxy's `502` page was never retried.
+
+`readOnly` and `writeOnly` now give a contract two views, as the owner had approved (Q-6), and `apixa export` names what it cannot describe. All validation errors (ADR 013) still wait for the owner. `apixa/lite` is 41.4 KB; under 20 KB is not reachable with one engine, and [`versions/v3.10.0/`](../versions/v3.10.0/) proposes 42 KB as its ceiling.
+
 ## 2026-12-24 — v3.9.0: ADR 014 R2, every Tier 2 finding in one pull request
 
 The owner asked for all of R2 in one coordinated cycle (#231), and decided that nothing is published to npm until Apixa v4 is implemented and independently audited. The 33 Tier 2 findings are closed, each with a test that names it.
