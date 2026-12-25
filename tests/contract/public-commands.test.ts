@@ -362,15 +362,40 @@ describe("apixa generate -b <backend>", () => {
   });
 
   it.each([
-    ["laravel", "php-laravel 7.28.0 writes a status range such as 2XX into a PHP identifier"],
-    [
-      "fastapi",
-      "python-fastapi 7.28.0 writes a status range such as 2XX into a Python dictionary key",
-    ],
-  ])("-b %s warns about status ranges when the contract has one", async (backend, message) => {
+    ["laravel", "php-laravel"],
+    ["fastapi", "python-fastapi"],
+  ])("-b %s gets the first status of a range, and says so", async (backend, generator) => {
     const ranged = world({ "edge.json": fixture("edge") });
     expect(await runGenerateCommand(["edge.json", "-b", backend], ranged.io)).toBe(0);
-    expect(ranged.err).toContain(message);
+    const input = `generated/edge.${backend}.openapi.json`;
+    expect(ranged.err).toContain(
+      `${generator} cannot read all of this contract, so it gets ${input}`,
+    );
+    expect(ranged.err).toContain("each status range as its first status");
+    expect(ranged.ran[1]).toContain(input);
+    const statuses = (path: string) =>
+      Object.values(JSON.parse(ranged.written.get(path)!).paths as Record<string, object>)
+        .flatMap((item) => Object.values(item))
+        .flatMap((operation) => Object.keys(operation?.responses ?? {}));
+    expect(statuses(input).filter((s) => s.endsWith("XX"))).toEqual([]);
+    expect(statuses(input)).toContain("200");
+    // The document other tools read, and the client, keep the range.
+    expect(statuses("generated/edge.openapi.json")).toContain("2XX");
+  });
+
+  it("-b laravel gets one status for a body that several share: PHP refuses a repeated return type", async () => {
+    const contract = JSON.parse(fixture("store"));
+    const operation = contract.paths["/users/{id}"].get;
+    operation.responses["410"] = structuredClone(operation.responses["404"]);
+    const w = world({ "store.json": JSON.stringify(contract) });
+    expect(await runGenerateCommand(["store.json", "-b", "laravel"], w.io)).toBe(0);
+    expect(w.err).toContain(`${operation.operationId}: 410 left out, its body is that of 404`);
+    const document = JSON.parse(w.written.get("generated/store.laravel.openapi.json")!);
+    const statuses = Object.keys(document.paths["/users/{id}"].get.responses);
+    expect(statuses).toContain("404");
+    expect(statuses).not.toContain("410");
+    expect(await runGenerateCommand(["store.json", "-b", "fastapi"], w.io)).toBe(0);
+    expect(w.ran.at(-1)).toContain("generated/store.openapi.json");
   });
 
   it("does not warn about status ranges for exact statuses or for express", async () => {

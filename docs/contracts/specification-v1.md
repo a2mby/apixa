@@ -477,7 +477,7 @@ pagination:
 | comma, pipe, space, deep-object serialization | repeated keys only (**PAR-15**)                                                                                                                                 |
 | several request or response media types       | one JSON entry (**BOD-1**, **RSP-4**)                                                                                                                           |
 | multipart and files                           | hand-written `fileFields` (**BOD-2**)                                                                                                                           |
-| `readOnly` and `writeOnly`                    | rejected today (**SCH-20** in schema-reference, superseded by ADR 010: request and response views are planned)                                                  |
+| `readOnly` and `writeOnly`                    | request and response views; an ambiguous one is rejected (**SCH-20** in schema-reference)                                                                       |
 | response headers                              | documentation only (**RSP-7**)                                                                                                                                  |
 | pagination and envelope                       | metadata only (**XA-22**, **XA-27**)                                                                                                                            |
 | authentication                                | described, never performed (**SEC-2**)                                                                                                                          |

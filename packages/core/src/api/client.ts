@@ -94,6 +94,7 @@ export function buildClient(
       version: 1 as const,
       baseURL: base.origin ? `${base.origin}${base.path}` : base.raw,
       ...(runtime.next ? { edition: "next" as const } : {}),
+      ...(config.auth ? { auth: true as const } : {}),
       queryArrayFormat: runtime.queryArrayFormat,
       resources: Object.freeze(described),
     }),

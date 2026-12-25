@@ -88,12 +88,11 @@ What the gate found, and what it does not yet pass:
   and validators are identical with and without them, and carries them in the `contractExtensions` and `contractDialects`
   sidecar by JSON Pointer. A wrong dialect, a `$schema` in a subschema, an extension beside a `$ref` and `x-apixa-...`
   are still refused.
-- **A limit of a generator, pinned.** OpenAPI Generator 7.28.0 `php-laravel` writes a status range (`2XX`, `4XX`) into a
-  PHP identifier, and the file does not parse. Apixa exports `2XX` as the success status unless the overlay says
-  otherwise (`operations.<resource>.<operation>.status`), so give concrete statuses to a document you generate PHP
-  Laravel stubs from. The Python and PHP clients read ranges. The `python-fastapi` server generator (`apixa generate -b
-fastapi`, v3.7.0) has the same limit: `2XX` becomes a bare Python dictionary key and the module does not compile. It
-  is pinned the same way, and `apixa generate` warns for both before running the generator. The FastAPI generator also
+- **Limits of the server generators.** OpenAPI Generator 7.28.0 writes a status range (`2XX`, `4XX`) into a PHP identifier
+  (`php-laravel`) or a bare Python dictionary key (`python-fastapi`), and the file does not parse. `php-laravel` also repeats
+  a class in a return type when two statuses of an operation have the same body. `apixa generate -b` gives these two a
+  document without them and says what it changed; the gate checks that the code then compiles. The raw `php-laravel` run on
+  ranges stays pinned as an expected failure. The Python and PHP clients read ranges. The FastAPI generator also
   notes that a map of undefined type becomes `typing.Any`; the gate allows that line.
 - **Generator warnings.** The generator prints an "OpenAPI 3.1 support is still in beta" notice for every document and, for the Python
   generator, a note about anonymous inline schemas. The gate allows those two lines and fails on any other warning.

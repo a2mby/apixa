@@ -15,6 +15,12 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **`schema.entity` on a resource** is the new name of `schema.response` there. The old name keeps working (F-011).
 - **`verify: false` on `getBy` and `findFirst`** accepts a row that the edition would report as not matching.
 - **`apixa doctor` reports the edition** of each client.
+- **`readOnly` and `writeOnly` in a contract** give a request and a response view (ADR 010, Q-6). `User` keeps its name for the
+  response and `UserRequest` is generated for the request. An ambiguous view is refused (`APX081`).
+- **`apixa export` reports what it used to drop:** multipart bodies (`APX315`), custom query serialization (`APX303`), lookup
+  builtins with their own path (`APX311`), presigned operations and advanced transfers (`APX318`), and `auth` or `headers`
+  that the document does not state (`APX319`, a warning). `readOnly` and `writeOnly` in a runtime schema are now left out with
+  a warning instead of refused.
 
 ### Fixed (after R2)
 
@@ -25,6 +31,9 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **Mutation options retried by TanStack Query keep one idempotency key.** `operationMutationOptions` and
   `createResourceMutationController` sent a new key with each attempt.
 - **A failed presigned response no longer exposes schema issues**, which can quote its body.
+- **`apixa generate -b laravel` and `-b fastapi` write code that parses** when the contract has status ranges, which
+  `apixa export` writes by default, or, for Laravel, two statuses with the same body.
+- **A generated `POST`, `PUT` or `PATCH` without a request body has `hasBody: false`.** The client asked for a body it never sent.
 
 ### Added (ADR 014, R2)
 

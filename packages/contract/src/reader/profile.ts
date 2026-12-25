@@ -18,11 +18,13 @@ import {
   listOperations,
   resolveObjectRef,
   resolvePointer,
+  walkSchema,
 } from "./checks.js";
 import type { Diagnostic } from "../diagnostics.js";
 import { pointerFromDisplay } from "./pointer.js";
 import { DIALECT_IDS, splitContract } from "./extensions.js";
 import { typingProblems } from "./typing.js";
+import { viewNameClashes, viewProblems } from "./views.js";
 
 type Obj = Record<string, any>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -94,10 +96,7 @@ export const PROFILE_RULES = {
   APX072: ["warning", "resource declared in x-apixa.resources but used by no operation"],
   APX073: ["error", "x-apixa.profile is missing or is not a supported semantic version (1.x.y)"],
   APX080: ["error", "unsupported JSON Schema dialect ($schema)"],
-  APX081: [
-    "error",
-    "readOnly / writeOnly are not supported (one schema serves request and response)",
-  ],
+  APX081: ["error", "the request or response view of a readOnly / writeOnly schema is ambiguous"],
   APX082: ["error", "unknown `format` (Ajv strict mode would crash)"],
   APX083: ["error", "`pattern` is invalid, too long or looks catastrophic (ReDoS heuristic)"],
   APX084: [
@@ -319,40 +318,6 @@ export function patternProblem(pattern: string): string | undefined {
   return undefined;
 }
 
-const SCHEMA_SUBSCHEMA_KEYS = [
-  "items",
-  "additionalProperties",
-  "propertyNames",
-  "unevaluatedProperties",
-  "unevaluatedItems",
-  "contains",
-  "not",
-  "if",
-  "then",
-  "else",
-  "contentSchema",
-];
-const SCHEMA_ARRAY_KEYS = ["allOf", "anyOf", "oneOf", "prefixItems"];
-const SCHEMA_MAP_KEYS = ["properties", "patternProperties", "$defs", "dependentSchemas"];
-
-/** Visit a schema and every subschema (not data keywords). */
-export function walkSchema(
-  schema: unknown,
-  at: string,
-  visit: (schema: Obj, at: string) => void,
-): void {
-  if (!isObj(schema)) return;
-  visit(schema, at);
-  for (const k of SCHEMA_SUBSCHEMA_KEYS) walkSchema(schema[k], `${at}.${k}`, visit);
-  for (const k of SCHEMA_ARRAY_KEYS)
-    if (Array.isArray(schema[k]))
-      schema[k].forEach((x: unknown, i: number) => walkSchema(x, `${at}.${k}[${i}]`, visit));
-  for (const k of SCHEMA_MAP_KEYS)
-    if (isObj(schema[k]))
-      for (const [name, sub] of Object.entries(schema[k]))
-        walkSchema(sub, `${at}.${k}.${name}`, visit);
-}
-
 /** The Core operation name (OPS-13): the builtin, else the mangled `name`, else the mangled `operationId`. */
 export const operationName = (hint: Obj | undefined, operationId: string): string =>
   hint?.builtin ?? mangle(hint?.name ?? operationId) ?? operationId;
@@ -532,14 +497,8 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
   const checkSchema = (schema: unknown, at: string) => {
     checkSchemaRefs(schema, at);
     typingProblems(schema, at, (where, message) => report("APX085", where, message));
+    viewProblems(doc, schema, at, (where, message) => report("APX081", where, message));
     walkSchema(schema, at, (s, where) => {
-      for (const k of ["readOnly", "writeOnly"] as const)
-        if (s[k] !== undefined)
-          report(
-            "APX081",
-            `${where}.${k}`,
-            `${k} changes what is valid in a request vs a response, but Core has ONE schema per role and the generated validator ignores it; model separate request/response schemas instead`,
-          );
       if (typeof s.format === "string" && !(KNOWN_FORMATS as readonly string[]).includes(s.format))
         report(
           "APX082",
@@ -620,6 +579,12 @@ function readProfile(input: unknown, options: ProfileOptions): Diagnostic[] {
       cur = resolvePointer(doc, cur.$ref).value;
     }
   }
+  for (const name of viewNameClashes(doc))
+    report(
+      "APX081",
+      `$.components.schemas.${name}`,
+      `its request view is generated as ${name}Request, which is already a schema; rename one`,
+    );
   /* ---- 3. security schemes (descriptions only; scopes are carried to the sidecar) ---- */
   const securitySchemes = (components.securitySchemes ?? {}) as Obj;
   for (const [name, scheme] of Object.entries(securitySchemes)) {

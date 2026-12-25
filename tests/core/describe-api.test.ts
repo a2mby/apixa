@@ -181,6 +181,7 @@ describe("describeApi", () => {
       validate: false,
       requestKeys: false,
       responseKeys: false,
+      query: false,
     });
     const api = defineApi({
       baseURL: "https://api.example.com",
@@ -199,6 +200,7 @@ describe("describeApi", () => {
       validate: true,
       requestKeys: true,
       responseKeys: true,
+      query: false,
     });
   });
 

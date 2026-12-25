@@ -25,6 +25,7 @@ import {
 import type { Diagnostic, ProfileOptions } from "../reader/profile.js";
 import { pointerFromDisplay } from "../reader/pointer.js";
 import { splitContract } from "../reader/extensions.js";
+import { applyViews } from "../reader/views.js";
 import type { CarriedDialect, CarriedExtension } from "../reader/extensions.js";
 
 type Obj = Record<string, any>;
@@ -190,6 +191,7 @@ function plan(
   // From here on the plan reads the contract without its extensions and dialect identifiers; it carries them aside.
   const split = splitContract(doc);
   doc = split.view;
+  if (errorsOf(diagnostics).length === 0) doc = applyViews(doc);
   const bad = (code: "APX025" | "APX093", path: string, message: string) =>
     diagnostics.push({
       code,
@@ -667,6 +669,9 @@ export function emitApiModule(
         props.push(`method: ${JSON.stringify(o.method)}`, `path: ${JSON.stringify(o.rel)}`);
       // Edition "next" sends a DELETE without a body unless the operation says otherwise.
       if (o.method === "DELETE" && o.body && !o.builtin) props.push("hasBody: true");
+      // Core expects a body for these methods; without one the call would ask for an argument that is never sent.
+      if (["POST", "PUT", "PATCH"].includes(o.method) && !o.body && !o.builtin)
+        props.push("hasBody: false");
       // `/cards:batchDelete` continues the resource path without a slash.
       if (!o.builtin && o.rel.startsWith("\\:")) props.push('join: "append"');
       if (o.readOnly) props.push("readOnly: true");

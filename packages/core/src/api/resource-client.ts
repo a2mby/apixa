@@ -504,7 +504,16 @@ export function createResourceClient(
       );
     }
     const kind = operationKind(method, declared.readOnly);
-    described[opName] = describeOperation(op, convention !== undefined, kind, declared.bulk);
+    described[opName] = describeOperation(
+      op,
+      convention !== undefined,
+      kind,
+      declared.bulk,
+      client.querySerializer !== undefined ||
+        client.query?.booleans === "number" ||
+        (client.query?.nulls ?? "omit") !== "omit" ||
+        client.query?.emptyArrays === "empty",
+    );
     metadata[opName] = Object.freeze({
       kind,
       builtin: convention !== undefined,

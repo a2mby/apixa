@@ -685,3 +685,38 @@ export function findUnsafeKeys(node: unknown, path = "$"): string[] {
     ...findUnsafeKeys(node[k], `${path}.${k}`),
   ]);
 }
+
+/** The keywords of a schema that hold one schema, a list of them, or a map of them by name. */
+export const SCHEMA_SUBSCHEMA_KEYS = [
+  "items",
+  "additionalProperties",
+  "propertyNames",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+  "contains",
+  "not",
+  "if",
+  "then",
+  "else",
+  "contentSchema",
+];
+export const SCHEMA_ARRAY_KEYS = ["allOf", "anyOf", "oneOf", "prefixItems"];
+export const SCHEMA_MAP_KEYS = ["properties", "patternProperties", "$defs", "dependentSchemas"];
+
+/** Visit a schema and every subschema (not data keywords). */
+export function walkSchema(
+  schema: unknown,
+  at: string,
+  visit: (schema: Obj, at: string) => void,
+): void {
+  if (!isObj(schema)) return;
+  visit(schema, at);
+  for (const k of SCHEMA_SUBSCHEMA_KEYS) walkSchema(schema[k], `${at}.${k}`, visit);
+  for (const k of SCHEMA_ARRAY_KEYS)
+    if (Array.isArray(schema[k]))
+      schema[k].forEach((x: unknown, i: number) => walkSchema(x, `${at}.${k}[${i}]`, visit));
+  for (const k of SCHEMA_MAP_KEYS)
+    if (isObj(schema[k]))
+      for (const [name, sub] of Object.entries(schema[k]))
+        walkSchema(sub, `${at}.${k}.${name}`, visit);
+}
