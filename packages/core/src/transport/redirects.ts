@@ -8,6 +8,27 @@ export interface Hop {
   duplex: boolean;
 }
 
+/** Send one hop. A stream body (caller's or counted) must declare half-duplex or fetch rejects it. */
+export function sendHop(
+  fetchImpl: typeof fetch,
+  input: TransportRequest,
+  hop: Hop,
+  redirect: RequestRedirect,
+  credentials: RequestCredentials | undefined = input.credentials,
+  url = input.url,
+  method: string = input.method,
+): Promise<Response> {
+  return fetchImpl(url, {
+    method,
+    headers: hop.headers,
+    body: hop.body,
+    signal: input.signal,
+    redirect,
+    ...(credentials ? { credentials } : {}),
+    ...(hop.duplex ? ({ duplex: "half" } as RequestInit) : {}),
+  });
+}
+
 const MAX_REDIRECTS = 20;
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const BODY_HEADERS = [
@@ -47,17 +68,15 @@ export async function fetchSafely(
   let replays = false; // the body must be re-sent for a 307/308
 
   for (let count = 0; ; count++) {
-    const response = await fetchImpl(url, {
+    const response = await sendHop(
+      fetchImpl,
+      input,
+      hop,
+      "manual",
+      bare ? "omit" : input.credentials,
+      url,
       method,
-      headers: hop.headers,
-      body: hop.body,
-      signal: input.signal,
-      redirect: "manual",
-      ...(bare || input.credentials
-        ? { credentials: bare ? ("omit" as const) : input.credentials }
-        : {}),
-      ...(hop.duplex ? ({ duplex: "half" } as RequestInit) : {}),
-    });
+    );
     if (response.type === "opaqueredirect")
       throw blocked(
         "This runtime hides redirect destinations, so Apixa cannot verify where the redirect leads and refuses to follow it.",

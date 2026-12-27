@@ -37,6 +37,14 @@ export function isResponseType(value: unknown): value is ResponseType {
   return typeof value === "string" && (RESPONSE_TYPES as readonly string[]).includes(value);
 }
 
+/** The value of `responseType` for a response without a body. */
+export function emptyBody(responseType: ResponseType): unknown {
+  if (responseType === "text") return "";
+  if (responseType === "blob") return new Blob([]);
+  if (responseType === "arrayBuffer") return new ArrayBuffer(0);
+  return null;
+}
+
 /**
  * Reads a body. `responseType` describes the body of a **successful** response: an error response
  * (non-2xx) is always read by content type, so `HttpError.data` is its JSON or text rather than a
@@ -48,40 +56,22 @@ export async function readBody(
   responseType: ResponseType = "json",
 ): Promise<unknown> {
   const failed = !response.ok;
-  if (response.status === 204 || response.status === 205) {
-    if (failed) return null;
-    if (responseType === "text") return "";
-    if (responseType === "blob") return new Blob([]);
-    if (responseType === "arrayBuffer") return new ArrayBuffer(0);
-    return null;
-  }
-
+  if (response.status === 204 || response.status === 205)
+    return failed ? null : emptyBody(responseType);
   if (!failed) {
-    if (responseType === "stream") {
-      return response.body;
-    }
-    if (responseType === "blob") {
-      return response.blob();
-    }
-    if (responseType === "arrayBuffer") {
-      return response.arrayBuffer();
-    }
-    if (responseType === "text") {
-      return response.text();
-    }
+    if (responseType === "stream") return response.body;
+    if (responseType === "blob" || responseType === "arrayBuffer" || responseType === "text")
+      return response[responseType]();
   }
 
   const contentType = response.headers.get("content-type") ?? "";
   const normalizedType = contentType.trim().toLowerCase();
 
-  if (isJsonContentType(response.headers)) {
-    const text = await response.text();
-    if (!text) return null;
-    return failed ? jsonOrText(text) : parseJson(text);
-  }
+  const text = await response.text();
+  if (isJsonContentType(response.headers))
+    return text ? (failed ? jsonOrText(text) : parseJson(text)) : null;
 
   if (!failed && responseType === "json") {
-    const text = await response.text();
     if (!normalizedType && !text) return null;
     const label = normalizedType ? `content-type "${contentType}"` : "missing content-type";
     throw new ParseError(
@@ -90,10 +80,6 @@ export async function readBody(
   }
 
   // "auto" or non-2xx error body: negotiate by content-type, falling back to JSON parse then text.
-  if (normalizedType.startsWith("text/")) {
-    return response.text();
-  }
-
-  const text = await response.text();
+  if (normalizedType.startsWith("text/")) return text;
   return text ? jsonOrText(text) : null;
 }

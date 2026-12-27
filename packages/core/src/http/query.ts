@@ -1,7 +1,7 @@
 import { SerializationError } from "../errors/index.js";
 import type { QueryArrayFormat, QueryOptions } from "../types/definition.js";
 import type { QueryParams } from "../types/http.js";
-import { MAX_DEPTH } from "./multipart.js";
+import { dateText, enter } from "./multipart.js";
 import { isPlainObject } from "../utils/object.js";
 
 function invalid(path: string, what: string): never {
@@ -32,10 +32,7 @@ function scalarText(
     case "symbol":
       return invalid(path, typeof value);
   }
-  if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) invalid(path, "an invalid Date");
-    return value.toISOString();
-  }
+  if (value instanceof Date) return dateText(value, path, invalid);
   return invalid(path, `a ${(value as object).constructor?.name ?? "non-plain"} value`);
 }
 
@@ -62,71 +59,42 @@ export function buildQueryString(
     parts.push(`${encodeURIComponent(wireKey)}=${encodeURIComponent(text)}`);
   };
 
+  /** A scalar as text; is there anything to send? */
+  const pushScalar = (wireKey: string, value: unknown, path: string): boolean => {
+    const text = scalarText(value, path, nulls, booleans);
+    if (text !== undefined) pushPair(wireKey, text);
+    return text !== undefined;
+  };
+  const isStructured = (value: unknown): value is object =>
+    value !== null && typeof value === "object" && !(value instanceof Date);
+
   const append = (wireKey: string, value: unknown, path: string, depth: number): void => {
-    if (value === undefined) return;
-    if (value === null) {
-      const text = scalarText(value, path, nulls, booleans);
-      if (text !== undefined) pushPair(wireKey, text);
-      return;
-    }
-    if (typeof value !== "object" || value instanceof Date) {
-      const text = scalarText(value, path, nulls, booleans);
-      if (text !== undefined) pushPair(wireKey, text);
+    if (!isStructured(value)) {
+      pushScalar(wireKey, value, path);
       return;
     }
 
-    const isArray = Array.isArray(value);
-    if (!isArray && !isPlainObject(value)) {
-      invalid(path, `a ${(value as object).constructor?.name ?? "non-plain"} value`);
-    }
-    if (depth > MAX_DEPTH) invalid(path, "a value nested too deeply");
-    if (active.has(value)) invalid(path, "a circular reference");
-
-    active.add(value);
+    enter(active, value, path, depth, invalid);
     try {
-      if (isArray) {
-        if (value.length === 0) {
-          if (emptyArrays === "empty") {
-            pushPair(format === "brackets" ? `${wireKey}[]` : wireKey, "");
-          }
-          return;
-        }
-        if (format === "comma") {
-          const hasStructured = value.some(
-            (item) => item !== null && typeof item === "object" && !(item instanceof Date),
-          );
-          if (!hasStructured) {
-            const items: string[] = [];
-            value.forEach((item, i) => {
-              const text = scalarText(item, `${path}[${i}]`, nulls, booleans);
-              if (text !== undefined) items.push(text);
-            });
-            if (items.length > 0) {
-              pushPair(wireKey, items.join(","));
-            } else if (emptyArrays === "empty") {
-              pushPair(wireKey, "");
-            }
-            return;
-          }
-        }
+      if (Array.isArray(value)) {
+        const itemKey = format === "brackets" ? `${wireKey}[]` : wireKey;
         let emitted = false;
-        value.forEach((item, i) => {
-          if (item === undefined) return;
-          const itemPath = `${path}[${i}]`;
-          if (item !== null && typeof item === "object" && !(item instanceof Date)) {
-            emitted = true;
-            append(`${wireKey}[${i}]`, item, itemPath, depth + 1);
-            return;
-          }
-          const text = scalarText(item, itemPath, nulls, booleans);
-          if (text !== undefined) {
-            emitted = true;
-            pushPair(format === "brackets" ? `${wireKey}[]` : wireKey, text);
-          }
-        });
-        if (!emitted && emptyArrays === "empty") {
-          pushPair(format === "brackets" ? `${wireKey}[]` : wireKey, "");
+        if (format === "comma" && !value.some(isStructured)) {
+          const items = value
+            .map((item, i) => scalarText(item, `${path}[${i}]`, nulls, booleans))
+            .filter((text) => text !== undefined);
+          emitted = items.length > 0;
+          if (emitted) pushPair(wireKey, items.join(","));
+        } else {
+          value.forEach((item, i) => {
+            const itemPath = `${path}[${i}]`;
+            if (isStructured(item)) {
+              emitted = true;
+              append(`${wireKey}[${i}]`, item, itemPath, depth + 1);
+            } else if (pushScalar(itemKey, item, itemPath)) emitted = true;
+          });
         }
+        if (!emitted && emptyArrays === "empty") pushPair(itemKey, "");
         return;
       }
 

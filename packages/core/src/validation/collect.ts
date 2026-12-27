@@ -1,4 +1,4 @@
-import { MAX_DEPTH, isBlob } from "../http/multipart.js";
+import { MAX_DEPTH, isBlob, isRawBody } from "../http/multipart.js";
 import { isPlainObject } from "../utils/object.js";
 
 /** One file found in a request body: where it is, which field owns it and its metadata. */
@@ -73,28 +73,10 @@ export function collectFiles(
     }
     return out;
   }
-  if (isBlob(body)) {
-    out.rawSize = describe(body).size;
-    return out;
-  }
-  if (body instanceof ArrayBuffer) {
-    out.rawSize = body.byteLength;
-    return out;
-  }
-  if (ArrayBuffer.isView(body)) {
-    out.rawSize = body.byteLength;
-    return out;
-  }
-  if (typeof body === "string") {
-    out.rawSize = utf8Size(body);
-    return out;
-  }
-  if (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) {
-    out.rawSize = utf8Size(body.toString());
-    return out;
-  }
-  if (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) {
-    out.stream = true;
+  if (isRawBody(body) || typeof body === "string") {
+    out.stream = typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
+    if (isBlob(body)) out.rawSize = describe(body).size;
+    else if (!out.stream) out.rawSize = (body as ArrayBuffer).byteLength ?? utf8Size(String(body));
     return out;
   }
 
