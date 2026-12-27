@@ -33,7 +33,7 @@ recorded as v4.0.0, is part of this milestone.
 | P2       | An `operationId` named like a member of every object (`toString`) generated a config that did not compile                                                               |
 | P2       | A timeout above 2^31 - 1 ms failed at once                                                                                                                              |
 
-Known and deferred (P3): an id with a lone surrogate is a plain `URIError`.
+An id with a lone surrogate was a plain `URIError` (P3). It is fixed in the third pass.
 A `useMutation(operationMutationOptions(...))` built by hand belongs to whoever is signed in when it is called (documented).
 
 ### Beyond the approved design
@@ -160,4 +160,8 @@ matches, and two resources still never share an entry. A complete handwritten ke
 - **Generated Laravel code is never run in CI**, only parsed.
 - **Firefox, WebKit, Bun, Deno and React Native are not tested.** React is the only framework integration.
 - **The test tools have nine advisories** (none in the package); most need a new major.
+- **Lookups cannot know a backend's word for "every value".** `findFirst({ query: { state: "all" } })` fails unless the operation sets
+  `verify: false`.
+- **In a browser, hooks do not follow `Retry-After` by default**, because TanStack Query owns the retries and does not read it.
+- **`createResourceKeys` with an object that is no Apixa resource** builds keys without the resource, and says nothing.
 - **No one but the author has reviewed this milestone.**

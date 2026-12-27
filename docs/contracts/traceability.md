@@ -1,6 +1,6 @@
 # Traceability matrix
 
-> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** Every rule of the specification, traced to what proves it. A test (`tests/contract-spike/spec-conformance.test.ts`) runs the behaviors against `@apixa/contract` and fails if a rule exists in the specification and not here, if the tags disagree, or if a diagnostic code is undocumented. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 ([Approved decisions](#approved-decisions)); an evidence tag says what proves a rule, never whether it is approved.
+> **Status: specification implemented by the private package `@apixa/contract`, not released.** Every rule of the specification, traced to what proves it. A test (`tests/contract-spike/spec-conformance.test.ts`) runs the behaviors against `@apixa/contract` and fails if a rule exists in the specification and not here, if the tags disagree, or if a diagnostic code is undocumented. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 ([Approved decisions](#approved-decisions)); an evidence tag says what proves a rule, never whether it is approved.
 
 **260 rules:** 113 `E` enforced with a diagnostic · 66 `T` pinned by a test · 13 `P` probed once · 68 `D` definitions and decisions · 0 `F` future requirements (23 gaps, all closed).
 

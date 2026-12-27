@@ -1,6 +1,6 @@
 # Versioning and compatibility
 
-> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** The published `apixa@3.0.0` does not read contracts. Rule tags are explained in [file-format.md](./file-format.md); every rule is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules. **Phase 1** means the unpublished [spike](../../tests/contract-spike/README.md) that came first.
+> **Status: specification implemented by the private package `@apixa/contract`, not released.** The published `apixa@3.0.0` does not read contracts. Rule tags are explained in [file-format.md](./file-format.md); every rule is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules. **Phase 1** means the unpublished [spike](../../tests/contract-spike/README.md) that came first.
 
 A contract carries **three independent version numbers**. They answer different questions and move on different schedules. Do not confuse the version of the API with the version of the format.
 

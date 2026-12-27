@@ -12,7 +12,7 @@ trying to do.
 | Learn one feature in depth          | [guides/features/](./guides/features/)                                                |
 | Upgrade or adopt Apixa              | [guides/migrations/](./guides/migrations/)                                            |
 | Know exactly what is exported       | [public-api.md](./public-api.md)                                                      |
-| Read the contract format (v4 spec)  | [contracts/](./contracts/README.md): the specification, implemented and not released  |
+| Read the contract format (spec)     | [contracts/](./contracts/README.md): the specification, implemented and not released  |
 | Understand how the library is built | [architecture.md](./architecture.md)                                                  |
 | Contribute a change                 | [guides/contributing/](./guides/contributing/), [CONTRIBUTING.md](../CONTRIBUTING.md) |
 

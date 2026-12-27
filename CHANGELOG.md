@@ -111,7 +111,7 @@ published. See [the changes since `3.0.0`](./docs/guides/migrations/from-3.0.0.m
 - **`apixa/contract` with `verifyContract(api)`** finds backends that ignore the filters of `getBy`, `findFirst` and `getMany`.
 - **`apixa/lite`** with `withPlugins()`, and `apixa/plugins/mock`, `apixa/plugins/transfers` and
   `apixa/plugins/presets/strapi`: the same engine, with only the capabilities a client uses (F-061).
-- **`apixa doctor`** checks a project's TypeScript strictness, peer versions, query keys and cache scopes.
+- **`apixa doctor`** checks a project's TypeScript strictness, peer versions and cache scopes.
 - **Contract profile 1.1.0:** `x-apixa.readOnly`, `x-apixa.safeToRetry` and paths such as `/cards:batchDelete`. `apixa export`
   describes `request.envelope` and `schema.input` in the request body, and refuses a `bulk` operation (`APX317`).
 
@@ -226,10 +226,9 @@ published. See [the changes since `3.0.0`](./docs/guides/migrations/from-3.0.0.m
   a missing one is reported with the install command. `-b django` is refused: no reliable generator
   exists.
 - **Development warnings.** Printed once per cause with `console.warn`, only where
-  `process.env.NODE_ENV` exists and is not `"production"`; they change no behavior. A custom operation
-  named like a builtin (`update`, `patch`, `getById`, `delete`, `exists`) with its own path and no
-  `:id` keeps the builtin call shape `(id, body, options?)`, which the warning names. Two different
-  resources that use the same `queryKey` in `apixa/react` share one cache entry, which the warning names.
+  `process.env.NODE_ENV` exists and is not `"production"`; they change no behavior. `exists` with its own path
+  and no `:id` keeps the builtin call shape `(id, options?)`, which the warning names. Two clients whose resources have the same
+  name, path and `queryKey` in `apixa/react` share one cache entry, which the warning names.
 - `ApiError.toJSON()`: the fields that hold a value plus the message. It leaves out the request, the
   response and transfer checkpoints, and reduces `cause` to its name and message, so
   `JSON.stringify(error)` is safe to log.
