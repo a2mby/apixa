@@ -23,6 +23,11 @@
 | The generated Laravel server does not run in CI                                         | It was run by hand only. CI checks its syntax                            |
 | Running `generate` on TypeScript 6 or 7                                                 | `openapi-typescript` 7 needs TypeScript 5                                |
 
+No field-test system exports whole. With the refused operations skipped in the overlay (22 of 79), 9 of the 20 export, and each result
+validates, generates and compiles in both editions. The other 11 stop at one of the limits above: a parameter in a resource path (5),
+a string without a maximum length (4, one of them also has such a path), one path template used twice (1), TypeScript syntax that Node
+does not strip (1) and `defineApis()` (1).
+
 ## Out of scope
 
 Publishing, tagging, a version bump and a merge (owner). OpenAPI 3.2 (owner: v4 stays on 3.1). A second engine for `apixa/lite`.
