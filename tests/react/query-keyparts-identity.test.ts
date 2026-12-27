@@ -87,7 +87,7 @@ describe("keyParts identity", () => {
       args: ["1", presigned],
       keyParts: ["file-1"],
     });
-    expect(safe.queryKey).toEqual(["docs", "detail", "file-1"]);
+    expect(safe.queryKey).toEqual(["docs", "docs:/docs", "detail", "file-1"]);
     expect(JSON.stringify(safe.queryKey)).not.toContain(signed);
   });
 
@@ -99,7 +99,7 @@ describe("keyParts identity", () => {
       args: ["1", { presigned: { url: signed } }],
       keyParts: [cdn],
     });
-    expect(cdnKey.queryKey).toEqual(["docs", "detail", cdn]);
+    expect(cdnKey.queryKey).toEqual(["docs", "docs:/docs", "detail", cdn]);
 
     const bytes = new Uint8Array([1, 2, 3]);
     expect(() => list(resource, [bytes])).not.toThrow();
@@ -112,7 +112,13 @@ describe("keyParts identity", () => {
     cycle.push(cycle);
     expect(() => list(resource, cycle)).not.toThrow();
     expect(() => infinite(resource, cycle)).not.toThrow();
-    expect(infinite(resource, ["feed"]).queryKey).toEqual(["docs", "infinite", "getAll", "feed"]);
+    expect(infinite(resource, ["feed"]).queryKey).toEqual([
+      "docs",
+      "docs:/docs",
+      "infinite",
+      "getAll",
+      "feed",
+    ]);
   });
 
   it("still rejects a binary in generated identity and a presigned call without keyParts", () => {

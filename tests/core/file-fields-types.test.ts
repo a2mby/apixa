@@ -147,7 +147,7 @@ describe("fileFields type contract", () => {
   it("leaves resources without fileFields exactly as before", () => {
     type Plain = ReturnType<typeof plain>["users"];
     expectTypeOf<Parameters<Plain["create"]>[0]>().toEqualTypeOf<CreateBodyOf<User>>();
-    expectTypeOf<Parameters<Plain["update"]>[1]>().toEqualTypeOf<Partial<User>>();
+    expectTypeOf<Parameters<Plain["update"]>[1]>().toEqualTypeOf<Partial<Omit<User, "id">>>();
   });
 
   it("reverts to entity inputs when an operation forces dataFormat json", () => {

@@ -44,10 +44,10 @@ describe("v1.3.0 behavior without rules (preserved)", () => {
     expect(((calls[0]!.body as FormData).get("photo") as File).name).toBe("mw.png");
   });
 
-  it("an unconfigured call has no `limits` on the transport request", async () => {
+  it("an unconfigured call has only the default response limit", async () => {
     const { api, calls } = petApi("live");
     await api.pets.getAll();
-    expect(calls[0]!.limits).toBeUndefined();
+    expect(calls[0]!.limits).toEqual({ maxResponseBytes: 10 * 1024 * 1024 });
   });
 
   it("no error for a stream body without any rule", async () => {

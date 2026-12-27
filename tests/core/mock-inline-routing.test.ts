@@ -1,4 +1,10 @@
-import { defineApi, MockError, type Transport, type TransportRequest } from "@apixa/core";
+import {
+  defineApi,
+  HttpError,
+  MockError,
+  type Transport,
+  type TransportRequest,
+} from "@apixa/core";
 import { describe, expect, it, vi } from "vitest";
 import { createFakeTransport, type FakeResult } from "../helpers/fake-transport.js";
 
@@ -30,7 +36,10 @@ function serve(request: TransportRequest): FakeResult {
   const path = pathname.replace(/^\/v1\/users/, "");
   if (request.method === "DELETE") return { status: 204 };
   if (request.method === "GET") {
-    if (path === "") return { body: rows().slice(0, 2) };
+    if (path === "") {
+      const { name } = Object.fromEntries(new URL(request.url).searchParams);
+      return { body: name ? rows().filter((row) => row.name === name) : rows().slice(0, 2) };
+    }
     if (path === "/count") return { body: { count: 7 } };
     if (path === "/stats") return { body: { total: 42 } };
     if (path === "/bad") return { body: { total: "many" } };
@@ -155,8 +164,8 @@ describe("built-in operations", () => {
     const mockedNet = network();
     const { users: mockedUsers } = build({ users: mocked(rows) }, mockedNet.transport);
     const missing = await mockedUsers.getById(99).catch((e: unknown) => e);
-    expect(missing).toBeInstanceOf(MockError);
-    expect(missing).toMatchObject({ code: "MOCK_NOT_FOUND" });
+    expect(missing).toBeInstanceOf(HttpError);
+    expect(missing).toMatchObject({ status: 404, code: "MOCK_NOT_FOUND" });
     expect(mockedNet.sent).toEqual([]);
 
     const liveNet = network();

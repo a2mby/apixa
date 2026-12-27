@@ -182,12 +182,7 @@ export class ResourceMutationStore {
         const run = resource[name];
         if (typeof run !== "function") throw new Error(`Resource has no ${name} operation.`);
         const call = withIdempotencyKey(owner, name, info, args, idempotencyKeys);
-        return runInSession(
-          run,
-          retries(retry) ? withoutCoreRetry(owner, info, call) : call,
-          info,
-          ended,
-        );
+        return runInSession(run, retries(retry) ? withoutCoreRetry(info, call) : call, info, ended);
       },
       onSuccess: async (data, args, onMutateResult, context) => {
         // Fetches of optimistic entries sent before the server had this change are stale.

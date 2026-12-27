@@ -2,13 +2,21 @@
 
 Project log. Newest entry first. Links and paths inside an entry stay as they were written, including paths that have since moved. Current guides are in [docs/README.md](./README.md).
 
-## 2026-12-27 — v4.0.0 in development: running what we generate
+## 2026-12-27 — v3.10.0: one behavior, no editions
+
+The owner decided that Apixa has one architecture and one behavior, that development continues as v3.10.0, and that v4 does not begin without an explicit approval (#237). `edition: "next"` is gone after two days, before anyone outside could use it. What it switched on is now simply what Apixa does. This breaks clients written for `3.0.0`, and [the guide](./guides/migrations/from-3.0.0.md) lists each difference. The record that was opened as v4.0.0 is part of [`versions/v3.10.0/`](../versions/v3.10.0/) again.
+
+Two choices changed on the way. The resource now follows `queryKey` in a cache key instead of standing before it. Behind the switch nobody noticed, but as the default it would have made every handwritten `invalidateQueries({ queryKey: ["users"] })` match nothing, silently. And `verifyContract()`, which looks for backends that ignore a filter, had stopped finding them: Core now refuses such a row first.
+
+Looking at a small open point, an id with half of a surrogate pair, led to a real one. `getBy()` filled its own path template and skipped the check that refuses `..`, so a value could move the request to another path of the API. The published `3.0.0` has this too.
+
+## 2026-12-27 — v3.10.0, second pass: running what we generate
 
 The audit of v3.10.0 (#235) went past the tests that existed. The interoperability gate parsed the generated servers, and they did parse. Started for the first time, none of the three followed its own contract: Express reads only OpenAPI 3.0 with the package it asks for, a FastAPI model fails on any date that has a pattern, and Laravel renames `createdAt`. These are defects of OpenAPI Generator. Apixa does not edit another tool's output, so the command now prints what to change, and the gate runs Express and FastAPI against one Apixa client.
 
 Exporting the 20 field-test systems showed the next gap. `z.email()` even with a maximum length, a schema with a name, one that refers to itself and an import without an extension each stopped `apixa export`. They work now. But no field-test system exports whole. Nine of the 20 do once the operations that the profile cannot describe are skipped (22 of 79, mostly paginated lists and function operations), and each result validates, generates and compiles. The other eleven are refused with a documented reason, most often a parameter in a resource path or a format without a maximum length. The record lists this as a decision for the owner.
 
-The size budgets that v3.9.0 had raised are back at their old values, reached by sharing code and without removing a check. `apixa/lite` is 39.7 KB. Its target of 20 KB stays unmet, and [`versions/v4.0.0/`](../versions/v4.0.0/) shows where the bytes are.
+The size budgets that v3.9.0 had raised are back at their old values, reached by sharing code and without removing a check. `apixa/lite` is 39.7 KB. Its target of 20 KB stays unmet, and [`versions/v3.10.0/`](../versions/v3.10.0/) shows where the bytes are.
 
 ## 2026-12-25 — v3.10.0: `edition: "next"`, and an audit before v4
 

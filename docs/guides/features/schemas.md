@@ -91,8 +91,8 @@ skips it for that operation. Resource `body` and `query` are rejected; put those
 `fileFields` may belong to the input only.
 
 `schema.error` validates a non-success JSON body. The call still fails. A match becomes
-`HttpError.data` (the parsed value). A mismatch is `SchemaValidationError` with `phase: "error"`,
-the HTTP status, and the original body ([`edition: "next"`](../migrations/edition-next.md) keeps the `HttpError`). `schema: { error: false }` disables an inherited error schema.
+`HttpError.data` (the parsed value). A mismatch
+is still an `HttpError` with its status: `bodyIssues` holds the issues, and `data` the body. Response key transforms run before it. `schema: { error: false }` disables an inherited error schema.
 Protocol steps of an advanced transfer do not inherit the resource entity schema, error schema, or a
 custom response order. The outer operation still does.
 
@@ -124,8 +124,7 @@ schema: { error: { 404: NotFound, 422: Invalid, "5XX": ServerError, default: Pro
   operation as `Promise<void>` and reject non-empty bodies with `SchemaValidationError`.
 - `{ kind, run }` operations cannot declare a schema. Body schemas need an operation that sends a body.
 - Failures are `SchemaValidationError` (extends `ValidationError`, `code: "VALIDATION_ERROR"`):
-  `phase` (`"body" | "query" | "response" | "error"`), `resource`, `operation`, `issues`. Not retried.
-  `"error"` is a non-success HTTP body, not a successful result.
+  `phase` (`"body" | "query" | "response"`), `resource`, `operation`, `issues`. Not retried.
 - Pagination controls (`page`, `pageSize`, ...) bypass `schema.query`; do not declare them in it.
 
 ## `apixa/validation` (Zod)

@@ -132,8 +132,8 @@ describe("INT-002: supported identity values keep their exact keys", () => {
     ["null-prototype object", Object.assign(Object.create(null), { a: 1 })],
     ["array", [1, 2, [3]]],
     ["Date", new Date(0)],
-  ])("%s: same key as before (args)", (_name, value) => {
-    expect(viaArgs(value).queryKey).toEqual(["d", "operation", "lookup", value]);
+  ])("%s: is written into the key as it is (args)", (_name, value) => {
+    expect(viaArgs(value).queryKey).toEqual(["d", "docs:/docs", "operation", "lookup", value]);
   });
 
   it("a class instance with fields still hashes by its fields", () => {
@@ -156,10 +156,10 @@ describe("INT-002: supported identity values keep their exact keys", () => {
   it("INT-004 compatibility: typed arrays and Buffer are still accepted and hashed by content", () => {
     const a = viaArgs(new Uint8Array([1, 2]));
     const b = viaArgs(new Uint8Array([3, 4]));
-    expect(hashKey(a.queryKey)).toBe('["d","operation","lookup",{"0":1,"1":2}]');
+    expect(hashKey(a.queryKey)).toBe('["d","docs:/docs","operation","lookup",{"0":1,"1":2}]');
     expect(hashKey(a.queryKey)).not.toBe(hashKey(b.queryKey));
     expect(hashKey(viaArgs(new Float64Array([1.5])).queryKey)).toBe(
-      '["d","operation","lookup",{"0":1.5}]',
+      '["d","docs:/docs","operation","lookup",{"0":1.5}]',
     );
     expect(hashKey(viaArgs(Buffer.from("a")).queryKey)).not.toBe(
       hashKey(viaArgs(Buffer.from("b")).queryKey),
@@ -180,7 +180,7 @@ describe("INT-002: supported identity values keep their exact keys", () => {
       operation: "getById",
       args: ["1", { headers: new Headers({ a: "1" }) }],
     } as never);
-    expect(withHeaders.queryKey).toEqual(["d", "detail", "1"]);
+    expect(withHeaders.queryKey).toEqual(["d", "docs:/docs", "detail", "1"]);
   });
 
   it("a signal in the options is still dropped (not refused)", () => {
@@ -189,6 +189,6 @@ describe("INT-002: supported identity values keep their exact keys", () => {
       operation: "getById",
       args: ["1", { signal: new AbortController().signal }],
     } as never);
-    expect(options.queryKey).toEqual(["d", "detail", "1"]);
+    expect(options.queryKey).toEqual(["d", "docs:/docs", "detail", "1"]);
   });
 });

@@ -1,6 +1,6 @@
 # Supported-feature matrix
 
-> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** This matrix says what an Apixa contract may contain and what happens to it. It is derived from `PROFILE_RULES`, `validateProfile` and `planContract` of `packages/contract` and the evidence in [traceability.md](./traceability.md); it is **not** derived from what OpenAPI supports. No feature is listed as supported merely because OpenAPI supports it, and nothing is claimed beyond what Core implements. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into this matrix.
+> **Status: specification implemented by the private package `@apixa/contract`, not released.** This matrix says what an Apixa contract may contain and what happens to it. It is derived from `PROFILE_RULES`, `validateProfile` and `planContract` of `packages/contract` and the evidence in [traceability.md](./traceability.md); it is **not** derived from what OpenAPI supports. No feature is listed as supported merely because OpenAPI supports it, and nothing is claimed beyond what Core implements. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into this matrix.
 
 | Category                  | Meaning                                                                                       |
 | ------------------------- | --------------------------------------------------------------------------------------------- |

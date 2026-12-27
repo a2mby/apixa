@@ -17,7 +17,8 @@ describe("React README retry contract (TAN-004)", () => {
     expect(retries).toContain("retries 0 times");
     expect(retries).toContain("`prefetchQuery` and `fetchQuery`");
     expect(retries).toContain("set `retry: false` when `retry` is left unset");
-    expect(retries).toContain("(1 + 3) × (1 + 2)");
+    expect(retries).toContain("A hook call has one owner of retries");
+    expect(retries).toContain("makes 4 HTTP attempts, whatever Core's `count` is");
     expect(retries).toContain("Mutations retry only when you set `retry`");
     expect(retries).toContain("A create without Core `idempotency` would send another POST");
 

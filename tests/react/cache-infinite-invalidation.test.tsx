@@ -32,8 +32,8 @@ function usersApi() {
   });
 }
 
-function seed(client: QueryClient, root: string) {
-  const keys = createResourceKeys({ queryKey: [root] });
+function seed(client: QueryClient, root: string, resource: object = {}) {
+  const keys = createResourceKeys({ queryKey: [root], resource });
   client.setQueryData(keys.list(), [ada]);
   client.setQueryData(keys.infinite("getAll"), { pages: [[ada]], pageParams: [0] });
   client.setQueryData(keys.detail("1"), ada);
@@ -110,7 +110,7 @@ describe("advanced cache sync invalidates lists and infinite lists (TAN-002)", (
     const controller = createResourceMutationController(api.users, { queryKey: ["users"] });
     const keys = controller.keys;
     const posts = seed(client, "posts");
-    seed(client, "users");
+    seed(client, "users", api.users);
     const ctx = {
       client,
       meta: undefined as undefined,
@@ -127,7 +127,7 @@ describe("advanced cache sync invalidates lists and infinite lists (TAN-002)", (
     expect(invalidated(client, posts.infinite("getAll"))).toBe(false);
 
     client.clear();
-    seed(client, "users");
+    seed(client, "users", api.users);
     const updated = controller.updateOptions();
     const updatedData = await updated.mutationFn!(["1", { name: "Grace" }], ctx);
     await updated.onSuccess?.(updatedData, ["1", { name: "Grace" }], undefined, ctx);
@@ -137,7 +137,7 @@ describe("advanced cache sync invalidates lists and infinite lists (TAN-002)", (
     expect(invalidated(client, keys.infinite("getAll"))).toBe(true);
 
     client.clear();
-    seed(client, "users");
+    seed(client, "users", api.users);
     const deleted = controller.deleteOptions();
     const deletedData = await deleted.mutationFn!(["1"], ctx);
     await deleted.onSuccess?.(deletedData, ["1"], undefined, ctx);
@@ -152,7 +152,7 @@ describe("advanced cache sync invalidates lists and infinite lists (TAN-002)", (
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
     });
-    const keys = seed(client, "users");
+    const keys = seed(client, "users", api.users);
     const { result } = renderHook(
       () =>
         useResourceMutation(api.users, {

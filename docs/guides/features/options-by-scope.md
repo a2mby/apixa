@@ -15,7 +15,6 @@ here.
 | ------------------ | ---------------------- | ------------- | -------- | --------- | ---------------------------------- |
 | `settings`         | yes                    | yes           | yes      |           |                                    |
 | `baseURL`          |                        | yes           |          |           |                                    |
-| `edition`          |                        | yes           |          |           |                                    |
 | `headers`          |                        | yes           | yes      | yes       |                                    |
 | `transport`        |                        | yes           |          |           |                                    |
 | `timeout`          |                        | yes           | yes      | yes       |                                    |

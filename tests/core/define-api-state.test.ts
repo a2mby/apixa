@@ -26,7 +26,9 @@ describe("defineApi<T> entity-only state typing", () => {
     });
 
     expectTypeOf(api.users.create).parameter(0).toEqualTypeOf<CreateBodyOf<User>>();
-    expectTypeOf<Parameters<typeof api.users.update>[1]>().toEqualTypeOf<Partial<User>>();
+    expectTypeOf<Parameters<typeof api.users.update>[1]>().toEqualTypeOf<
+      Partial<Omit<User, "id">>
+    >();
 
     const users = await api.users.getAll();
     expectTypeOf(users).toEqualTypeOf<User[]>();

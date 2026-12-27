@@ -225,7 +225,7 @@ describe("query / mutation controller separation", () => {
   it("operationMutationOptions runs any named op with tuple args and invalidates the root on success", async () => {
     const resource = createFakeUsers();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const keys = createResourceKeys({ queryKey: ["users"] });
+    const keys = createResourceKeys({ queryKey: ["users"], resource });
     const query = createResourceQueryController(resource, { queryKey: ["users"] }, keys);
     await client.prefetchQuery(query.listOptions());
     client.setQueryData(keys.detail("1"), { id: "1", name: "Ada" });
@@ -241,7 +241,7 @@ describe("query / mutation controller separation", () => {
   });
 
   it("operationMutationOptions throws a clear error for an operation the resource lacks", () => {
-    const keys = createResourceKeys({ queryKey: ["users"] });
+    const keys = createResourceKeys({ queryKey: ["users"], resource: {} });
     const options = operationMutationOptions(
       { getAll: async () => [] } as Record<string, () => Promise<unknown>>,
       "archive",
@@ -274,7 +274,7 @@ describe("safe advanced cache synchronization", () => {
       { id: "1", name: "Grace" },
     ]) {
       const client = new QueryClient();
-      const keys = createResourceKeys({ queryKey: ["users"] });
+      const keys = createResourceKeys({ queryKey: ["users"], resource: {} });
       const original = { id: "1", name: "Ada", email: "ada@example.com" };
       client.setQueryData(keys.detail("1"), original);
       await syncCacheAfterUpdate(client, keys, response, { id: "1" });
@@ -287,7 +287,7 @@ describe("safe advanced cache synchronization", () => {
     const { syncCacheAfterCreate, syncCacheAfterUpdate } =
       await import("../../packages/react/src/cache.js");
     const client = new QueryClient();
-    const keys = createResourceKeys({ queryKey: ["users"] });
+    const keys = createResourceKeys({ queryKey: ["users"], resource: {} });
     const response = { data: { userId: "1", name: "Grace" } };
     const map = (value: typeof response) => ({ id: value.data.userId, entity: value.data });
     await syncCacheAfterCreate(client, keys, response, map);

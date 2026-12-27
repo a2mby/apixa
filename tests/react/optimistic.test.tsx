@@ -521,7 +521,7 @@ describe("callback composition", () => {
   });
 });
 
-const keys = createResourceKeys({ queryKey: ["users"] });
+const keys = createResourceKeys({ queryKey: ["users"], resource: {} });
 const ada: User = { id: "1", name: "Ada", role: "dev" };
 const grace: User = { id: "2", name: "Grace", role: "dev" };
 const linus = { name: "Linus", role: "dev" };

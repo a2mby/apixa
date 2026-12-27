@@ -93,7 +93,7 @@ When a resource path has parameters, pass their named values in `options.params`
 `findFirst({ params: { orgId }, query })`, or `getBy(field, value, { params: { orgId } })`.
 Detail writes take positional bodies `(id, body, options?)`: `update(id, body, options?)` and `patch(id, body, options?)`.
 Declarative custom reads take `({ params?, query?, ... })`; declarative custom writes default to
-`hasBody: true` (`(body, options?)`) unless `hasBody: false` is set.
+`hasBody: true` (`(body, options?)`), except `DELETE`, which has no body unless `hasBody: true` is set.
 
 ### Selection
 

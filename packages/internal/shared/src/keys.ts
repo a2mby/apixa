@@ -1,7 +1,7 @@
 /** Hierarchical resource cache keys. Plain arrays only: no framework or query-library types. */
 export type ResourceKeysInput = {
   queryKey: readonly unknown[];
-  /** Resource client. With `edition: "next"` its identity goes in front of `queryKey` (F-054). */
+  /** Resource client. Its identity follows `queryKey` (F-054). */
   resource?: object;
   scope?: readonly unknown[];
   /** Replace arguments, ids and queries in the keys with an opaque value (`isSensitiveKey`). */
@@ -19,8 +19,8 @@ export type ResourceKeys = {
   mutation: (op: string) => readonly unknown[];
 };
 
-/** What Core writes on every resource client. `key` is set by `edition: "next"` only. */
-export type ResourceIdentity = { name: string; path: string; base?: string; key?: string };
+/** What Core writes on every resource client. `key` is part of every query key of the resource. */
+export type ResourceIdentity = { name: string; path: string; base?: string; key: string };
 
 export function resourceIdentity(resource: object | undefined): ResourceIdentity | undefined {
   return (resource as { [key: symbol]: ResourceIdentity | undefined } | undefined)?.[
@@ -29,13 +29,16 @@ export function resourceIdentity(resource: object | undefined): ResourceIdentity
 }
 
 /**
- * Hierarchical keys (`queryKey` follows the resource identity in edition "next"):
- * `[...scope, ...queryKey]`
- * `[...scope, ...queryKey, "list", query?]`
- * `[...scope, ...queryKey, "detail", id]`
- * `[...scope, ...queryKey, "operation", op, ...args]`
- * `[...scope, ...queryKey, "infinite", op, ...keyParts]` (InfiniteData, never shared with lists)
- * `[...scope, ...queryKey, "mutation", op]`
+ * Hierarchical keys, where `resource` is `"users:/users"`, or `"billing.users:/users"` in `defineApis()`:
+ * `[...scope, ...queryKey, resource]`
+ * `[...scope, ...queryKey, resource, "list", query?]`
+ * `[...scope, ...queryKey, resource, "detail", id]`
+ * `[...scope, ...queryKey, resource, "operation", op, ...args]`
+ * `[...scope, ...queryKey, resource, "infinite", op, ...keyParts]` (InfiniteData, never shared with lists)
+ * `[...scope, ...queryKey, resource, "mutation", op]`
+ *
+ * The resource comes after `queryKey`, so `invalidateQueries({ queryKey: ["users"] })` written by hand
+ * still matches, while two resources with one `queryKey` never share an entry.
  *
  * With `sensitive`, everything after the kind is one opaque segment.
  */
@@ -43,8 +46,8 @@ export function createResourceKeys(input: ResourceKeysInput): ResourceKeys {
   const key = resourceIdentity(input.resource)?.key;
   const root: readonly unknown[] = [
     ...(input.scope ?? []),
-    ...(key === undefined ? [] : [key]),
     ...input.queryKey,
+    ...(key === undefined ? [] : [key]),
   ];
 
   const segments = (parts: readonly unknown[]) => (input.sensitive ? [opaque(parts)] : parts);

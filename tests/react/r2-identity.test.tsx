@@ -229,7 +229,7 @@ describe("ApixaProvider identity (F-056)", () => {
           },
         },
       });
-      const keys = createResourceKeys({ queryKey: ["rows"] });
+      const keys = createResourceKeys({ queryKey: ["rows"], resource: api.rows });
       const calls: ((row: Partial<Row>) => Promise<unknown>)[] = [];
       function Rows() {
         const own = useResourceMutation(api.rows, { queryKey: ["rows"] });
@@ -455,7 +455,9 @@ describe("sensitive (F-035)", () => {
     await prefetchResourceQuery(client, api.rows, { queryKey: ["plain"] });
     expect(client.getQueryCache().getAll()).toHaveLength(7);
     expect(keysOf(client)).not.toContain(ssn);
-    expect(dehydrate(client).queries.map((q) => q.queryKey)).toEqual([["plain", "list"]]);
+    expect(dehydrate(client).queries.map((q) => q.queryKey)).toEqual([
+      ["plain", "rows:/rows", "list"],
+    ]);
     // A filter of the app cannot let one through.
     expect(dehydrate(client, { shouldDehydrateQuery: () => true }).queries).toHaveLength(1);
     expect(dehydrateTanStack(client).queries).toHaveLength(7);

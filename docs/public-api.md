@@ -159,7 +159,6 @@ optional peer `typescript` (5 or 6) beside `apixa` for the checks marked with a 
 | --------------------------------------------------------------------------------------------- | ------- |
 | `strict` or `strictNullChecks` is off \*: inference of `apixa` is wrong without it            | error   |
 | An installed `react`, `@tanstack/react-query`, `zod` or other peer has an unsupported version | error   |
-| Two resources write the same `queryKey` \*: the hooks would share their cache entries         | warning |
 | Hooks of a client that sends a token have no `scope`, and no provider has an `identity` \*    | warning |
 
 It cannot see a key or a scope that is computed at runtime. Exit codes: 0 no error, 1 at least one error, 2 the command line
@@ -297,13 +296,26 @@ above are the platforms' own engines, not deployed services).
   the 14 public entries. No symbol list changed in this migration.
 - The unscoped `apixa` package belongs to the project maintainer. No npm organization scope is needed.
 
+## v3.10.0 behavior notes (one set of defaults; no new exports)
+
+Not released. These differ from the published `3.0.0`; [the guide](./guides/migrations/from-3.0.0.md) says what to do about each.
+
+- There is no `edition` option and no `edition` in `describeApi()`. Both existed only in the repository.
+- `HttpError.bodyIssues` holds the issues of an error body that fails `schema.error`. The `SchemaValidationError` with phase `error` is gone.
+- `createResourceKeys` (`apixa/react/advanced`) requires `resource`, and each query key holds the resource after `queryKey`.
+- A custom `DELETE` has no body without `hasBody: true`. `getById`, `update`, `patch` and `delete` with a path without a parameter take
+  their declared arguments. Body types derived from an entity leave out what the path carries.
+- `getBy()` and `findFirst()` refuse a row that does not match; `verify: false` turns that off for an operation.
+- JSON and text responses are limited to 10 MB unless `maxResponseSize` says otherwise. No content is `undefined`.
+- Core does not retry a hook's call while TanStack Query does. A token refresh after a `401` is no retry and still happens.
+- `apixa doctor` no longer looks for a `queryKey` that two resources share: their entries are separate.
+
 ## v3.6.0 behavior notes (errors and retry; one new method, no new exports)
 
 Implemented in step 1 of [v3.6.0](../versions/v3.6.0/).
 
 - Retry: a failed response is retried or not by its status and the retry policy alone. A body that
-  fails `schema.error` still ends as the error-phase `SchemaValidationError` (its `status` is set), but
-  it no longer stops a retry. Changed class or `error.data` is Tier 3 and not part of this.
+  fails `schema.error` no longer stops a retry. (Its class changed in v3.10.0, see above.)
 - `ApiError.toJSON()` returns the fields that hold a value plus `message`. `request`, `response` and
   transfer checkpoints are never included; `cause` is reduced to `{ name, message }`.
 - `advancedTransfer`, `transfer` and `cause` are present on an error only when set.
@@ -314,10 +326,10 @@ Implemented in step 1 of [v3.6.0](../versions/v3.6.0/).
 
 - Warnings use `console.warn` once per cause, only when `process.env.NODE_ENV` exists and is not
   `"production"`. There is no option to route or silence them.
-- Core warns when a custom operation takes a builtin name that carries `:id` in its convention
-  (`update`, `patch`, `getById`, `delete`, `exists`), sets its own `path` and that path has no `:id`.
-- `apixa/react` warns when two resources, identified by name and path, use one `queryKey` (and
-  `scope`) in the query options, hooks and prefetch helpers.
+- Core warns when `exists` sets its own `path` and that path has no `:id`. (Until v3.10.0 also for `update`, `patch`, `getById` and
+  `delete`, which now take their declared arguments.)
+- `apixa/react` warns when two clients have a resource of the same name and path under one `queryKey` (and
+  `scope`) in the query options, hooks and prefetch helpers. Since v3.10.0 different resources never collide.
 - Types: without `strictNullChecks` a plain `getAll()` is an array and a configured pagination keeps its
   page type. The packed-consumer check compiles a `strict: false` project for this.
 

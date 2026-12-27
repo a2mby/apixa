@@ -6,7 +6,32 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 
 ## [Unreleased]
 
-### Fixed and improved (work toward v4)
+### Changed: one set of defaults (ADR 014, R3)
+
+Breaking against `3.0.0`, for every client. The `edition` option that switched them on during development is removed; it was never
+published. See [the changes since `3.0.0`](./docs/guides/migrations/from-3.0.0.md).
+
+- **`getById`, `update`, `patch` and `delete` with a `path` without a parameter** take what the definition declares, not an id (F-004).
+- **A custom `DELETE` has no body** unless it declares `hasBody: true` (F-004).
+- **A body type derived from the entity leaves out what the path carries** (F-062).
+- **`getBy()` and `findFirst()` refuse a row that does not match the filter** with a `ResponseShapeError` (F-011).
+- **A failed response is always an `HttpError`.** If its body fails `schema.error`, `bodyIssues` holds the issues (F-006). Response key
+  transforms run before that check (F-028).
+- **A missing mock record is an `HttpError` 404**, as from a live backend. `isMockError` still matches it (F-058).
+- **No content is `undefined`**, not `null` (F-053).
+- **JSON and text responses are limited to 10 MB.** `maxResponseSize: false` removes the limit (F-038).
+- **Query keys hold the resource, after `queryKey`:** `["users", "users:/users", "list"]`. Prefixes written by hand still match,
+  complete keys do not (F-054). `createResourceKeys` requires `resource`.
+- **Core does not retry while TanStack Query does** (F-055).
+- **`schema.input` also checks a body that request middleware replaced.**
+- **`schema.response` on a resource warns once** that it is now `schema.entity`.
+
+### Security
+
+- **`getBy()` with its own path template refuses `.` and `..`.** With `path: "/by/:field/:value"`, `getBy("name", "..")` was sent to
+  `/by/`. Every other path parameter was already checked. An empty value is refused too.
+
+### Fixed and improved
 
 - **`apixa/validation` accepts plain shapes in `schema.entity` and in each status of `schema.error`.** The first was ignored, and a
   table of errors per status was read as one object.
@@ -19,18 +44,15 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **`apixa generate api.ts` says to export the file first.**
 - **An `onError` result with the wrong shape is a `ResponseShapeError`** also when the call failed before it had a request. It was a
   `TypeError`.
-- **Smaller bundles:** `apixa` 55.9 KB, `apixa/lite` 39.7 KB and `apixa/react` with `apixa` 61.8 KB (gzip, one resource), about 4 %
-  less. `apixa/contract` is 1 KB larger, because the code of `describeApi()` moved there.
+- **An id, path parameter or filter with half of a surrogate pair** is a `ValidationError` or a `SerializationError`. It was a plain
+  `URIError`, and `getBy()` threw it instead of rejecting.
+- **`verifyContract()` reports an ignored filter again.** The new check in Core made it report a failed call.
+- **Smaller bundles:** `apixa` 55.7 KB, `apixa/lite` 39.5 KB and `apixa/react` with `apixa` 61.6 KB (gzip, one resource). `apixa/contract` is 1 KB larger, because the code of `describeApi()` moved there.
 
 ### Added (ADR 014, R3)
 
-- **`edition: "next"` on `defineApi()`** opts one client into the corrected defaults planned for v4: signatures that follow the
-  definition, `HttpError` for every failed response, `undefined` for no content, no body on `DELETE`, a 10 MB response limit,
-  query keys that include the API, one owner of retries in the hooks, and `schema.input` for a body that request middleware replaced. Without it nothing changes. See the
-  [migration guide](./docs/guides/migrations/edition-next.md).
 - **`schema.entity` on a resource** is the new name of `schema.response` there. The old name keeps working (F-011).
-- **`verify: false` on `getBy` and `findFirst`** accepts a row that the edition would report as not matching.
-- **`apixa doctor` reports the edition** of each client.
+- **`verify: false` on `getBy` and `findFirst`** accepts a row that does not match the filter.
 - **`readOnly` and `writeOnly` in a contract** give a request and a response view (ADR 010, Q-6). `User` keeps its name for the
   response and `UserRequest` is generated for the request. An ambiguous view is refused (`APX081`).
 - **`apixa export` reports what it used to drop:** multipart bodies (`APX315`), custom query serialization (`APX303`), lookup
@@ -89,7 +111,7 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 - **`apixa/contract` with `verifyContract(api)`** finds backends that ignore the filters of `getBy`, `findFirst` and `getMany`.
 - **`apixa/lite`** with `withPlugins()`, and `apixa/plugins/mock`, `apixa/plugins/transfers` and
   `apixa/plugins/presets/strapi`: the same engine, with only the capabilities a client uses (F-061).
-- **`apixa doctor`** checks a project's TypeScript strictness, peer versions, query keys and cache scopes.
+- **`apixa doctor`** checks a project's TypeScript strictness, peer versions and cache scopes.
 - **Contract profile 1.1.0:** `x-apixa.readOnly`, `x-apixa.safeToRetry` and paths such as `/cards:batchDelete`. `apixa export`
   describes `request.envelope` and `schema.input` in the request body, and refuses a `bulk` operation (`APX317`).
 
@@ -204,10 +226,9 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
   a missing one is reported with the install command. `-b django` is refused: no reliable generator
   exists.
 - **Development warnings.** Printed once per cause with `console.warn`, only where
-  `process.env.NODE_ENV` exists and is not `"production"`; they change no behavior. A custom operation
-  named like a builtin (`update`, `patch`, `getById`, `delete`, `exists`) with its own path and no
-  `:id` keeps the builtin call shape `(id, body, options?)`, which the warning names. Two different
-  resources that use the same `queryKey` in `apixa/react` share one cache entry, which the warning names.
+  `process.env.NODE_ENV` exists and is not `"production"`; they change no behavior. `exists` with its own path
+  and no `:id` keeps the builtin call shape `(id, options?)`, which the warning names. Two clients whose resources have the same
+  name, path and `queryKey` in `apixa/react` share one cache entry, which the warning names.
 - `ApiError.toJSON()`: the fields that hold a value plus the message. It leaves out the request, the
   response and transfer checkpoints, and reduces `cause` to its name and message, so
   `JSON.stringify(error)` is safe to log.

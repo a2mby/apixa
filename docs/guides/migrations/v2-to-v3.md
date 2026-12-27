@@ -59,7 +59,7 @@ await api.users.getAll({ query: { name: "Ada" } });
 await api.users.update("1", { name: "Ada" });
 ```
 
-> **Note on custom declarative operations:** Declarative reads (`GET`/`HEAD`/`OPTIONS`) take one `options` object (`{ params, query, headers, ... }`). Declarative writes (`POST`/`PUT`/`PATCH`/`DELETE`) default to `hasBody: true` (`(body, options?)`); set `hasBody: false` if a custom write endpoint takes no body and should be called with `{ params: { id } }`.
+> **Note on custom declarative operations:** Declarative reads (`GET`/`HEAD`/`OPTIONS`) take one `options` object (`{ params, query, headers, ... }`). Declarative writes (`POST`/`PUT`/`PATCH`/`DELETE`) default to `hasBody: true` (`(body, options?)`); set `hasBody: false` if a custom write endpoint takes no body and should be called with `{ params: { id } }`. After `3.0.0`, a custom `DELETE` has no body by default, see [the changes since `3.0.0`](./from-3.0.0.md).
 
 ## 2. `update` and `patch` take positional `(id, body, options?)`
 

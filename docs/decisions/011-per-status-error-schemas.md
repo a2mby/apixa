@@ -8,6 +8,8 @@ they stand as proposed, with D-4 resolved to allow `3XX` and exact `3xx` keys). 
 comes first). Part of milestone [v3.1.0](../../versions/v3.1.0/). It must stay **additive**: the owner capped the milestone
 at `3.1.0`, so a design that cannot be additive stops and asks.
 
+> **Changed on 2026-12-27 ([#237](https://github.com/a2mby/apixa/issues/237)):** a body that fails `schema.error` is no longer a `SchemaValidationError` with phase `error`. It is the `HttpError` of the response, with the issues in `bodyIssues` ([ADR 014](./014-consistency-redesign-proposal.md), F-006).
+
 ## Context
 
 ### What Core does today

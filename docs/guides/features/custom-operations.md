@@ -32,9 +32,10 @@ Declarative HTTP operations take `path` and derive `kind` from `method` (`GET`, 
 
 ## An operation named like a builtin
 
-`update: { method: "PATCH", path: "/settings" }` is still the builtin `update(id, body)`. Set `signature: "declared"` when
-only the name is shared: arguments, method, path and result then come from the definition, as in any custom operation.
-[`edition: "next"`](../migrations/edition-next.md) does this by itself when the path has no parameter for the id.
+`update: { method: "PATCH" }` is still the builtin `update(id, body)`, and so is one whose `path` has a parameter for the id. When
+the `path` has none, as in `path: "/settings"`, there is no id to pass: `getById`, `update`, `patch` and `delete` then take the
+arguments, method, path and result of the definition, as any custom operation. `signature: "declared"` does the same for any builtin
+name. A custom `DELETE` sends no body unless it declares `hasBody: true`.
 
 ```ts
 import { defineApi } from "apixa";

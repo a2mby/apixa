@@ -1,6 +1,6 @@
 # Diagnostics catalog
 
-> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** The codes below are the stable `APX0xx` diagnostics of the reader (`PROFILE_RULES` in `packages/contract/src/reader/profile.ts`). A test fails if a code appears here that the reader does not define, or if a reader code is missing from this file. Rules are in [specification-v1.md](./specification-v1.md); evidence is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the entries.
+> **Status: specification implemented by the private package `@apixa/contract`, not released.** The codes below are the stable `APX0xx` diagnostics of the reader (`PROFILE_RULES` in `packages/contract/src/reader/profile.ts`). A test fails if a code appears here that the reader does not define, or if a reader code is missing from this file. Rules are in [specification-v1.md](./specification-v1.md); evidence is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the entries.
 
 A diagnostic is `{ code, severity, path, pointer, message }`; a loader diagnostic also has `line` and `column`.
 

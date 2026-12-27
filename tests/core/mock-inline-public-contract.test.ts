@@ -118,9 +118,9 @@ describe("built-in operations", () => {
       .toEqualTypeOf<{ name: string; role: string; id?: number }>();
     expectTypeOf(mocked.users.create).returns.resolves.toEqualTypeOf<Row>();
     expectTypeOf(mocked.users.update).parameter(0).toEqualTypeOf<number>();
-    expectTypeOf(mocked.users.update).parameter(1).toEqualTypeOf<Partial<Row>>();
+    expectTypeOf(mocked.users.update).parameter(1).toEqualTypeOf<Partial<Omit<Row, "id">>>();
     expectTypeOf(mocked.users.update).returns.resolves.toEqualTypeOf<Row>();
-    expectTypeOf(mocked.users.patch).parameter(1).toEqualTypeOf<Partial<Row>>();
+    expectTypeOf(mocked.users.patch).parameter(1).toEqualTypeOf<Partial<Omit<Row, "id">>>();
     expectTypeOf(mocked.users.patch).returns.resolves.toEqualTypeOf<Row>();
     expectTypeOf(mocked.users.delete).parameter(0).toEqualTypeOf<number>();
     expectTypeOf(mocked.users.delete).returns.resolves.toEqualTypeOf<void>();
@@ -757,8 +757,8 @@ describe("differences that mock configuration does introduce", () => {
     expectTypeOf(keyed.users.exists).parameter(0).toEqualTypeOf<string>();
     expectTypeOf(live.users.getMany).parameter(0).toEqualTypeOf<number[]>();
     expectTypeOf(keyed.users.getMany).parameter(0).toEqualTypeOf<string[]>();
-    expectTypeOf(live.users.update).parameter(1).toEqualTypeOf<Partial<Person>>();
-    expectTypeOf(keyed.users.update).parameter(1).toEqualTypeOf<Partial<Person>>();
+    expectTypeOf(live.users.update).parameter(1).toEqualTypeOf<Partial<Omit<Person, "id">>>();
+    expectTypeOf(keyed.users.update).parameter(1).toEqualTypeOf<Partial<Omit<Person, "id">>>();
     expectTypeOf(live.users.create)
       .parameter(0)
       .toEqualTypeOf<{ slug: string; name: string; id?: number }>();

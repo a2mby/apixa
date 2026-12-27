@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { createResourceKeys } from "../../packages/react/src/keys.js";
 import { defineApi } from "@apixa/core";
@@ -8,6 +9,7 @@ describe("createResourceKeys", () => {
     const keys = createResourceKeys({
       queryKey: ["users"],
       scope: ["tenant", "acme"],
+      resource: {},
     });
 
     expect(keys.all()).toEqual(["tenant", "acme", "users"]);
@@ -32,11 +34,26 @@ describe("createResourceKeys", () => {
     expect(keys.mutation("create")).toEqual(["tenant", "acme", "users", "mutation", "create"]);
   });
 
+  it("puts the resource behind queryKey, so a key written by hand still matches", () => {
+    const resources = { users: { path: "/users" }, admins: { path: "/admins" } };
+    const api = defineApi({ baseURL: "https://api.example.com", resources });
+    const client = new QueryClient();
+    const [users, admins] = [api.users, api.admins].map((resource) =>
+      createResourceKeys({ queryKey: ["people"], scope: ["acme"], resource }),
+    );
+    expect(users!.detail(1)).toEqual(["acme", "people", "users:/users", "detail", 1]);
+    client.setQueryData(users!.list(), []);
+    client.setQueryData(admins!.list(), []);
+    const matched = (queryKey: readonly unknown[]) =>
+      client.getQueryCache().findAll({ queryKey }).length;
+    expect([matched(["acme", "people"]), matched(users!.all())]).toEqual([2, 1]);
+  });
+
   it("copies caller key arrays and keeps scopes isolated", () => {
     const root = ["users"];
     const scope = ["tenant", "a"];
-    const a = createResourceKeys({ queryKey: root, scope });
-    const b = createResourceKeys({ queryKey: root, scope: ["tenant", "b"] });
+    const a = createResourceKeys({ queryKey: root, scope, resource: {} });
+    const b = createResourceKeys({ queryKey: root, scope: ["tenant", "b"], resource: {} });
     root.push("changed");
     scope.push("changed");
     expect(a.list()).toEqual(["tenant", "a", "users", "list"]);

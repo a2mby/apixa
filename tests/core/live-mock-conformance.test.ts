@@ -216,7 +216,7 @@ describe("built-in operations behave the same on a live backend and an inline mo
 });
 
 describe("intentional differences", () => {
-  it("fails a missing record with HttpError live and MockError on the mock", async () => {
+  it("fails a missing record with the same HttpError live and on the mock", async () => {
     const fromHttp = await build(false)
       .api.users.getById(99)
       .catch((error: unknown) => error);
@@ -225,8 +225,9 @@ describe("intentional differences", () => {
       .catch((error: unknown) => error);
     expect(fromHttp).toBeInstanceOf(HttpError);
     expect((fromHttp as HttpError).status).toBe(404);
-    expect(fromMock).toBeInstanceOf(MockError);
-    expect((fromMock as MockError).code).toBe("MOCK_NOT_FOUND");
+    expect(fromMock).toBeInstanceOf(HttpError);
+    expect((fromMock as HttpError).status).toBe(404);
+    expect((fromMock as HttpError).code).toBe("MOCK_NOT_FOUND");
   });
 });
 

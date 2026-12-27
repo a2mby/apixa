@@ -51,7 +51,6 @@ export function buildClient(
     query: serialization.query,
     querySerializer: serialization.querySerializer,
     capabilities,
-    next: config.edition === "next",
     name: clientName,
   };
   const authLayer = config.auth
@@ -69,7 +68,7 @@ export function buildClient(
   const all: MockEntry[] = [];
   const resources: Record<string, ResourceRecord> = {};
   for (const [name, definition] of Object.entries(config.resources)) {
-    validateResource(name, definition, capabilities, runtime.next);
+    validateResource(name, definition, capabilities);
     const built = createResourceClient(runtime, {
       name,
       definition,

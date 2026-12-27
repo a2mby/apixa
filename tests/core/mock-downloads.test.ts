@@ -145,8 +145,7 @@ describe("mock downloads from the virtual file store", () => {
   it("a missing file is MOCK_NOT_FOUND; has() probes without throwing", async () => {
     const api = makeApi();
     const error = await api.docs.missing().catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(MockError);
-    expect((error as MockError).code).toBe("MOCK_NOT_FOUND");
+    expect(error).toMatchObject({ name: "HttpError", status: 404, code: "MOCK_NOT_FOUND" });
     expect(await api.docs.probe()).toEqual({ has: false, list: 0 });
     await upload(api);
     expect(await api.docs.probe()).toEqual({ has: false, list: 1 });
@@ -183,13 +182,17 @@ describe("mock downloads from the virtual file store", () => {
 
     await a.docs.delete(doc.id);
     expect(mockFiles(a).size).toBe(0);
-    await expect(a.docs.download({ params: { id: doc.id } })).rejects.toBeInstanceOf(MockError);
+    await expect(a.docs.download({ params: { id: doc.id } })).rejects.toMatchObject({
+      status: 404,
+    });
 
     const again = await upload(a);
     await expect(a.docs.download({ params: { id: again.id } })).resolves.toBeInstanceOf(Blob);
     resetMock(a);
     expect(mockFiles(a).size).toBe(0);
-    await expect(a.docs.download({ params: { id: again.id } })).rejects.toBeInstanceOf(MockError);
+    await expect(a.docs.download({ params: { id: again.id } })).rejects.toMatchObject({
+      status: 404,
+    });
   });
 
   it("handlers get fresh copies: mutating a download does not change the stored file", async () => {

@@ -16,7 +16,7 @@ const ada: User = { id: "1", name: "Ada" };
 const staleUser: User = { id: "1", name: "stale" };
 const freshUser: User = { id: "2", name: "fresh" };
 const cachedPage: Page = { pages: [[ada]], pageParams: [0] };
-const keys = createResourceKeys({ queryKey: ["users"] });
+const keys = createResourceKeys({ queryKey: ["users"], resource: {} });
 
 /**
  * Seed a successful entry, then start one inactive refetch and hold its response.

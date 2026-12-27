@@ -121,8 +121,6 @@ export interface ApiDescription {
   readonly version: 1;
   /** Origin and path of `baseURL`, without credentials, query or fragment. */
   readonly baseURL: string;
-  /** Present when the client opted into `edition: "next"`. */
-  readonly edition?: "next";
   /** `true` when `auth` adds a token. Never the token or its provider. */
   readonly auth?: true;
   readonly queryArrayFormat: QueryArrayFormat;
@@ -254,7 +252,6 @@ function describeClient({ runtime, auth, resources }: ClientRecord): ApiDescript
   return Object.freeze({
     version: 1 as const,
     baseURL: base.origin ? `${base.origin}${base.path}` : base.raw,
-    ...(runtime.next ? { edition: "next" as const } : {}),
     ...(auth ? { auth: true as const } : {}),
     queryArrayFormat: runtime.queryArrayFormat,
     resources: Object.freeze(

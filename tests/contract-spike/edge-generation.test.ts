@@ -116,11 +116,11 @@ describe("Bugbot #4: inline error schemas join the resource-level error union", 
       expect(error.status).toBe(status);
     }
   });
-  it("rejects a body that matches none of them (phase 'error')", async () => {
+  it("rejects a body that matches none of them (bodyIssues)", async () => {
     const { api } = client(() => ({ status: 404, body: { bogus: true } }));
     const error = await failure(api.items.getById(1));
-    expect(error).toBeInstanceOf(SchemaValidationError);
-    expect(error.phase).toBe("error");
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.bodyIssues).toBeDefined();
   });
   it("a DECLARED body-less error (searchItems 500) stays an HttpError with null data: the union accepts the empty body", async () => {
     const { api } = client(() => ({ status: 500 }));
@@ -129,11 +129,12 @@ describe("Bugbot #4: inline error schemas join the resource-level error union", 
     expect(error.status).toBe(500);
     expect(error.data).toBeNull();
   });
-  it("LIMITATION: a body that the contract does NOT declare is still a SchemaValidationError, with the status attached", async () => {
+  it("a body that the contract does NOT declare is an HttpError with the raw body and bodyIssues", async () => {
     const { api } = client(() => ({ status: 502, body: "<html>bad gateway</html>" }));
     const error = await failure(api.items.getById(1));
-    expect(error).toBeInstanceOf(SchemaValidationError);
-    expect(error.phase).toBe("error");
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.bodyIssues).toBeDefined();
+    expect(error.data).toBe("<html>bad gateway</html>");
     expect(error.status).toBe(502);
   });
 });

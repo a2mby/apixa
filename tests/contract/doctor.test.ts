@@ -51,7 +51,6 @@ describe("apixa doctor (ADR 014 C12)", () => {
     const { code, out } = await doctor(root);
     expect(out).toContain("strict null checks are on");
     expect(out).toContain("peers: 2 checked");
-    expect(out).toContain("edition:");
     expect(out).toContain("0 error(s), 0 warning(s)");
     expect(code).toBe(0);
   });
@@ -84,7 +83,7 @@ describe("apixa doctor (ADR 014 C12)", () => {
     expect(out).not.toContain("ajv");
   });
 
-  it("warns about a shared query key and a missing scope", async () => {
+  it("warns about a missing scope, not about a shared query key", async () => {
     const root = project({
       ...strict,
       "src/api.ts": `
@@ -102,43 +101,9 @@ describe("apixa doctor (ADR 014 C12)", () => {
     });
     const { code, out } = await doctor(root);
     expect(code).toBe(0);
-    expect(out.match(/query keys:/g)).toHaveLength(1);
-    expect(out).toContain("src/lists.ts:3 (api.users) and src/lists.ts:4 (api.posts)");
+    expect(out).not.toContain("query keys:");
     expect(out).toContain("the client at src/api.ts:3 sends a token, and 3 hook(s) have no scope");
-    expect(out).toContain("0 error(s), 2 warning(s)");
-  });
-
-  it("reports which clients use edition next, whose keys hold the resource", async () => {
-    const hooks = `
-      // apixa hooks
-      useResource(api.users, { queryKey: ["items"] });
-      useResource(api.posts, { queryKey: ["items"] });`;
-    const mixed = await doctor(
-      project({
-        ...strict,
-        "src/api.ts": `
-          import { defineApi, defineApis } from "apixa";
-          export const one = defineApi({ edition: "next", resources: {} } as const satisfies Config);
-          export const two = defineApis({
-            a: { edition: "next", resources: {} },
-            b: { resources: {} },
-          });`,
-        "src/lists.ts": hooks,
-      }),
-    );
-    expect(mixed.out).toContain(
-      '1 of 3 client(s) have no edition: "next" in the call (src/api.ts:6)',
-    );
-    expect(mixed.out).toContain("share one cache entry");
-    const all = await doctor(
-      project({
-        ...strict,
-        "src/api.ts": `/* apixa */ export const api = defineApi<S>()({ edition: "next", resources: {} });`,
-        "src/lists.ts": hooks,
-      }),
-    );
-    expect(all.out).toContain('all 1 client(s) use edition "next"');
-    expect(all.out).not.toContain("share one cache entry");
+    expect(out).toContain("0 error(s), 1 warning(s)");
   });
 
   it("does without TypeScript, and refuses a wrong command line", async () => {

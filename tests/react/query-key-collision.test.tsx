@@ -11,7 +11,7 @@ function client(resources: string[]) {
   } as never) as unknown as Record<string, object>;
 }
 
-describe("development warning: two resources share one queryKey (F-054)", () => {
+describe("development warning: two clients share one resource identity (F-054)", () => {
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
     warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -21,16 +21,12 @@ describe("development warning: two resources share one queryKey (F-054)", () => 
     vi.unstubAllEnvs();
   });
 
-  it("warns once when different resources use the same queryKey", () => {
+  it("does not warn for two resources with one queryKey: their keys differ", () => {
     const api = client(["colA", "colB"]);
     buildResourceQueryOptions(api.colA as never, { queryKey: ["collide"] } as never);
     buildResourceQueryOptions(api.colB as never, { queryKey: ["collide"] } as never);
     buildResourceQueryOptions(api.colB as never, { queryKey: ["collide"] } as never);
-    expect(warn).toHaveBeenCalledTimes(1);
-    const text = String(warn.mock.calls[0]?.[0]);
-    expect(text).toContain("colA (https://api.example.com/colA)");
-    expect(text).toContain("colB (https://api.example.com/colB)");
-    expect(text).toContain('["collide"]');
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("does not warn for one resource, a re-created client or different keys or scopes", () => {
@@ -51,7 +47,12 @@ describe("development warning: two resources share one queryKey (F-054)", () => 
       defineApi({ baseURL, resources: { twin: { path: "/twin" } } }).twin as never;
     buildResourceQueryOptions(at("https://a.test"), { queryKey: ["twin"] } as never);
     buildResourceQueryOptions(at("https://b.test"), { queryKey: ["twin"] } as never);
+    buildResourceQueryOptions(at("https://b.test"), { queryKey: ["twin"] } as never);
     expect(warn).toHaveBeenCalledTimes(1);
+    const text = String(warn.mock.calls[0]?.[0]);
+    expect(text).toContain("twin (https://a.test/twin)");
+    expect(text).toContain("twin (https://b.test/twin)");
+    expect(text).toContain('["twin"]');
   });
 
   it("stays silent in production and for objects that are not Apixa resources", () => {

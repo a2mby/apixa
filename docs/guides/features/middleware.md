@@ -95,10 +95,10 @@ Middleware can be set on the API, on a resource, and on an operation. It runs fr
 
 `onRequest` may return a request with another `body`. Apixa checks what the hooks leave behind, once, after the last one, and before the transport:
 
-| Body after the hooks | `schema.body`         | `schema.input`                                                             |
-| -------------------- | --------------------- | -------------------------------------------------------------------------- |
-| Unchanged            | Checked once, earlier | Checked once, earlier                                                      |
-| Replaced             | Checked again         | Checked again only with [`edition: "next"`](../migrations/edition-next.md) |
+| Body after the hooks | `schema.body`         | `schema.input`        |
+| -------------------- | --------------------- | --------------------- |
+| Unchanged            | Checked once, earlier | Checked once, earlier |
+| Replaced             | Checked again         | Checked again         |
 
 An invalid body is a `SchemaValidationError` and nothing is sent. The second check reads a body that the schema already transformed, so a schema that transforms must accept its own output. `z.coerce.number()` does. `z.string().transform(Number)` does not, because the second check gets a number.
 

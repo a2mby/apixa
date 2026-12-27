@@ -120,7 +120,9 @@ describe("defineApi", () => {
     expectTypeOf(api.users.getById).parameter(0).toEqualTypeOf<User["id"]>();
     expectTypeOf(api.users.create).parameter(0).toEqualTypeOf<CreateBodyOf<User>>();
     expectTypeOf(api.users.update).parameter(0).toEqualTypeOf<User["id"]>();
-    expectTypeOf<Parameters<typeof api.users.update>[1]>().toEqualTypeOf<Partial<User>>();
+    expectTypeOf<Parameters<typeof api.users.update>[1]>().toEqualTypeOf<
+      Partial<Omit<User, "id">>
+    >();
 
     const created = await api.users.create({ name: "Ada", email: "ada@example.com" });
     const user = await api.users.getById("1");

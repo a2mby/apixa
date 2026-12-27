@@ -1,10 +1,17 @@
 # 014 — Consistency redesign: one meaning per word, one error family, one call shape
 
-Status: **proposed (owner answers of 2026-12-16: additive only, within 3.x); R1 approved on 2026-12-17 and started in [`versions/v3.6.0/`](../../versions/v3.6.0/) (decisions R-1, R-2 and R-4); R2 and R3 approved on 2026-12-19 with R-3 (`edition` is the mechanism); R2 is implemented in [`versions/v3.9.0/`](../../versions/v3.9.0/), not released; R3 is implemented in [`versions/v3.10.0/`](../../versions/v3.10.0/), not released; R-5 is implemented as proposed and tested in both editions; its approval is not recorded.** It was
+Status: **proposed (owner answers of 2026-12-16: additive only, within 3.x); R1 approved on 2026-12-17 and started in [`versions/v3.6.0/`](../../versions/v3.6.0/) (decisions R-1, R-2 and R-4); R2 and R3 approved on 2026-12-19 with R-3 (`edition` is the mechanism); R2 is implemented in [`versions/v3.9.0/`](../../versions/v3.9.0/), not released; R3 is implemented in [`versions/v3.10.0/`](../../versions/v3.10.0/) without a switch, not released; R-5 is implemented as proposed; its approval is not recorded.** It was
 sequenced **after** the two-way OpenAPI contract work of [ADR 010](./010-two-way-openapi-contracts.md), which is merged: see
 [`docs/roadmap.md`](../roadmap.md) steps 5 to 7. Nothing here changes what ADR 010 or [`versions/v3.1.0/`](../../versions/v3.1.0/)
 decided. Items that need an owner ruling are listed under "Decisions for the owner". Implementation steps start only after the
 owner approves the design of their tier, the same rule the v3.1.0 steps follow.
+
+> **Changed on 2026-12-27 ([#237](https://github.com/a2mby/apixa/issues/237)):** the owner withdrew R-3. There are no editions: every Tier 3 change is the only behaviour, `edition` is an
+> unknown option, and development continues as v3.10.0. "How it stays additive" and each "edition next" below are history.
+> The published `apixa@3.0.0` differs, see [the changes since it](../guides/migrations/from-3.0.0.md).
+>
+> Two details differ from the text below. The resource identity comes **after** `queryKey`, not before it (C6), so a hand-written prefix
+> such as `invalidateQueries({ queryKey: ["users"] })` still matches. And `schema.input` checks a body that request middleware replaced.
 
 ## Context
 
@@ -245,7 +252,7 @@ Each change turns a reproduction in `probes/` from "flaw reproduces" to "flaw go
 | --- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | R-1 | Does R1 start only after steps 1 to 4, or may the Tier 1 items independent of the contract work be pulled forward? | **Approved 2026-12-17:** R1 starts now; roadmap steps 1 to 4 are merged.                              |
 | R-2 | Is retry-by-status a 3.x fix with a changelog note, or edition-gated?                                              | **Approved 2026-12-17:** a 3.x fix with a changelog note, not edition-gated.                          |
-| R-3 | Is `edition` accepted as the mechanism for Tier 3, or should Tier 3 become individual options?                     | **Approved 2026-12-19** with R2 and R3: accept `edition`, keep Tier 3 to the eight items listed.      |
+| R-3 | Is `edition` accepted as the mechanism for Tier 3, or should Tier 3 become individual options?                     | **Withdrawn 2026-12-27** (approved 2026-12-19): no edition, Tier 3 is the only behaviour.             |
 | R-4 | Do the field-test probes move into `tests/` as the acceptance suite?                                               | **Approved 2026-12-17:** the probes become tests, one issue per tier.                                 |
 | R-5 | Does #179's Core API description expose resolved semantics (entity vs result schema)?                              | Yes. `describeApi()` does it: `schema.entity` for a builtin, `schema.response` for a declared result. |
 

@@ -209,7 +209,7 @@ describe("v3 operation calls", () => {
     ]);
   });
 
-  it("defaults custom DELETE operations to hasBody: true while keeping builtin delete bodyless", async () => {
+  it("sends a body with a custom DELETE only when it declares hasBody", async () => {
     type State = { users: { id: number; name: string } };
     const requests: Array<{ method: string; url: string; body: unknown }> = [];
     const api = defineApi<State>()({
@@ -225,6 +225,7 @@ describe("v3 operation calls", () => {
             purge: {
               method: "DELETE",
               path: "/purge",
+              hasBody: true,
               schema: {
                 body: z.object({ reason: z.string() }),
                 response: z.object({ deleted: z.number() }),
@@ -233,7 +234,6 @@ describe("v3 operation calls", () => {
             clearFlag: {
               method: "DELETE",
               path: "/:id/flag",
-              hasBody: false,
               schema: { response: z.object({ ok: z.boolean() }) },
             },
           },

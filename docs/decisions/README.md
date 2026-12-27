@@ -17,6 +17,6 @@ Architecture decision records. Each file is Context, Decision, and Consequences.
 | 011 | [Per-status error schemas](./011-per-status-error-schemas.md)              | Proposed, nothing implemented: `schema.error` takes a status map (exact, range, `default`); additive              |
 | 012 | [Core API description](./012-core-api-description.md)                      | Proposed, nothing implemented: `describeApi(client)` returns the resolved definition; additive                    |
 | 013 | [All validation errors](./013-all-validation-errors.md)                    | Proposed, nothing implemented: Core already reports every issue; the opt-in belongs to generated validators       |
-| 014 | [Consistency redesign](./014-consistency-redesign-proposal.md)             | R1, R2 and R3 (`edition: "next"`) implemented, not released; R-5 stays proposed                                   |
+| 014 | [Consistency redesign](./014-consistency-redesign-proposal.md)             | R1, R2 and R3 implemented, not released; `edition` withdrawn; R-5 stays proposed                                  |
 
 The human guide for ADR-006 is [Schemas and ApiState](../guides/features/schemas.md). The v2-to-v3 upgrade guide is [Migrating from Apixa v2 to v3](../guides/migrations/v2-to-v3.md).

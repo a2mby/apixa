@@ -71,8 +71,8 @@ describe("request-scoped server prefetching", () => {
     // The token appears only inside the fake server's echoed data, not as request metadata.
     const parsed = JSON.parse(state) as { queries: Array<{ queryKey: unknown[] }> };
     expect(parsed.queries.map((q) => q.queryKey)).toEqual([
-      ["users", "list"],
-      ["posts", "infinite", "getAll"],
+      ["users", "users:/users", "list"],
+      ["posts", "posts:/posts", "infinite", "getAll"],
     ]);
   });
 

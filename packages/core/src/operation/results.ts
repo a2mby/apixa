@@ -157,7 +157,7 @@ function matches(actual: unknown, wanted: unknown): boolean | undefined {
 }
 
 /**
- * `getBy` / `findFirst` in edition "next": the row must match every filter that names one of its
+ * `getBy` / `findFirst`: the row must match every filter that names one of its
  * fields, as `getMany` checks ids (F-011). Filters that are no field of the row (`sort`, `q`), and
  * values that are not plain (operators, dates), say nothing about the row and are not compared.
  */

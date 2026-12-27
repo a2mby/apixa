@@ -90,13 +90,14 @@ describe("useResource", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(await act(() => result.current.getById("1"))).toEqual(ada);
     expect(await act(() => result.current.stats())).toEqual({ total: 2 });
-    expect(client.getQueryData(["users", "detail", "1"])).toEqual(ada);
+    expect(client.getQueryData(["users", "users:/users", "detail", "1"])).toEqual(ada);
     expect(client.getMutationCache().getAll()).toHaveLength(0);
 
     const created = await act(() => result.current.create({ name: "Cy", active: true }));
     expect(created).toMatchObject({ name: "Cy" });
     expect(client.getMutationCache().getAll()[0]!.options.mutationKey).toEqual([
       "users",
+      "users:/users",
       "mutation",
       "create",
     ]);
@@ -209,7 +210,9 @@ describe("useResource", () => {
       },
       { wrapper: wrap(client) },
     );
-    await waitFor(() => expect(client.getQueryData(["users", "list"])).toBeDefined());
+    await waitFor(() =>
+      expect(client.getQueryData(["users", "users:/users", "list"])).toBeDefined(),
+    );
     await waitFor(() => expect(client.getQueryData(["native"])).toBeDefined());
     await act(() => client.refetchQueries());
     expect(counts.facade).toBe(counts.native);

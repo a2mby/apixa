@@ -1,6 +1,6 @@
 # Traceability matrix
 
-> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** Every rule of the specification, traced to what proves it. A test (`tests/contract-spike/spec-conformance.test.ts`) runs the behaviors against `@apixa/contract` and fails if a rule exists in the specification and not here, if the tags disagree, or if a diagnostic code is undocumented. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 ([Approved decisions](#approved-decisions)); an evidence tag says what proves a rule, never whether it is approved.
+> **Status: specification implemented by the private package `@apixa/contract`, not released.** Every rule of the specification, traced to what proves it. A test (`tests/contract-spike/spec-conformance.test.ts`) runs the behaviors against `@apixa/contract` and fails if a rule exists in the specification and not here, if the tags disagree, or if a diagnostic code is undocumented. The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 ([Approved decisions](#approved-decisions)); an evidence tag says what proves a rule, never whether it is approved.
 
 **260 rules:** 113 `E` enforced with a diagnostic · 66 `T` pinned by a test · 13 `P` probed once · 68 `D` definitions and decisions · 0 `F` future requirements (23 gaps, all closed).
 
@@ -248,7 +248,7 @@ Everything from CP to AR runs the Phase 1 spike and stays as its record; the pac
 | RSP-8  | T   | SP  | One response schema per operation.                                                                                                                     | CV (LIMITATION)                     |
 | RSP-9  | T   | SP  | One error validator per declared status, as a `schema.error` status map on the operation; first match (exact, range, `default`), never a union.        | SC GAP-23 · AC · RT                 |
 | RSP-10 | T   | SP  | A declared error response with no body gets an entry that accepts only the empty body (`null`): an `HttpError` (`data: null`).                         | AC (GAP-23)                         |
-| RSP-11 | T   | SP  | An undeclared status with no `default` is not validated (a plain `HttpError`); a mismatch of a declared status is a `SchemaValidationError`.           | AC · RT (GAP-23)                    |
+| RSP-11 | T   | SP  | An undeclared status with no `default` is not validated (a plain `HttpError`); a mismatch of a declared status is an `HttpError` with `bodyIssues`.    | AC · RT (GAP-23)                    |
 | RSP-12 | T   | SP  | `default` and the `4XX`/`5XX` ranges are the `default` and range keys of the map, never merged into a union with numeric statuses.                     | SC GAP-23 · AC                      |
 | RSP-13 | T   | SP  | Core applies a resource-level entity schema to a builtin per builtin (`getById`, `create`, `update`, `patch` validate the entity; `getAll`, `getMan... | PL (ENTITY_SCHEMA_MODE equals Core) |
 | RSP-14 | D   | SP  | Errors that share a status share a validator, so a contract SHOULD give them schemas distinguishable by content (`code` or `type`).                    | guidance                            |

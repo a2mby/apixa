@@ -1,6 +1,6 @@
 # Interoperability: reading a contract without Apixa
 
-> **Status: specification implemented by the private package `@apixa/contract`, not released (Apixa v4).** This document explains how tools outside the TypeScript ecosystem, such as a Python or Go client generator, a documentation site, an OpenAPI linter or an AI coding agent, can consume a contract. It builds no MCP server, agent plugin or generator. Rule tags are explained in [file-format.md](./file-format.md); every rule is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules.
+> **Status: specification implemented by the private package `@apixa/contract`, not released.** This document explains how tools outside the TypeScript ecosystem, such as a Python or Go client generator, a documentation site, an OpenAPI linter or an AI coding agent, can consume a contract. It builds no MCP server, agent plugin or generator. Rule tags are explained in [file-format.md](./file-format.md); every rule is in [traceability.md](./traceability.md). The owner approved decisions O-1 to O-7 and Q-1 to Q-4 on 2026-12-16 and they are written into the rules.
 
 ## 1. The design rule
 

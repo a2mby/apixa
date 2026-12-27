@@ -1,10 +1,4 @@
-import {
-  ConfigError,
-  HttpError,
-  SchemaValidationError,
-  defineApi,
-  type ErrorSchemaMap,
-} from "@apixa/core";
+import { ConfigError, HttpError, defineApi, type ErrorSchemaMap } from "@apixa/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createFakeTransport } from "../helpers/fake-transport.js";
@@ -63,6 +57,12 @@ function configMessage(fn: () => unknown): string {
   throw new Error("expected a ConfigError");
 }
 
+/** The body failed its schema: the status still decides the class, and `bodyIssues` say why (F-006). */
+function expectUnmatched(error: unknown): void {
+  expect(error).toBeInstanceOf(HttpError);
+  expect((error as HttpError).bodyIssues?.length).toBeGreaterThan(0);
+}
+
 describe("per-status error schemas", () => {
   describe("which entry wins", () => {
     const map = { 404: NotFound, "4XX": Invalid, default: Problem };
@@ -85,11 +85,10 @@ describe("per-status error schemas", () => {
       expect((error as HttpError).data).toEqual({ kind: "problem" });
     });
 
-    it("never combines entries: a 404 body shaped like a 422 body is a schema error", async () => {
+    it("never combines entries: a 404 body shaped like a 422 body does not match", async () => {
       const error = await failure(map, { status: 404, body: { kind: "invalid", fields: [] } });
-      expect(error).toBeInstanceOf(SchemaValidationError);
-      expect((error as SchemaValidationError).phase).toBe("error");
-      expect((error as SchemaValidationError).status).toBe(404);
+      expectUnmatched(error);
+      expect((error as HttpError).status).toBe(404);
     });
 
     it("accepts numeric and string status keys", async () => {
@@ -104,9 +103,9 @@ describe("per-status error schemas", () => {
 
     it("validates 3xx keys, both exact and as a range", async () => {
       const exact = await failure({ 301: Problem }, { status: 301, body: { kind: "x" } });
-      expect(exact).toBeInstanceOf(SchemaValidationError);
+      expectUnmatched(exact);
       const range = await failure({ "3XX": Problem }, { status: 302, body: { kind: "x" } });
-      expect(range).toBeInstanceOf(SchemaValidationError);
+      expectUnmatched(range);
     });
   });
 
@@ -115,7 +114,7 @@ describe("per-status error schemas", () => {
       const raw = { anything: "goes" };
       const error = await failure({ 404: NotFound }, { status: 500, body: raw });
       expect(error).toBeInstanceOf(HttpError);
-      expect(error).not.toBeInstanceOf(SchemaValidationError);
+      expect((error as HttpError).bodyIssues).toBeUndefined();
       expect((error as HttpError).data).toEqual(raw);
     });
 
@@ -141,7 +140,7 @@ describe("per-status error schemas", () => {
         { 404: false, default: Problem },
         { status: 500, body: { kind: "free-form" } },
       );
-      expect(error).toBeInstanceOf(SchemaValidationError);
+      expectUnmatched(error);
     });
   });
 
@@ -150,10 +149,10 @@ describe("per-status error schemas", () => {
       for (const status of [400, 404, 500]) {
         const ok = await failure(Problem, { status, body: { kind: "problem" } });
         expect(ok).toBeInstanceOf(HttpError);
-        expect(ok).not.toBeInstanceOf(SchemaValidationError);
+        expect((ok as HttpError).bodyIssues).toBeUndefined();
         const bad = await failure(Problem, { status, body: { kind: "nope" } });
-        expect(bad).toBeInstanceOf(SchemaValidationError);
-        expect((bad as SchemaValidationError).status).toBe(status);
+        expectUnmatched(bad);
+        expect((bad as HttpError).status).toBe(status);
       }
     });
   });
@@ -175,15 +174,15 @@ describe("per-status error schemas", () => {
         { status: 422, body: { kind: "wrong" } },
         { operationSchema: operation },
       );
-      expect(added).toBeInstanceOf(SchemaValidationError);
+      expectUnmatched(added);
 
       const inherited = await failure(
         resource,
         { status: 500, body: { kind: "wrong" } },
         { operationSchema: operation },
       );
-      expect(inherited).toBeInstanceOf(SchemaValidationError);
-      expect((inherited as SchemaValidationError).status).toBe(500);
+      expectUnmatched(inherited);
+      expect((inherited as HttpError).status).toBe(500);
     });
 
     it("keeps a resource validator as the default under an operation map", async () => {
@@ -198,7 +197,7 @@ describe("per-status error schemas", () => {
         { status: 500, body: { kind: "wrong" } },
         { operationSchema: { 404: NotFound } },
       );
-      expect(fallback).toBeInstanceOf(SchemaValidationError);
+      expectUnmatched(fallback);
     });
 
     it("lets an operation validator replace a whole resource map", async () => {
@@ -240,7 +239,7 @@ describe("per-status error schemas", () => {
           },
         },
       } as never) as unknown as { products: { fetch(): Promise<unknown> } };
-      await expect(api.products.fetch()).rejects.toBeInstanceOf(SchemaValidationError);
+      expectUnmatched(await api.products.fetch().catch((error: unknown) => error));
     });
   });
 

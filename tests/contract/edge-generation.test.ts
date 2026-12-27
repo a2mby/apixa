@@ -112,11 +112,11 @@ describe("per-status error schemas (RSP-9 to RSP-12) run on Core", () => {
     expect(error.data).toEqual({ code: "missing" });
   });
 
-  it("rejects a body that does not match the entry of its own status (phase 'error')", async () => {
+  it("rejects a body that does not match the entry of its own status (bodyIssues)", async () => {
     const { api } = client(() => ({ status: 404, body: { bogus: true } }));
     const error = await failure(api.items.getById(1));
-    expect(error).toBeInstanceOf(SchemaValidationError);
-    expect(error.phase).toBe("error");
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error.bodyIssues).toHaveLength(1);
     expect(error.status).toBe(404);
   });
 
@@ -124,7 +124,7 @@ describe("per-status error schemas (RSP-9 to RSP-12) run on Core", () => {
     // searchItems declares 401 (ApiError) and a body-less 500; a 401 body shaped like the 500's `null` is rejected
     const wrong = client(() => ({ status: 401, body: { title: "problem shape", status: 401 } }));
     const error = await failure(wrong.api.items.searchItems({ query: { q: "x" } }));
-    expect(error).toBeInstanceOf(SchemaValidationError);
+    expect(error.bodyIssues).toHaveLength(1);
     expect(error.status).toBe(401);
     const right = client(() => ({ status: 401, body: { code: "auth", message: "no" } }));
     const ok = await failure(right.api.items.searchItems({ query: { q: "x" } }));
@@ -140,8 +140,8 @@ describe("per-status error schemas (RSP-9 to RSP-12) run on Core", () => {
       expect(error.status).toBe(status);
       const bad = client(() => ({ status, body: { nope: true } }));
       expect(
-        await failure(bad.api.items.create({ name: "x" }, { query: { limit: 1 } })),
-      ).toBeInstanceOf(SchemaValidationError);
+        (await failure(bad.api.items.create({ name: "x" }, { query: { limit: 1 } }))).bodyIssues,
+      ).toHaveLength(1);
     }
   });
 
@@ -157,7 +157,7 @@ describe("per-status error schemas (RSP-9 to RSP-12) run on Core", () => {
     const { api } = client(() => ({ status: 502, body: "<html>bad gateway</html>" }));
     const error = await failure(api.items.getById(1));
     expect(error).toBeInstanceOf(HttpError);
-    expect(error).not.toBeInstanceOf(SchemaValidationError);
+    expect(error.bodyIssues).toBeUndefined();
     expect(error.status).toBe(502);
     expect(error.data).toBe("<html>bad gateway</html>");
   });

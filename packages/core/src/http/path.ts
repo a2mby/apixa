@@ -7,6 +7,15 @@ const PARAM = /\\:|:([A-Za-z0-9_]+)/g;
 /** `.`, `..` and their percent-encoded forms: a URL parser (or a server that decodes) resolves them. */
 const DOT_SEGMENT = /^(?:\.|%2e){1,2}$/i;
 
+/** `encodeURIComponent`, whose plain `URIError` for half of a surrogate pair becomes `refuse()`. */
+export function encodeText(text: string, refuse: () => never): string {
+  try {
+    return encodeURIComponent(text);
+  } catch {
+    return refuse();
+  }
+}
+
 /** Fill `:name` segments (URL-encoded). The scheme/port part of an absolute URL is left alone. */
 export function interpolatePath(path: string, params?: PathParams): string {
   const absolute = /^(https?:\/\/[^/]+)(.*)$/i.exec(path);
@@ -27,7 +36,11 @@ export function interpolatePath(path: string, params?: PathParams): string {
           `Path parameter "${key}" for ${path} must not be "." or ".." (got ${JSON.stringify(text)}); a dot segment would change the request path.`,
         );
       }
-      return encodeURIComponent(text);
+      return encodeText(text, () => {
+        throw new ValidationError(
+          `Path parameter "${key}" for ${path} is not valid Unicode text (half of a surrogate pair).`,
+        );
+      });
     })
   );
 }

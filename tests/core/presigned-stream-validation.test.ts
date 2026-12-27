@@ -301,7 +301,7 @@ describe("presigned stream: maxResponseSize keeps its ValidationError", () => {
 });
 
 describe("a failed presigned response and the issues of its schema", () => {
-  it.each([false, "next"] as const)("quotes nothing of the body (edition %s)", async (edition) => {
+  it("quotes nothing of the body", async () => {
     const quoting = {
       "~standard": {
         version: 1 as const,
@@ -311,7 +311,6 @@ describe("a failed presigned response and the issues of its schema", () => {
     };
     const api = defineApi({
       baseURL: "https://api.example.com",
-      ...(edition ? { edition } : {}),
       transport: createFetchTransport(async () => Response.json({ signed: url }, { status: 403 })),
       resources: {
         files: {
