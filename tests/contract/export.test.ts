@@ -241,6 +241,30 @@ describe("exportOpenApi: what cannot be exported is reported, never dropped", ()
     expect(JSON.stringify(result.document)).not.toContain("readOnly");
   });
 
+  it("exports the formats whose pattern Zod writes in a form the profile refuses", () => {
+    const Host = z.object({
+      mail: z.email().max(80),
+      v4: z.ipv4().max(20),
+      v6: z.ipv6().max(50),
+      own: z.email({ pattern: /@corp[.]com$/ }).max(80),
+      day: z.iso.date().max(12),
+    });
+    const result = run(
+      api({}, { schema: { response: Host }, operations: { getAll: true, getById: true } }),
+    );
+    expect(result.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const message = result.diagnostics.find((d) => d.code === "APX320")!.message;
+    expect(message).toContain("format email, ipv6 is left out");
+    const properties = (result.document as any).paths["/users/{id}"].get.responses["2XX"].content[
+      "application/json"
+    ].schema.properties;
+    expect(properties.mail).toEqual({ type: "string", format: "email", maxLength: 80 });
+    expect(properties.v6).toEqual({ type: "string", format: "ipv6", maxLength: 50 });
+    // A pattern the profile accepts says more than the format, and stays.
+    expect(properties.own.pattern).toBe("@corp[.]com$");
+    expect(properties.day.pattern).toBeTypeOf("string");
+  });
+
   it("refuses an unconstrained schema (an empty JSON Schema validates nothing)", () => {
     const empty = {
       "~standard": {

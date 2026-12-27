@@ -7,7 +7,7 @@ import type {
 } from "@apixa/core";
 import { diagnostic, errorsOf, type Diagnostic, type Segment } from "../diagnostics.js";
 import { walkSchema } from "../reader/checks.js";
-import { validateProfile } from "../reader/profile.js";
+import { KNOWN_FORMATS, patternProblem, validateProfile } from "../reader/profile.js";
 
 type Json = Record<string, unknown>;
 
@@ -78,6 +78,7 @@ export const EXPORT_CODES = {
   APX318:
     "a presigned operation or an advanced transfer: its requests go to URLs that only the call knows",
   APX319: "the client sends authentication or headers that the document does not state",
+  APX320: "a pattern the profile refuses is left out: the format beside it states the rule",
 } as const;
 
 type View = "input" | "output";
@@ -134,7 +135,17 @@ function toJsonSchema(
   // Each exported schema is already one direction. Kept in a request, `readOnly` would tell other tools not to send a
   // property that Core requires (`.readonly()` of Zod writes the keyword, and means something else).
   let marked = false;
+  const stated = new Set<string>();
   walkSchema(json, "", (s) => {
+    // Zod writes its own expression beside the formats email, ipv4 and ipv6, and SCH-8 refuses it.
+    if (
+      typeof s.pattern === "string" &&
+      (KNOWN_FORMATS as readonly unknown[]).includes(s.format) &&
+      patternProblem(s.pattern)
+    ) {
+      stated.add(String(s.format));
+      delete s.pattern;
+    }
     for (const keyword of ["readOnly", "writeOnly"])
       if (keyword in s) {
         marked = true;
@@ -146,6 +157,15 @@ function toJsonSchema(
       diagnostic(
         "APX305",
         "readOnly / writeOnly is left out: this schema describes one direction, with every property that direction has",
+        at,
+        { severity: "warning" },
+      ),
+    );
+  if (stated.size > 0)
+    out.push(
+      diagnostic(
+        "APX320",
+        `the pattern beside format ${[...stated].join(", ")} is left out: it is not a safe expression, and the format states the rule. A narrower rule of your own needs a simpler pattern`,
         at,
         { severity: "warning" },
       ),

@@ -462,3 +462,4 @@ Only `generate` raises these, because only `generate` runs the tools: `validate`
 | `APX317` | a bulk operation: its per-item result is not described by a schema, so it is not exported                           |
 | `APX318` | a presigned operation or an advanced transfer: its requests go to URLs that only the call knows                     |
 | `APX319` | the client sends authentication or headers that the document does not state                                         |
+| `APX320` | a pattern the profile refuses is left out: the format beside it states the rule                                     |

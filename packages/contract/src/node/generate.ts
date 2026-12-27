@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { diagnostic, errorsOf, type Diagnostic } from "../diagnostics.js";
 import { emitApiModule, planContract, schemaSet, validatorTypes } from "../generate/plan.js";
-import { selfContained, splitContract } from "../reader/extensions.js";
+import { foreignView, splitContract } from "../reader/extensions.js";
 import { applyViews } from "../reader/views.js";
 
 export interface GenerateOptions {
@@ -145,7 +145,8 @@ export async function generateClient(
   });
   let types: string;
   try {
-    types = openapiTS.astToString(await openapiTS.default(selfContained(view) as never));
+    // Without `x-apixa`: the tool needs none of it, and fails on a resource named `valueOf`.
+    types = openapiTS.astToString(await openapiTS.default(foreignView(view) as never));
   } catch (cause) {
     return refused("openapi-typescript cannot read the contract", cause);
   }
