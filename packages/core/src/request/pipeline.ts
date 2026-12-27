@@ -1013,14 +1013,10 @@ export async function runOperation(
       const destination = queryAt < 0 ? beforeFragment : beforeFragment.slice(0, queryAt);
       if (queryAt >= 0) {
         const fromUrl: Record<string, string | string[]> = Object.create(null);
-        for (const [key, value] of new URLSearchParams(beforeFragment.slice(queryAt + 1))) {
-          const previous = fromUrl[key];
-          fromUrl[key] =
-            previous === undefined
-              ? value
-              : Array.isArray(previous)
-                ? [...previous, value]
-                : [previous, value];
+        const params = new URLSearchParams(beforeFragment.slice(queryAt + 1));
+        for (const key of new Set(params.keys())) {
+          const values = params.getAll(key);
+          fromUrl[key] = values.length > 1 ? values : values[0]!;
         }
         if (paginationConfig && !mocked) {
           assertNoWireCollision(paginationConfig, request.query, fromUrl, failPagination);
@@ -1036,52 +1032,38 @@ export async function runOperation(
       ) {
         // Hooks see wire keys. Recover the known logical keys before validating their replacement,
         // while preserving builtin queryExtra entries and pagination wire parameters untouched.
+        const wireName = (key: string) =>
+          op.queryTransform ? transformedKeyName(key, op.queryTransform) : key;
         const reverse = new Map(
-          Object.keys(appCallerQuery ?? {}).map((key) => [
-            op.queryTransform ? transformedKeyName(key, op.queryTransform) : key,
-            key,
-          ]),
+          Object.keys(appCallerQuery ?? {}).map((key) => [wireName(key), key] as const),
         );
-        const extraKeys = new Set<string>();
-        for (const key of Object.keys(call.queryExtra ?? {})) {
-          extraKeys.add(key);
-          if (op.queryTransform) extraKeys.add(transformedKeyName(key, op.queryTransform));
-        }
-        const paginationKeys = new Set<string>(
-          paginationConfig ? controlQueryKeys(paginationConfig) : [],
-        );
-        if (paginationConfig && op.queryTransform) {
-          for (const key of logicalQueryKeys(paginationConfig.mode)) {
-            paginationKeys.add(transformedKeyName(key, op.queryTransform));
-          }
-        }
-        for (const key of Object.keys(paginationWireQuery ?? {})) {
-          paginationKeys.add(key);
-        }
+        const controlKeys = paginationConfig && controlQueryKeys(paginationConfig);
+        const owned = [
+          ...Object.keys(call.queryExtra ?? {}),
+          ...(paginationConfig ? logicalQueryKeys(paginationConfig.mode) : []),
+        ];
+        const kept = new Set<string>([
+          ...Object.keys(call.queryExtra ?? {}),
+          ...owned.map(wireName),
+          ...(controlKeys ?? []),
+          ...Object.keys(paginationWireQuery ?? {}),
+        ]);
         const logical: Record<string, unknown> = {};
-        const preservedExtra: Record<string, unknown> = {};
-        const preservedPagination: Record<string, unknown> = {};
+        const preserved: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(request.query ?? {})) {
           const name = reverse.get(key) ?? key;
-          if (extraKeys.has(key) || extraKeys.has(name)) {
-            preservedExtra[key] = value;
-          } else if (paginationKeys.has(key) || paginationKeys.has(name)) {
-            preservedPagination[key] = value;
-          } else {
-            logical[name] = value;
-          }
+          if (kept.has(key) || kept.has(name)) preserved[key] = value;
+          else logical[name] = value;
         }
         const parsed = prepareQuery(
           op.schema.query,
           logical as QueryParams,
           at("query"),
-          paginationConfig ? controlQueryKeys(paginationConfig) : undefined,
+          controlKeys,
         );
-        const transformedApp = transformQuery(parsed as QueryParams, op.queryTransform) ?? {};
         request.query = {
-          ...transformedApp,
-          ...preservedExtra,
-          ...preservedPagination,
+          ...transformQuery(parsed as QueryParams, op.queryTransform),
+          ...preserved,
         } as QueryParams;
       }
       const qs = client.querySerializer
@@ -1428,9 +1410,13 @@ export async function runOperation(
         const length = responseHeaders.get("content-length");
         if (length !== null && /^\d+$/.test(length)) {
           const size = Number(length);
-          channel.sink({ phase: "start", direction: "download", loaded: 0, total: size });
-          channel.sink({ phase: "progress", direction: "download", loaded: size, total: size });
-          channel.sink({ phase: "complete", direction: "download", loaded: size, total: size });
+          for (const phase of ["start", "progress", "complete"] as const)
+            channel.sink({
+              phase,
+              direction: "download",
+              loaded: phase === "start" ? 0 : size,
+              total: size,
+            });
         } else {
           channel.unsupported("download", "mocked response has no wire size");
         }
@@ -1507,15 +1493,13 @@ export async function runOperation(
             signal,
             // The request is still the live, unredacted one here: a presigned call shows a copy.
             abortError: () =>
-              delegated
-                ? classify(
-                    signal.reason,
-                    signal,
-                    timedOut(),
-                    redactPresigned({ ...request! }, signal),
-                    true,
-                  )
-                : classify(signal.reason, signal, timedOut(), request),
+              classify(
+                signal.reason,
+                signal,
+                timedOut(),
+                delegated ? redactPresigned({ ...request! }, signal) : request,
+                delegated !== undefined,
+              ),
             // A presigned stream's read failure may name the destination: surface a generic error.
             // Apixa's own size-limit error holds no destination and keeps its `ValidationError`
             // contract, like the `Content-Length` pre-check.
@@ -1757,15 +1741,21 @@ export async function runOperation(
         const recovered = await abortable(work, signal);
         if (recovered !== undefined) {
           if (replayFinished && recovered === replayResult) return recovered;
-          if (options.full)
-            return await finalizeOutput(assertResponse(recovered, "error middleware recovery"));
-          const envelope: ApiResponse<unknown> = {
-            data: recovered,
-            status: error instanceof ApiError ? (error.status ?? 0) : 0,
-            headers: new Headers(),
-            request: request!,
-          };
-          return (await finalizeOutput(envelope)).data;
+          const envelope: ApiResponse<unknown> = options.full
+            ? assertResponse(recovered, "error middleware recovery")
+            : {
+                data: recovered,
+                status: error instanceof ApiError ? (error.status ?? 0) : 0,
+                headers: new Headers(),
+                request: request!,
+              };
+          // A call that failed before its request was built still has a name for the result checks.
+          const names = { resource: resource.name, operation: op.name } as ApiRequest;
+          const final = await finalizeOutput({
+            ...envelope,
+            request: envelope.request ?? request ?? names,
+          });
+          return options.full ? final : final.data;
         }
       } catch (next) {
         error = next;
