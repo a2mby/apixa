@@ -86,42 +86,23 @@ export function readLogicalPagination(
   for (const key of LOGICAL_KEYS[resolved.mode]) {
     const raw = source[key];
     if (raw === undefined || raw === null || raw === "") continue;
-    switch (key) {
-      case "page": {
-        const n = integer(raw, 1);
-        if (n === undefined) fail("pagination `page` must be a positive integer.");
-        logical.page = n;
-        break;
-      }
-      case "pageSize": {
-        const n = integer(raw, 1);
-        if (n === undefined) fail("pagination `pageSize` must be a positive integer.");
-        if (resolved.maxPageSize !== undefined && n > resolved.maxPageSize) {
-          fail(
-            `pagination \`pageSize\` exceeds the configured maxPageSize (${resolved.maxPageSize}).`,
-          );
-        }
-        logical.pageSize = n;
-        break;
-      }
-      case "offset": {
-        const n = integer(raw, 0);
-        if (n === undefined) fail("pagination `offset` must be a non-negative integer.");
-        logical.offset = n;
-        break;
-      }
-      default: {
-        // `cursor` / `before`: opaque strings, preserved exactly.
-        const value =
-          typeof raw === "string"
-            ? raw
-            : options.numericCursor && typeof raw === "number"
-              ? String(raw)
-              : undefined;
-        if (value === undefined) fail(`pagination \`${key}\` must be a string.`);
-        (logical as Record<string, unknown>)[key] = value;
-      }
+    let value: string | number | undefined;
+    if (key === "cursor" || key === "before") {
+      // Opaque strings, preserved exactly.
+      if (typeof raw === "string") value = raw;
+      else if (options.numericCursor && typeof raw === "number") value = String(raw);
+      else fail(`pagination \`${key}\` must be a string.`);
+    } else {
+      const min = key === "offset" ? 0 : 1;
+      value = integer(raw, min);
+      if (value === undefined)
+        fail(`pagination \`${key}\` must be a ${min ? "positive" : "non-negative"} integer.`);
+      if (key === "pageSize" && resolved.maxPageSize !== undefined && value > resolved.maxPageSize)
+        fail(
+          `pagination \`pageSize\` exceeds the configured maxPageSize (${resolved.maxPageSize}).`,
+        );
     }
+    Object.assign(logical, { [key]: value });
   }
   if (logical.cursor !== undefined && logical.before !== undefined) {
     fail("pagination `cursor` and `before` cannot be combined.");
@@ -285,21 +266,15 @@ export function assertNoWireCollision(
   fromUrl: Row,
   fail: Fail,
 ): void {
+  if (!structured) return;
   for (const key of LOGICAL_KEYS[resolved.mode]) {
     const wire = resolved.params?.[key as keyof PaginationParams];
-    if (wire === undefined) continue;
-    if (Object.hasOwn(fromUrl, wire) && structured && Object.hasOwn(structured, wire)) {
+    if (wire === undefined || !Object.hasOwn(structured, wire)) continue;
+    if (Object.hasOwn(fromUrl, wire))
       fail(`pagination backend name "${wire}" is set both in the URL and in the request query.`);
-    }
     // Middleware added the logical name beside the mapped backend name.
-    if (
-      wire !== key &&
-      structured &&
-      Object.hasOwn(structured, key) &&
-      Object.hasOwn(structured, wire)
-    ) {
+    if (wire !== key && Object.hasOwn(structured, key))
       fail(`pagination \`${key}\` and its backend name "${wire}" are both set on the request.`);
-    }
   }
 }
 

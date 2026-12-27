@@ -1,3 +1,4 @@
+import { typeName } from "../utils/options.js";
 import { ConfigError } from "../errors/index.js";
 import type { QueryArrayFormat, QueryOptions } from "../types/definition.js";
 import { RESPONSE_STAGES, type LayerOptions, type ResponseStage } from "../types/definition.js";
@@ -7,7 +8,6 @@ import { resolveRetryConfig, resolveTimeout } from "../request/retry.js";
 import type { AuthHooks } from "./auth.js";
 import {
   assertKnownKeys,
-  typeName,
   validateHooks,
   validateResponseOptions,
   validateSerialization,
@@ -221,10 +221,9 @@ function mergeResponse(
   legacy: Record<string, unknown> | undefined,
   modern: Record<string, unknown> | undefined,
 ): LayerOptions["response"] | undefined {
-  if (!legacy && !modern) return undefined;
-  const unwrap = modern && modern.unwrap !== undefined ? modern.unwrap : legacy?.unwrap;
-  const parse = modern && modern.parse !== undefined ? modern.parse : legacy?.parse;
-  const validate = modern && modern.validate !== undefined ? modern.validate : legacy?.validate;
+  const [unwrap, parse, validate] = ["unwrap", "parse", "validate"].map((key) =>
+    modern?.[key] !== undefined ? modern[key] : legacy?.[key],
+  );
   if (unwrap === undefined && parse === undefined && validate === undefined) return undefined;
   return { unwrap, parse, validate } as LayerOptions["response"];
 }
@@ -241,9 +240,13 @@ export function resolveScopeSettings(
   assertSafeKeys(where, raw);
   const settings =
     raw.settings === undefined ? undefined : assertSettingsShape(where, raw.settings, scope);
-  const request = settings && isPlainObject(settings.request) ? settings.request : undefined;
-  const responseSettings =
-    settings && isPlainObject(settings.response) ? settings.response : undefined;
+  // `assertSettingsShape` checked that every category given is an object.
+  const {
+    request,
+    response: responseSettings,
+    serialization: serial,
+    validation,
+  } = (settings ?? {}) as Partial<Record<string, Record<string, unknown>>>;
   // `response: false` turns every hook off, the same as writing the three of them.
   const legacyResponse =
     raw.response === false
@@ -251,8 +254,6 @@ export function resolveScopeSettings(
       : isPlainObject(raw.response)
         ? raw.response
         : undefined;
-  const serial =
-    settings && isPlainObject(settings.serialization) ? settings.serialization : undefined;
 
   /** The two places one option can be set at this scope. */
   const once = (
@@ -275,15 +276,13 @@ export function resolveScopeSettings(
   if (scope === "api")
     once(raw, serial, ["queryArrayFormat", "query", "querySerializer"], "", "serialization.");
 
-  const retry = (settings && settings.retry !== undefined ? settings.retry : raw.retry) as
+  const retry = (settings?.retry !== undefined ? settings.retry : raw.retry) as
     RetryOption | undefined;
-  const timeout = (request && request.timeout !== undefined ? request.timeout : raw.timeout) as
+  const timeout = (request?.timeout !== undefined ? request.timeout : raw.timeout) as
     TimeoutOption | undefined;
-  const middleware =
-    settings && settings.middleware !== undefined ? settings.middleware : raw.middleware;
-  const retryLabel = settings?.retry !== undefined ? `${where}.settings.retry` : `${where}.retry`;
-  const timeoutLabel =
-    request?.timeout !== undefined ? `${where}.settings.request.timeout` : `${where}.timeout`;
+  const middleware = settings?.middleware !== undefined ? settings.middleware : raw.middleware;
+  const retryLabel = `${where}${settings?.retry !== undefined ? ".settings" : ""}.retry`;
+  const timeoutLabel = `${where}${request?.timeout !== undefined ? ".settings.request" : ""}.timeout`;
   resolveRetryConfig(retry, retryLabel);
   resolveTimeout(timeout, timeoutLabel);
 
@@ -313,9 +312,7 @@ export function resolveScopeSettings(
           ),
         }
       : {}),
-    ...(settings && isPlainObject(settings.validation) && settings.validation.strict !== undefined
-      ? { strict: settings.validation.strict as boolean }
-      : {}),
+    ...(validation?.strict !== undefined ? { strict: validation.strict as boolean } : {}),
   };
 
   let serialization: ResolvedSerialization | undefined;

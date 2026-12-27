@@ -32,14 +32,9 @@ export function validateAdvanced(config: AdvancedTransferConfig): void {
     (typeof config.source !== "string" && typeof config.source !== "function")
   )
     throw new ConfigError("Invalid advanced transfer configuration.");
-  for (const [name, n] of Object.entries({
-    chunkSize: config.chunkSize,
-    concurrency: config.concurrency,
-    maxParts: config.maxParts,
-  })) {
-    if (n !== undefined && !integer(n, 1))
+  for (const name of ["chunkSize", "concurrency", "maxParts"] as const)
+    if (config[name] !== undefined && !integer(config[name], 1))
       throw new ConfigError(`transfer.${name} must be a positive safe integer.`);
-  }
   if (
     config.integrity !== undefined &&
     config.integrity !== "sha256" &&
@@ -58,16 +53,14 @@ export function validateAdvanced(config: AdvancedTransferConfig): void {
   for (const key of ["initiate", "uploadPart", "complete"] as const)
     if (typeof p[key] !== "function")
       throw new ConfigError(`transfer.protocol.${key} is required.`);
-  for (const key of ["independentParts", "replaySafeParts"] as const) {
-    if (p[key] !== undefined && typeof p[key] !== "boolean")
-      throw new ConfigError(`Invalid transfer.protocol.${key}.`);
-  }
-  for (const key of ["inspect", "abort", "renew"] as const)
-    if (p[key] !== undefined && typeof p[key] !== "function")
-      throw new ConfigError(`Invalid transfer.protocol.${key}.`);
-  for (const key of ["minChunkSize", "maxChunkSize", "maxParts"] as const)
-    if (p[key] !== undefined && !integer(p[key], 1))
-      throw new ConfigError(`Invalid transfer.protocol.${key}.`);
+  const optional = (keys: readonly (keyof typeof p)[], valid: (value: unknown) => boolean) => {
+    for (const key of keys)
+      if (p[key] !== undefined && !valid(p[key]))
+        throw new ConfigError(`Invalid transfer.protocol.${key}.`);
+  };
+  optional(["independentParts", "replaySafeParts"], (value) => typeof value === "boolean");
+  optional(["inspect", "abort", "renew"], (value) => typeof value === "function");
+  optional(["minChunkSize", "maxChunkSize", "maxParts"], (value) => integer(value, 1));
   if ((p.minChunkSize ?? 1) > (p.maxChunkSize ?? Number.MAX_SAFE_INTEGER))
     throw new ConfigError("Conflicting protocol chunk limits.");
 }

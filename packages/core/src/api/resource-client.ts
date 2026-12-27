@@ -156,6 +156,9 @@ function stripUndefined<T extends object>(value: T | undefined): Partial<T> {
   ) as Partial<T>;
 }
 
+const declaredFileFields = ({ fileFields = [] }: Record<string, unknown>): string[] =>
+  Array.isArray(fileFields) ? fileFields : Object.keys(fileFields as object);
+
 function prepareFiles(
   capabilities: Capabilities,
   def: Record<string, unknown>,
@@ -168,13 +171,14 @@ function prepareFiles(
 > {
   const wire = (field: string) => (requestKeys ? convertKey(field, requestKeys) : field);
   const config = def.fileFields as readonly string[] | Record<string, FileFieldOptions> | undefined;
-  const fields = config === undefined ? [] : Array.isArray(config) ? config : Object.keys(config);
+  const resourceConfig = (Array.isArray(config) ? {} : (config ?? {})) as Record<
+    string,
+    FileFieldOptions
+  >;
+  const fields = declaredFileFields(def);
   const aliases = new Map<string, string>();
-  if (config !== undefined && !Array.isArray(config)) {
-    for (const [field, options] of Object.entries(config as Record<string, FileFieldOptions>)) {
-      if (options?.name !== undefined) aliases.set(wire(field), options.name);
-    }
-  }
+  for (const [field, options] of Object.entries(resourceConfig))
+    if (options?.name !== undefined) aliases.set(wire(field), options.name);
   const layers = [def.multipart, declared?.multipart] as Array<MultipartOptions | undefined>;
   const merged = { ...layers[0], ...layers[1] };
   const multipart: MultipartRuntime = {
@@ -186,13 +190,9 @@ function prepareFiles(
     jsonFields: new Set((merged.jsonFields ?? []).map(wire)),
   };
   // Opt-in file rules: `undefined` unless something is configured, so unconfigured calls pay nothing.
-  const resourceConfig = (config !== undefined && !Array.isArray(config) ? config : {}) as Record<
-    string,
-    FileFieldOptions
-  >;
   const overrides = declared?.fileFields ?? {};
   for (const field of Object.keys(overrides)) {
-    if (!(field in resourceConfig) && !fields.includes(field)) {
+    if (!fields.includes(field)) {
       throw new ConfigError(
         `${where ?? "operation"}.fileFields.${field}: "${field}" is not declared in the resource's fileFields.`,
       );
@@ -310,6 +310,7 @@ export function createResourceClient(
     );
   }
   const slice = def.slice as ResourceSlice | undefined;
+  const idKey = (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id";
   const resourceParamNames = extractPathParamNames(resourcePath);
 
   const operations = expandOperations(
@@ -326,14 +327,10 @@ export function createResourceClient(
     const convention = isBuiltinOperation(opName, definition, client.next)
       ? BUILTIN_CONVENTIONS[opName]
       : undefined;
-    const fn =
-      typeof definition === "function"
-        ? definition
-        : isRunDefinition(definition)
-          ? definition.run
-          : undefined;
+    const runner = isRunDefinition(definition) ? definition : undefined;
+    const fn = typeof definition === "function" ? definition : runner?.run;
     if (fn) {
-      const kind = convention?.access ?? (definition as OperationRunDefinition).kind!;
+      const kind = convention?.access ?? runner!.kind!;
       out[opName] = functionOperation(
         client,
         runtime,
@@ -343,10 +340,8 @@ export function createResourceClient(
         prepareLayers(where, [...baseLayers, resourceLayer]),
         def,
         resourceError,
-        typeof definition === "object"
-          ? (definition as OperationRunDefinition).presigned
-          : undefined,
-        typeof definition === "object" && (definition as OperationRunDefinition).readOnly === true,
+        runner?.presigned,
+        runner?.readOnly === true,
       );
       records[opName] = { builtin: convention !== undefined, kind };
       metadata[opName] = Object.freeze({
@@ -412,17 +407,9 @@ export function createResourceClient(
     );
     if (declared.transfer !== undefined) {
       op.transfer = declared.transfer;
-      if (typeof declared.transfer.source === "string") {
-        const fields = def.fileFields;
-        if (
-          !(Array.isArray(fields)
-            ? fields.includes(declared.transfer.source)
-            : fields &&
-              typeof fields === "object" &&
-              Object.hasOwn(fields, declared.transfer.source))
-        )
-          throw new ConfigError("Transfer source must name a declared file field.");
-      }
+      const { source } = declared.transfer;
+      if (typeof source === "string" && !declaredFileFields(def).includes(source))
+        throw new ConfigError("Transfer source must name a declared file field.");
       op.transferLayers = prepareLayers(
         where,
         // The steps take their options from the resource; only "send no token" follows the operation.
@@ -430,10 +417,14 @@ export function createResourceClient(
         READ_ONLY_RETRY_METHODS,
       );
     }
-    if (declared.safeToRetry !== undefined) op.safeToRetry = declared.safeToRetry;
-    if (declared.safeToReplay !== undefined) op.safeToReplay = declared.safeToReplay;
-    if (declared.presigned !== undefined) op.presigned = declared.presigned;
-    if (declared.responseType !== undefined) op.responseType = declared.responseType;
+    for (const key of [
+      "safeToRetry",
+      "safeToReplay",
+      "presigned",
+      "responseType",
+      "onTransfer",
+    ] as const)
+      if (declared[key] !== undefined) Object.assign(op, { [key]: declared[key] });
     const entityMode = convention ? ENTITY_SCHEMA_MODE[opName] : undefined;
     const optedOut = declared.schema?.entity === false;
     const explicitResult = isStandardSchema(declared.schema?.response);
@@ -453,11 +444,10 @@ export function createResourceClient(
       entityMode !== undefined &&
       !explicitResult &&
       !declared.bulk;
-    if (resourceInput && !declared.schema?.body && hasBody && convention) {
-      if (opName === "create" || opName === "createMany") {
-        op.inputSchema = resourceInput;
-        op.inputMode = opName === "create" ? "entity" : "list";
-      }
+    const inputMode = opName === "create" ? "entity" : opName === "createMany" ? "list" : undefined;
+    if (resourceInput && !declared.schema?.body && hasBody && convention && inputMode) {
+      op.inputSchema = resourceInput;
+      op.inputMode = inputMode;
     }
     // The error body is decoded for JSON responses only, so the schema applies to those (F-024).
     if (op.responseType === undefined || op.responseType === "json" || op.responseType === "auto") {
@@ -471,7 +461,6 @@ export function createResourceClient(
       op.pagination !== undefined,
       op.responseOrder !== undefined,
     );
-    if (declared.onTransfer !== undefined) op.onTransfer = declared.onTransfer;
     if (declared.mock !== undefined) {
       op.mockHandler = declared.mock as PreparedOperation["mockHandler"];
     }
@@ -509,7 +498,7 @@ export function createResourceClient(
       ? builtinOperation(opName as BuiltinConventionName, op, run, {
           resourceParamNames,
           slice,
-          idKey: (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id",
+          idKey,
           paginated: op.pagination !== undefined,
           falseOn: declared.falseOn,
           verify: client.next && declared.verify !== false,
@@ -544,7 +533,7 @@ export function createResourceClient(
     record: {
       name,
       path: resourcePath,
-      idKey: (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id",
+      idKey,
       mocked: runtime.mock !== undefined,
       entity: resourceEntity,
       error: resourceError,
@@ -725,8 +714,10 @@ function builtinOperation(
             );
         }),
     });
-  const paramNames = extractPathParamNames(op.path);
-  const idParam = paramNames.find((p) => !ctx.resourceParamNames.includes(p));
+  /** The rows of a list response: a normalized page, or an array. */
+  const listed: CallInput["fromHttp"] = (data, _status, response) =>
+    ctx.paginated ? expectPaginatedRecord(data, response) : toArray(data, response);
+  const idParam = extractPathParamNames(op.path).find((p) => !ctx.resourceParamNames.includes(p));
   const keyName = (field: string) =>
     op.queryTransform ? convertKey(field, op.queryTransform.keys) : field;
 
@@ -764,15 +755,18 @@ function builtinOperation(
           queryExtra: { [ctx.idKey]: ids },
           options,
           paginated: ctx.paginated,
-          fromHttp: (data, _status, response) =>
-            ctx.paginated ? expectPaginatedRecord(data, response) : toArray(data, response),
+          fromHttp: listed,
           finalize: (data, _status, response) => {
-            if (ctx.paginated && isRecord(data))
-              return {
-                ...data,
-                data: finalizeBatch(data.data, ids, finalIdKey, options?.sortBy, response, true),
-              };
-            return finalizeBatch(data, ids, finalIdKey, options?.sortBy, response, false);
+            const page = ctx.paginated && isRecord(data) ? data : undefined;
+            const rows = finalizeBatch(
+              page ? page.data : data,
+              ids,
+              finalIdKey,
+              options?.sortBy,
+              response,
+              page !== undefined,
+            );
+            return page ? { ...page, data: rows } : rows;
           },
           intent: (wire) => ({ op: "getMany", ids, query: wire.query }),
         });
@@ -831,57 +825,36 @@ function builtinOperation(
   }
 
   return (...args) => {
-    const isIdentity =
-      name === "getById" || name === "delete" || name === "update" || name === "patch";
-    let params: RequestOptions["params"];
-    let body: unknown;
-    let options: RequestOptions | undefined;
-    if (isIdentity) {
-      const writeBody = (name === "update" || name === "patch") && op.hasBody;
-      options = args[writeBody ? 2 : 1] as RequestOptions | undefined;
-      body = writeBody ? args[1] : undefined;
-      if (writeBody && body === undefined)
-        return Promise.reject(new ValidationError(`${name}: a positional body is required.`));
-      params = {
-        ...options?.params,
-        ...(idParam ? { [idParam]: args[0] as string | number } : {}),
-      };
-    } else {
-      body = op.hasBody ? args[0] : undefined;
-      options = args[op.hasBody ? 1 : 0] as RequestOptions | undefined;
-      params = options?.params;
-    }
+    const replaces = name === "update" || name === "patch";
+    const identity = replaces || name === "getById" || name === "delete";
+    const writeBody = op.hasBody && (replaces || !identity);
+    const at = identity ? 1 : 0;
+    const body = writeBody ? args[at] : undefined;
+    const options = args[writeBody ? at + 1 : at] as RequestOptions | undefined;
+    if (identity && writeBody && body === undefined)
+      return Promise.reject(new ValidationError(`${name}: a positional body is required.`));
+    const params: RequestOptions["params"] = identity
+      ? { ...options?.params, ...(idParam ? { [idParam]: args[0] as string | number } : {}) }
+      : options?.params;
     const id = idParam ? params?.[idParam] : undefined;
     const call: CallInput = { params, body, options };
     call.intent = (wire): BuiltinIntent => {
-      switch (name) {
-        case "getAll":
-        case "count":
-          return { op: name, query: wire.query ?? (isRecord(wire.body) ? wire.body : undefined) };
-        case "getById":
-        case "delete":
-          return { op: name, id };
-        case "update":
-        case "patch":
-          return { op: name, id, body: wire.body };
-        default:
-          return { op: name, body: wire.body };
-      }
+      if (name === "getAll" || name === "count")
+        return { op: name, query: wire.query ?? (isRecord(wire.body) ? wire.body : undefined) };
+      if (name === "getById" || name === "delete") return { op: name, id };
+      if (name === "update" || name === "patch") return { op: name, id, body: wire.body };
+      return { op: name, body: wire.body } as BuiltinIntent;
     };
     if (name === "getAll") {
-      if (ctx.paginated) {
-        call.paginated = true;
-        call.fromHttp = (data, _status, response) => expectPaginatedRecord(data, response);
-      } else {
-        call.fromHttp = (data, _status, response) => toArray(data, response);
-      }
+      if (ctx.paginated) call.paginated = true;
+      call.fromHttp = listed;
     } else if (name === "count") {
       call.fromHttp = (data, _status, response) => normalizeCount(data, response);
     } else if (name === "createMany") {
       call.bulk = true;
       call.fromHttp = (data, _status, response) => toArray(data, response);
-    } else if (name === "getById" || name === "create" || name === "update" || name === "patch") {
-      call.fromHttp = (data, status, response) => {
+    } else if (identity ? name !== "delete" : name === "create") {
+      call.fromHttp = (data, _status, response) => {
         if (isRecord(data)) return data;
         throw shapeError(response, "expected an object response.");
       };

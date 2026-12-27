@@ -168,25 +168,29 @@ export function checkPagination(
       );
     }
   }
+  /** `rest` completes the sentence that starts with the option's name. */
+  const refuse = (rest: string): never => {
+    throw new ConfigError(`${where}.${key}${rest}`);
+  };
   if (value.preset !== undefined) {
     if (typeof value.preset !== "string" || !Object.hasOwn(presets, value.preset)) {
-      throw new ConfigError(
-        `${where}.${key}.preset must be one of ${presetNames(presets)} (got ${JSON.stringify(value.preset)}).`,
+      refuse(
+        `.preset must be one of ${presetNames(presets)} (got ${JSON.stringify(value.preset)}).`,
       );
     }
     if (value.fields !== undefined) {
-      throw new ConfigError(`${where}.${key}: use either \`preset\` or \`fields\`, not both.`);
+      refuse(`: use either \`preset\` or \`fields\`, not both.`);
     }
   }
   const effectiveType = value.strategy ?? (value.preset !== undefined ? "page" : undefined);
   if (typeof effectiveType !== "string" || !MODES.includes(effectiveType as Mode)) {
-    throw new ConfigError(
-      `${where}.${key}.strategy must be "page", "cursor" or "offset" (got ${JSON.stringify(value.strategy)}).`,
+    refuse(
+      `.strategy must be "page", "cursor" or "offset" (got ${JSON.stringify(value.strategy)}).`,
     );
   }
   if (value.preset !== undefined && !presets[value.preset as string]![effectiveType as Mode]) {
-    throw new ConfigError(
-      `${where}.${key}.preset "${value.preset}" has no "${effectiveType}" mapping; declare \`fields\` or \`parseList\`.`,
+    refuse(
+      `.preset "${value.preset}" has no "${effectiveType}" mapping; declare \`fields\` or \`parseList\`.`,
     );
   }
   if (value.fields !== undefined) {
@@ -197,10 +201,10 @@ export function checkPagination(
   }
   if (value.pageBase !== undefined) {
     if (value.pageBase !== 0 && value.pageBase !== 1) {
-      throw new ConfigError(`${where}.${key}.pageBase must be 0 or 1.`);
+      refuse(`.pageBase must be 0 or 1.`);
     }
     if (effectiveType !== "page") {
-      throw new ConfigError(`${where}.${key}.pageBase only applies to the "page" strategy.`);
+      refuse(`.pageBase only applies to the "page" strategy.`);
     }
   }
   positiveIntConfig(where, key, "defaultPageSize", value.defaultPageSize);
@@ -210,23 +214,21 @@ export function checkPagination(
     typeof value.maxPageSize === "number" &&
     value.defaultPageSize > value.maxPageSize
   ) {
-    throw new ConfigError(`${where}.${key}.defaultPageSize must not exceed maxPageSize.`);
+    refuse(`.defaultPageSize must not exceed maxPageSize.`);
   }
   if (value.parseList !== undefined && typeof value.parseList !== "function") {
-    throw new ConfigError(`${where}.${key}.parseList must be a function.`);
+    refuse(`.parseList must be a function.`);
   }
   if (value.extras !== undefined && !isStandardSchema(value.extras)) {
-    throw new ConfigError(
-      `${where}.${key}.extras: Expected a Standard Schema V1-compatible validator.`,
-    );
+    refuse(`.extras: Expected a Standard Schema V1-compatible validator.`);
   }
   if (value.buildRequest !== undefined) {
     if (typeof value.buildRequest !== "function") {
-      throw new ConfigError(`${where}.${key}.buildRequest must be a function.`);
+      refuse(`.buildRequest must be a function.`);
     }
     if (value.params !== undefined || value.preset !== undefined) {
-      throw new ConfigError(
-        `${where}.${key}: \`buildRequest\` decides request placement; do not combine it with \`params\` or \`preset\`.`,
+      refuse(
+        `: \`buildRequest\` decides request placement; do not combine it with \`params\` or \`preset\`.`,
       );
     }
   }
@@ -265,47 +267,34 @@ export function validatePaginatedResult(
     if (!ok(value)) fail(resource, opName, key, `must be ${expected}`);
   };
   const nonNegative = (v: unknown) => isInt(v, 0);
-  const positive = (v: unknown) => isInt(v, 1);
-  const bool = (v: unknown) => typeof v === "boolean";
-  check("hasMore", bool, "a boolean");
+  const count = (...keys: string[]) =>
+    keys.forEach((key) => check(key, nonNegative, "a non-negative integer"));
+  const positive = (...keys: string[]) =>
+    keys.forEach((key) => check(key, (v) => isInt(v, 1), "a positive integer"));
+  const orNull = (keys: string[], ok: (v: unknown) => boolean, expected: string) =>
+    keys.forEach((key) => check(key, (v) => v === null || ok(v), `${expected} or null`));
+  check("hasMore", (v) => typeof v === "boolean", "a boolean");
+  const hasMore = get("hasMore");
+  /** `hasMore` may not disagree with the metadata beside it. */
+  const agree = (more: boolean, others: string) => {
+    if (hasMore !== undefined && hasMore !== more)
+      fail(resource, opName, "hasMore", `contradicts ${others}`);
+  };
   if (mode === "page") {
-    check("page", positive, "a positive integer");
-    check("pageSize", positive, "a positive integer");
-    check("total", nonNegative, "a non-negative integer");
-    check("pageCount", nonNegative, "a non-negative integer");
-    const pageCount = get("pageCount");
-    const hasMore = get("hasMore");
-    if (typeof pageCount === "number" && typeof hasMore === "boolean") {
-      if (hasMore !== (get("page") as number) < pageCount) {
-        fail(resource, opName, "hasMore", "contradicts page and pageCount");
-      }
-    }
-  } else if (mode === "offset") {
-    check("offset", nonNegative, "a non-negative integer");
-    check("pageSize", positive, "a positive integer");
-    check("total", nonNegative, "a non-negative integer");
-    const cont = (v: unknown) => v === null || nonNegative(v);
-    check("nextOffset", cont, "a non-negative integer or null");
-    check("previousOffset", cont, "a non-negative integer or null");
-    const next = get("nextOffset");
-    const hasMore = get("hasMore");
-    if (typeof hasMore === "boolean" && next !== undefined) {
-      if (hasMore !== (next !== null)) {
-        fail(resource, opName, "hasMore", "contradicts nextOffset");
-      }
-    }
+    positive("page", "pageSize");
+    count("total", "pageCount");
+    const pageCount = get("pageCount") as number | undefined;
+    if (pageCount !== undefined) agree((get("page") as number) < pageCount, "page and pageCount");
   } else {
-    const cursor = (v: unknown) => v === null || typeof v === "string";
-    check("nextCursor", cursor, "a string or null");
-    check("previousCursor", cursor, "a string or null");
-    const next = get("nextCursor");
-    const hasMore = get("hasMore");
-    if (typeof hasMore === "boolean" && next !== undefined) {
-      if (hasMore !== (next !== null)) {
-        // Never print the cursor value itself.
-        fail(resource, opName, "hasMore", "contradicts nextCursor");
-      }
-    }
+    // The message names the field and never prints a cursor.
+    const next = mode === "offset" ? "nextOffset" : "nextCursor";
+    if (mode === "offset") {
+      count("offset");
+      positive("pageSize");
+      count("total");
+      orNull([next, "previousOffset"], nonNegative, "a non-negative integer");
+    } else orNull([next, "previousCursor"], (v) => typeof v === "string", "a string");
+    if (get(next) !== undefined) agree(get(next) !== null, next);
   }
   return body as PaginatedResult;
 }
