@@ -1,9 +1,18 @@
 import { ResponseShapeError, ValidationError } from "../errors/index.js";
+import { isRecord } from "../utils/object.js";
 import type { ApiResponse, GetManySort } from "../types/transport.js";
 
 type Id = string | number;
-const record = (v: unknown): v is Record<string, unknown> =>
-  v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** A result that is not what `resource.operation` returns. */
+export function shapeError(response: ApiResponse<unknown>, message: string): ResponseShapeError {
+  const { resource, operation } = response.request;
+  return new ResponseShapeError(`${resource}.${operation}: ${message}`, {
+    status: response.status,
+    data: response.data,
+    response,
+  });
+}
 
 /** Canonical integers share a domain; codes such as '001' remain exact strings. */
 function identity(value: unknown): string | undefined {
@@ -31,7 +40,7 @@ export function prepareBatchIds(value: unknown): Id[] {
 
 export function normalizeCount(value: unknown, response: ApiResponse<unknown>): number {
   let candidate = value;
-  if (record(value)) {
+  if (isRecord(value)) {
     const key = ["count", "total", "data", "records", "quantity", "numberOfUsers"].find((key) =>
       Object.hasOwn(value, key),
     );
@@ -39,7 +48,7 @@ export function normalizeCount(value: unknown, response: ApiResponse<unknown>): 
       key !== undefined
         ? value[key]
         : Object.hasOwn(value, "statistics") &&
-            record(value.statistics) &&
+            isRecord(value.statistics) &&
             Object.hasOwn(value.statistics, "count")
           ? value.statistics.count
           : undefined;
@@ -72,7 +81,7 @@ export function finalizeBatch(
   const extraIds: Id[] = [],
     duplicateIds: Id[] = [];
   for (const item of value) {
-    if (!record(item) || !Object.hasOwn(item, idKey))
+    if (!isRecord(item) || !Object.hasOwn(item, idKey))
       return fail(`missing identity property "${idKey}".`);
     const key = identity(item[idKey]);
     if (key === undefined) return fail(`invalid identity property "${idKey}".`);
@@ -95,7 +104,7 @@ export function finalizeBatch(
   if (sort === undefined) return result;
   const config = typeof sort === "string" ? { field: sort } : sort;
   if (
-    !record(config) ||
+    !isRecord(config) ||
     typeof config.field !== "string" ||
     !config.field ||
     (config.order !== undefined && config.order !== "asc" && config.order !== "desc") ||
@@ -157,7 +166,7 @@ export function finalizeLookup(
   wireName: (field: string) => string,
 ) {
   return (row: unknown, status: number, response: ApiResponse<unknown>): unknown => {
-    if (!record(row)) return row;
+    if (!isRecord(row)) return row;
     for (const [field, wanted] of Object.entries(filter ?? {})) {
       const key = [field, wireName(field)].find((name) => Object.hasOwn(row, name));
       if (key !== undefined && matches(row[key], wanted) === false)

@@ -9,7 +9,6 @@ import {
   buildResourceInfiniteQueryOptions,
   buildResourceQueryOptions,
   type ResourceInfiniteConfig,
-  type RuntimeInfiniteConfig,
 } from "./query-options.js";
 import type {
   AsyncFn,
@@ -165,17 +164,25 @@ export function createQueryHelpers(
     return { ...out, ...overrides, queryKey, scope, sensitive };
   };
 
+  /** The options the hook would build for a target. */
+  const build = (target: Record<string, unknown>) => {
+    const infinite = target.infinite !== undefined;
+    const options = inherited(target) as never;
+    return {
+      infinite,
+      built: infinite
+        ? buildResourceInfiniteQueryOptions(resource, options)
+        : buildResourceQueryOptions(resource, options),
+    };
+  };
+
   /** Exact key (or prefix) of a target, and whether it holds InfiniteData. */
   const resolve = (
     target: Record<string, unknown> | undefined,
   ): { queryKey: QueryKey; exact: boolean; infinite: boolean } => {
-    if (target === undefined) {
-      const state = observed();
-      return { queryKey: state.built!.queryKey, exact: true, infinite: state.infinite };
-    }
-    if (target.all === true) return { queryKey: keys.all(), exact: false, infinite: false };
-    if (target.lists === true) return { queryKey: keys.lists(), exact: false, infinite: false };
-    if (target.infinite === true) {
+    if (target?.all === true) return { queryKey: keys.all(), exact: false, infinite: false };
+    if (target?.lists === true) return { queryKey: keys.lists(), exact: false, infinite: false };
+    if (target?.infinite === true) {
       return {
         queryKey: keys.infinite(
           (target.operation as string | undefined) ?? "getAll",
@@ -185,15 +192,8 @@ export function createQueryHelpers(
         infinite: true,
       };
     }
-    if (target.infinite !== undefined) {
-      const built = buildResourceInfiniteQueryOptions(resource, {
-        ...inherited(target),
-        infinite: target.infinite as RuntimeInfiniteConfig,
-      } as never);
-      return { queryKey: built.queryKey, exact: true, infinite: true };
-    }
-    const built = buildResourceQueryOptions(resource, inherited(target) as never);
-    return { queryKey: built.queryKey, exact: true, infinite: false };
+    const { built, infinite } = target ? build(target) : observed();
+    return { queryKey: built!.queryKey, exact: true, infinite };
   };
 
   const exactOnly = (target: Record<string, unknown> | undefined, what: string) => {
@@ -203,29 +203,15 @@ export function createQueryHelpers(
   };
 
   const prefetch = (target?: Record<string, unknown>): Promise<void> => {
-    if (target === undefined) {
-      const state = observed();
-      return state.infinite
-        ? client.prefetchInfiniteQuery(state.built as never)
-        : client.prefetchQuery(state.built as never);
-    }
-    if (target.infinite === true) {
+    if (target?.infinite === true) {
       throw new Error(
         "prefetch needs the paging config: { infinite: { initialPageParam, getNextPageParam, … } }.",
       );
     }
-    if (target.infinite !== undefined) {
-      const { pages, infinite, ...rest } = target;
-      const options = buildResourceInfiniteQueryOptions(resource, {
-        ...inherited(rest),
-        infinite: infinite as RuntimeInfiniteConfig,
-      } as never);
-      return client.prefetchInfiniteQuery({
-        ...(options as object),
-        ...(pages === undefined ? {} : { pages }),
-      } as never);
-    }
-    return client.prefetchQuery(buildResourceQueryOptions(resource, inherited(target) as never));
+    const { built, infinite } = target ? build(target) : observed();
+    return infinite
+      ? client.prefetchInfiniteQuery(built as never)
+      : client.prefetchQuery(built as never);
   };
 
   const cache = {

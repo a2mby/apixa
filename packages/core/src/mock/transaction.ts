@@ -1,6 +1,6 @@
-import { AbortError, MockError, fileValidationError } from "../errors/index.js";
-import { abortable } from "./abort.js";
-import { containsBinary } from "../http/multipart.js";
+import { MockError, fileValidationError } from "../errors/index.js";
+import { abortable, throwIfAborted } from "../utils/abort.js";
+import { containsBinary, isBlob } from "../http/multipart.js";
 import { validateRequestFiles, type ResolvedFileRules } from "../validation/index.js";
 import {
   MockFileStorage,
@@ -21,8 +21,6 @@ function track(store: MockStore, stage: MockFileStorage): void {
   stages.add(stage);
   activeStages.set(store, stages);
 }
-const isBlob = (value: unknown): value is Blob =>
-  typeof Blob !== "undefined" && value instanceof Blob;
 const refsIn = (rows: readonly Row[], fields: readonly string[]) =>
   rows.flatMap((row) =>
     fields.flatMap((field) => {
@@ -31,11 +29,23 @@ const refsIn = (rows: readonly Row[], fields: readonly string[]) =>
     }),
   );
 const fail = (message: string) => new MockError("MOCK_INVALID_INPUT", message);
-function validate(body: unknown, rules?: ResolvedFileRules) {
+function validate(
+  body: unknown,
+  rules?: ResolvedFileRules,
+  metadata?: Parameters<typeof validateRequestFiles>[2],
+) {
   if (!rules) return;
-  const violations = validateRequestFiles(body, rules);
+  const violations = validateRequestFiles(body, rules, metadata);
   if (violations.length) throw fileValidationError(violations);
 }
+/** Drop a draft and forget it. */
+function discard(store: MockStore, stage: MockFileStorage): void {
+  discardFiles(stage);
+  activeStages.get(store)?.delete(stage);
+}
+/** `fn` of a field's value, or of each item when the field holds several. */
+const eachItem = (value: unknown, fn: (item: unknown) => Promise<unknown>) =>
+  Array.isArray(value) ? serialMap(value, fn) : fn(value);
 async function convertRow(
   row: Row,
   fields: readonly string[],
@@ -58,11 +68,14 @@ async function convertRow(
         throw fail(`Field "${field}" must contain flat files or stored references.`);
       return item;
     };
-    next[field] = Array.isArray(value) ? await serialMap(value, one) : await one(value);
+    next[field] = await eachItem(value, one);
   }
   return next;
 }
-async function serialMap<T, R>(items: readonly T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function serialMap<T, R>(
+  items: readonly T[],
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
   const out: R[] = [];
   for (const item of items) out.push(await fn(item));
   return out;
@@ -135,10 +148,7 @@ export function attachMockFiles(
             cached.set(key, ref);
             return ref;
           };
-          const value = row[field];
-          next[field] = Array.isArray(value)
-            ? await serialMap(value, resolve)
-            : await resolve(value);
+          next[field] = await eachItem(row[field], resolve);
         }
         // Validate the real metadata for every occurrence, including repeated fixture refs.
         const body: Row = {};
@@ -155,10 +165,7 @@ export function attachMockFiles(
           const value = next[field];
           body[field] = Array.isArray(value) ? value.map(toBlob) : toBlob(value);
         }
-        if (rules) {
-          const violations = validateRequestFiles(body, rules, metadata);
-          if (violations.length) throw fileValidationError(violations);
-        }
+        validate(body, rules, metadata);
         return next;
       });
       const refs = refsIn(resolved, fields);
@@ -169,14 +176,10 @@ export function attachMockFiles(
           baseline = cached;
           activeStages.get(store)?.delete(stage);
         },
-        discard: () => {
-          discardFiles(stage);
-          activeStages.get(store)?.delete(stage);
-        },
+        discard: () => discard(store, stage),
       };
     } catch (error) {
-      discardFiles(stage);
-      activeStages.get(store)?.delete(stage);
+      discard(store, stage);
       throw error;
     }
   };
@@ -205,12 +208,12 @@ export async function runManagedMock<T>(
   return abortable(
     store.ready(signal).then(() =>
       store.exclusive(async () => {
-        if (signal.aborted) throw signal.reason ?? new AbortError();
+        throwIfAborted(signal);
         if (generation !== store.generation) throw fail("Mock state was reset before execution.");
         if (readOnly) {
           const result = await work(store, files);
           const prepared = await prepare(result);
-          if (signal.aborted) throw signal.reason ?? new AbortError();
+          throwIfAborted(signal);
           if (generation !== store.generation)
             throw fail("Mock state was reset before completion.");
           return prepared;
@@ -220,7 +223,7 @@ export async function runManagedMock<T>(
         track(store, staged);
         try {
           const result = await abortable(work(draft, staged), signal);
-          if (signal.aborted) throw signal.reason ?? new AbortError();
+          throwIfAborted(signal);
           // Only changed rows can contain new binary values; no byte copies on ordinary reads.
           const changed = new Map<string, Row>();
           for (const row of draft.select()) {
@@ -272,14 +275,13 @@ export async function runManagedMock<T>(
             ...result,
             data: changed.size ? rewrite(result.data) : result.data,
           });
-          if (signal.aborted) throw signal.reason ?? new AbortError();
+          throwIfAborted(signal);
           if (generation !== store.generation) throw fail("Mock state was reset before commit.");
           commitFiles(staged, resource, refsIn(draft.select(), fields));
           store.adopt(draft);
           return prepared;
         } finally {
-          discardFiles(staged);
-          activeStages.get(store)?.delete(staged);
+          discard(store, staged);
         }
       }),
     ),

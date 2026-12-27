@@ -10,13 +10,6 @@ export type OperationInfo = {
   idempotency: boolean;
 };
 
-/** Plain resources use Core's canonical builtin table for their documented fallback. */
-export const BUILTIN_READ_NAMES: ReadonlySet<string> = new Set(
-  Object.entries(BUILTIN_CONVENTIONS)
-    .filter(([, convention]) => convention.access === "read")
-    .map(([name]) => name),
-);
-
 const cache = new WeakMap<object, ReadonlyMap<string, OperationInfo>>();
 
 /**

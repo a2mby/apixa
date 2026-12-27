@@ -3,13 +3,13 @@ import type { DataFormat } from "../types/definition.js";
 import {
   assertMultipartEncodable,
   containsBinary,
+  dateText,
+  enter,
   isBinaryView,
-  MAX_DEPTH,
   serializeMultipart,
   unsupportedBinary,
   type MultipartRuntime,
 } from "./multipart.js";
-import { isPlainObject } from "../utils/object.js";
 
 export function isJsonContentType(headers: Headers): boolean {
   const contentType = (headers.get("content-type") ?? "").toLowerCase();
@@ -55,20 +55,13 @@ function assertJsonSerializable(value: unknown): void {
         return invalidJson(path, typeof node);
     }
     if (node instanceof Date) {
-      if (Number.isNaN(node.getTime())) invalidJson(path, "an invalid Date");
+      dateText(node, path, invalidJson);
       return;
     }
-    const isArray = Array.isArray(node);
-    if (!isArray && !isPlainObject(node)) {
-      if (isBinaryView(node)) unsupportedBinary(path, node);
-      invalidJson(path, `a ${(node as object).constructor?.name ?? "non-plain"} value`);
-    }
-    if (depth > MAX_DEPTH) invalidJson(path, "a value nested too deeply");
-    if (active.has(node as object)) invalidJson(path, "a circular reference");
-
-    active.add(node as object);
+    if (isBinaryView(node)) unsupportedBinary(path, node);
+    enter(active, node, path, depth, invalidJson);
     try {
-      if (isArray) {
+      if (Array.isArray(node)) {
         for (let i = 0; i < node.length; i++) {
           walk(node[i], `${path}[${i}]`, depth + 1);
         }

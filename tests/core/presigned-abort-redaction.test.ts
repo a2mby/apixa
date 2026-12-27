@@ -188,6 +188,24 @@ describe("a caller's abort reason never reaches a presigned error or event", () 
 });
 
 describe("other ways a presigned call can fail stay redacted", () => {
+  it("an event listener never sees the live error, not even before the call rejects", async () => {
+    const api = build((async () => {
+      throw new TypeError(`fetch failed ${url}`);
+    }) as unknown as typeof fetch);
+    // Read when the event arrives: the same error object is redacted again before the caller gets it.
+    const seen: string[] = [];
+    await settle(
+      api.files.upload!(new Blob(["x"]), {
+        presigned: { url },
+        onTransfer: (event: { error?: unknown }) => {
+          if (event.error) seen.push("error", reachable(event));
+        },
+      }),
+    );
+    expect(seen).toContain("error");
+    for (const secret of secrets) expect(seen.join("\n")).not.toContain(secret);
+  });
+
   it.each([
     [
       "a transport error holding the URL in message and cause",

@@ -7,7 +7,8 @@ import type {
 } from "@apixa/core";
 import { diagnostic, errorsOf, type Diagnostic, type Segment } from "../diagnostics.js";
 import { walkSchema } from "../reader/checks.js";
-import { validateProfile } from "../reader/profile.js";
+import { Definitions } from "./definitions.js";
+import { KNOWN_FORMATS, patternProblem, validateProfile } from "../reader/profile.js";
 
 type Json = Record<string, unknown>;
 
@@ -78,6 +79,7 @@ export const EXPORT_CODES = {
   APX318:
     "a presigned operation or an advanced transfer: its requests go to URLs that only the call knows",
   APX319: "the client sends authentication or headers that the document does not state",
+  APX320: "a pattern the profile refuses is left out: the format beside it states the rule",
 } as const;
 
 type View = "input" | "output";
@@ -88,6 +90,7 @@ function toJsonSchema(
   view: View,
   at: readonly Segment[],
   out: Diagnostic[],
+  definitions: Definitions,
 ): Json | undefined {
   const std = (
     schema as unknown as {
@@ -134,7 +137,17 @@ function toJsonSchema(
   // Each exported schema is already one direction. Kept in a request, `readOnly` would tell other tools not to send a
   // property that Core requires (`.readonly()` of Zod writes the keyword, and means something else).
   let marked = false;
+  const stated = new Set<string>();
   walkSchema(json, "", (s) => {
+    // Zod writes its own expression beside the formats email, ipv4 and ipv6, and SCH-8 refuses it.
+    if (
+      typeof s.pattern === "string" &&
+      (KNOWN_FORMATS as readonly unknown[]).includes(s.format) &&
+      patternProblem(s.pattern)
+    ) {
+      stated.add(String(s.format));
+      delete s.pattern;
+    }
     for (const keyword of ["readOnly", "writeOnly"])
       if (keyword in s) {
         marked = true;
@@ -150,7 +163,16 @@ function toJsonSchema(
         { severity: "warning" },
       ),
     );
-  return json;
+  if (stated.size > 0)
+    out.push(
+      diagnostic(
+        "APX320",
+        `the pattern beside format ${[...stated].join(", ")} is left out: it is not a safe expression, and the format states the rule. A narrower rule of your own needs a simpler pattern`,
+        at,
+        { severity: "warning" },
+      ),
+    );
+  return definitions.extract(json, view, at);
 }
 
 /** `:id` -> `{id}`, and an escaped `\\:` -> the literal colon it stands for (`/cards:batchDelete`). */
@@ -197,6 +219,7 @@ function errorResponses(
   entries: Readonly<Record<string, StandardSchemaV1 | false>> | undefined,
   at: readonly Segment[],
   out: Diagnostic[],
+  definitions: Definitions,
 ): Record<string, Json> {
   const responses: Record<string, Json> = {};
   const keys = Object.keys(entries ?? {});
@@ -219,7 +242,7 @@ function errorResponses(
         );
       continue;
     }
-    const json = toJsonSchema(schema, "output", [...at, key], out);
+    const json = toJsonSchema(schema, "output", [...at, key], out, definitions);
     if (!json) continue;
     responses[key] = {
       description: `Error ${key}.`,
@@ -235,6 +258,7 @@ function exportOperation(
   overlay: ExportOverlay,
   queryArrayFormat: string,
   out: Diagnostic[],
+  definitions: Definitions,
 ): { path: string; method: string; operation: Json } | undefined {
   const where: Segment[] = ["resources", resource.name, "operations", op.name];
   const key = `${resource.name}.${op.name}`;
@@ -328,8 +352,15 @@ function exportOperation(
     schema: { type: "string" },
   }));
   if (op.schema.query) {
-    const json = toJsonSchema(op.schema.query, "input", [...where, "schema", "query"], out);
-    const found = json && queryParameters(json, [...where, "schema", "query"], out);
+    const json = toJsonSchema(
+      op.schema.query,
+      "input",
+      [...where, "schema", "query"],
+      out,
+      definitions,
+    );
+    const found =
+      json && queryParameters(definitions.resolve(json), [...where, "schema", "query"], out);
     if (found) {
       parameters.push(...found);
       if (queryArrayFormat !== "repeat" && found.some((p) => (p.schema as Json).type === "array"))
@@ -375,7 +406,7 @@ function exportOperation(
         `${key} sends a body but has no runtime body schema (a TypeScript type is erased); declare schema.body, or schema.input on the resource${op.builtin ? "; the builtin is left out of the contract" : ""}`,
       );
     } else {
-      let json = toJsonSchema(body, "input", [...where, "schema", name!], out);
+      let json = toJsonSchema(body, "input", [...where, "schema", name!], out, definitions);
       if (json) {
         if (name === "input" && op.schema.input!.mode === "list")
           json = { type: "array", items: json };
@@ -394,10 +425,22 @@ function exportOperation(
   const success: Json = { description: `Success ${status}.` };
   const view = "output" as const;
   if (op.schema.response) {
-    const json = toJsonSchema(op.schema.response, view, [...where, "schema", "response"], out);
+    const json = toJsonSchema(
+      op.schema.response,
+      view,
+      [...where, "schema", "response"],
+      out,
+      definitions,
+    );
     if (json) success.content = { "application/json": { schema: json } };
   } else if (op.schema.entity) {
-    const entity = toJsonSchema(op.schema.entity.schema, view, [...where, "schema", "entity"], out);
+    const entity = toJsonSchema(
+      op.schema.entity.schema,
+      view,
+      [...where, "schema", "entity"],
+      out,
+      definitions,
+    );
     if (entity) {
       const schema: Json =
         op.schema.entity.mode === "list"
@@ -424,7 +467,10 @@ function exportOperation(
     );
   }
   const responses: Record<string, Json> = { [status]: success };
-  Object.assign(responses, errorResponses(op.schema.error, [...where, "schema", "error"], out));
+  Object.assign(
+    responses,
+    errorResponses(op.schema.error, [...where, "schema", "error"], out, definitions),
+  );
   operation.responses = responses;
 
   if (skipped || out.slice(before).some((d) => d.severity === "error")) return undefined;
@@ -459,6 +505,7 @@ export function exportOpenApi(
   const skip = new Set(overlay.skip ?? []);
   const paths: Record<string, Record<string, Json>> = {};
   const resources: Record<string, Json> = {};
+  const definitions = new Definitions();
   let sendsHeaders = false;
 
   for (const resource of Object.values(description.resources)) {
@@ -504,6 +551,7 @@ export function exportOpenApi(
         overlay,
         description.queryArrayFormat,
         diagnostics,
+        definitions,
       );
       if (!exported) continue;
       sendsHeaders ||= op.headers === true;
@@ -546,15 +594,18 @@ export function exportOpenApi(
         },
       ),
     );
+  const schemas = definitions.usedBy(paths);
+  const components = {
+    ...(Object.keys(schemas).length > 0 ? { schemas } : {}),
+    ...(overlay.securitySchemes ? { securitySchemes: overlay.securitySchemes } : {}),
+  };
   const document: Json = {
     openapi: "3.1.0",
     info: overlay.info ?? { title: "API", version: "0.0.0" },
     servers: [{ url: description.baseURL }],
     paths,
     ...(overlay.security ? { security: overlay.security } : {}),
-    ...(overlay.securitySchemes
-      ? { components: { securitySchemes: overlay.securitySchemes } }
-      : {}),
+    ...(Object.keys(components).length > 0 ? { components } : {}),
     // VER-11: the lowest profile that has every construct used, so that an older reader still reads the rest.
     "x-apixa": { profile: usesProfile11(paths) ? "1.1.0" : "1.0.0", resources },
   };

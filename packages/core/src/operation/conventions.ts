@@ -65,5 +65,5 @@ export const BUILTIN_CONVENTIONS = {
 export type BuiltinConventionName = keyof typeof BUILTIN_CONVENTIONS;
 
 export function isBuiltinName(name: string): name is BuiltinConventionName {
-  return Object.prototype.hasOwnProperty.call(BUILTIN_CONVENTIONS, name);
+  return Object.hasOwn(BUILTIN_CONVENTIONS, name);
 }

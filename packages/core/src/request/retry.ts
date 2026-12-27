@@ -5,6 +5,7 @@ import {
   SchemaValidationError,
   TimeoutError,
 } from "../errors/index.js";
+import { assertChoice } from "../utils/options.js";
 import type { HttpMethod } from "../types/http.js";
 import type {
   ResolvedRetryConfig,
@@ -67,15 +68,7 @@ export function resolveRetryConfig(
       throw new ConfigError(`${label}.${key} must be a non-negative number.`);
     }
   }
-  if (
-    config.backoff !== undefined &&
-    config.backoff !== "exponential" &&
-    config.backoff !== "linear"
-  ) {
-    throw new ConfigError(
-      `${label}.backoff must be "exponential" or "linear" (got ${JSON.stringify(config.backoff)}).`,
-    );
-  }
+  assertChoice(`${label}.backoff`, config.backoff, ["exponential", "linear"]);
   if (
     config.jitter !== undefined &&
     config.jitter !== false &&

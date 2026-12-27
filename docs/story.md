@@ -2,6 +2,14 @@
 
 Project log. Newest entry first. Links and paths inside an entry stay as they were written, including paths that have since moved. Current guides are in [docs/README.md](./README.md).
 
+## 2026-12-27 — v4.0.0 in development: running what we generate
+
+The audit of v3.10.0 (#235) went past the tests that existed. The interoperability gate parsed the generated servers, and they did parse. Started for the first time, none of the three followed its own contract: Express reads only OpenAPI 3.0 with the package it asks for, a FastAPI model fails on any date that has a pattern, and Laravel renames `createdAt`. These are defects of OpenAPI Generator. Apixa does not edit another tool's output, so the command now prints what to change, and the gate runs Express and FastAPI against one Apixa client.
+
+Exporting the 20 field-test systems showed the next gap. `z.email()` even with a maximum length, a schema with a name, one that refers to itself and an import without an extension each stopped `apixa export`. They work now. But no field-test system exports whole. Nine of the 20 do once the operations that the profile cannot describe are skipped (22 of 79, mostly paginated lists and function operations), and each result validates, generates and compiles. The other eleven are refused with a documented reason, most often a parameter in a resource path or a format without a maximum length. The record lists this as a decision for the owner.
+
+The size budgets that v3.9.0 had raised are back at their old values, reached by sharing code and without removing a check. `apixa/lite` is 39.7 KB. Its target of 20 KB stays unmet, and [`versions/v4.0.0/`](../versions/v4.0.0/) shows where the bytes are.
+
 ## 2026-12-25 — v3.10.0: `edition: "next"`, and an audit before v4
 
 ADR 014 R3 is one switch, `edition: "next"`, and it changes nothing for a client that does not set it: the 20 field-test systems pass unchanged. With it, 265 of 267 checks pass, and the other two assert the old behaviour. It is not the default; that is the owner's decision for v4.

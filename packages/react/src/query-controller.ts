@@ -118,6 +118,8 @@ export function createResourceQueryController<R extends object>(
     });
   const operationOptions = (options: Record<string, unknown>) =>
     buildResourceQueryOptions(resource, { ...options, ...root });
+  const keyOf = <Data>(target: QueryKey | GeneratedQueryOptions<Data>): QueryKey =>
+    Array.isArray(target) ? target : (target as GeneratedQueryOptions<Data>).queryKey;
   const scoped = (filters?: QueryFilters) => ({ ...filters, queryKey: keys.all() });
 
   return {
@@ -127,7 +129,7 @@ export function createResourceQueryController<R extends object>(
     detailOptions,
     operationOptions,
     invalidate: (client: QueryClient, filters?: InvalidateQueryFilters) =>
-      client.invalidateQueries({ ...filters, queryKey: keys.all() }),
+      client.invalidateQueries(scoped(filters)),
     invalidateLists: async (client: QueryClient, filters?: InvalidateQueryFilters) => {
       // Infinite lists are lists too (separate namespace, because their data is InfiniteData).
       await Promise.all([
@@ -144,18 +146,12 @@ export function createResourceQueryController<R extends object>(
     remove: (client: QueryClient, filters?: QueryFilters) => client.removeQueries(scoped(filters)),
     reset: (client: QueryClient, filters?: QueryFilters) => client.resetQueries(scoped(filters)),
     getCached: <Data>(client: QueryClient, target: QueryKey | GeneratedQueryOptions<Data>) =>
-      client.getQueryData<Data>(
-        Array.isArray(target) ? target : (target as GeneratedQueryOptions<Data>).queryKey,
-      ),
+      client.getQueryData<Data>(keyOf(target)),
     setCached: <Data>(
       client: QueryClient,
       target: QueryKey | GeneratedQueryOptions<Data>,
       updater: Updater<Data | undefined, Data | undefined>,
-    ) =>
-      client.setQueryData<Data>(
-        Array.isArray(target) ? target : (target as GeneratedQueryOptions<Data>).queryKey,
-        updater,
-      ),
+    ) => client.setQueryData<Data>(keyOf(target), updater),
     fetch: <Data>(client: QueryClient, options: GeneratedQueryOptions<Data>) =>
       client.fetchQuery(options),
     prefetch: <Data>(client: QueryClient, options: GeneratedQueryOptions<Data>) =>

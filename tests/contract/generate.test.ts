@@ -101,3 +101,22 @@ describe("generateClient: the profile is the gate", () => {
     expect(code).not.toMatch(/^import /m);
   });
 });
+
+describe("a name that every object has", () => {
+  const names = Object.getOwnPropertyNames(Object.prototype).filter(
+    (n) => !n.includes("_") && n !== "constructor",
+  );
+  it.each(names)("a resource named %s generates", async (name) => {
+    const contract = read("store");
+    const resources = contract["x-apixa"].resources;
+    const [old] = Object.keys(resources);
+    resources[name] = resources[old!];
+    delete resources[old!];
+    for (const item of Object.values<Record<string, any>>(contract.paths))
+      for (const op of Object.values<any>(item))
+        if (op?.["x-apixa"]?.resource === old) op["x-apixa"].resource = name;
+    const { files, diagnostics } = await generateClient(contract, { name: "store" });
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    expect(files.get("store.api.ts")).toContain(`${name}_: {`);
+  });
+});

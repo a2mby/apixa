@@ -50,7 +50,10 @@ main().then(
     process.exitCode = code;
   },
   (cause: unknown) => {
-    process.stderr.write(`apixa: ${cause instanceof Error ? cause.message : String(cause)}\n`);
+    const message = cause instanceof Error ? cause.message : String(cause);
+    process.stderr.write(
+      `apixa: ${/call stack/.test(message) ? "the input is nested too deeply" : message}\n`,
+    );
     process.exitCode = 1;
   },
 );

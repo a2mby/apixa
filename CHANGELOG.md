@@ -6,6 +6,22 @@ Releases follow the [Apixa versioning and release policy](./docs/guides/contribu
 
 ## [Unreleased]
 
+### Fixed and improved (work toward v4)
+
+- **`apixa/validation` accepts plain shapes in `schema.entity` and in each status of `schema.error`.** The first was ignored, and a
+  table of errors per status was read as one object.
+- **`apixa export` writes named and recursive Zod schemas** as components, and accepts `z.email().max(254)` and `z.ipv6().max(45)`. A format still needs a maximum length (`APX320`: the
+  pattern beside the format is left out).
+- **`apixa export` loads files whose relative imports have no extension**, or end in `.js` (Node 22.15 or later).
+- **`apixa generate -b` prints what the generated server needs before it follows the contract**, and gives FastAPI no pattern on a
+  date, which made each request fail.
+- **`apixa generate` accepts a resource named `valueOf` or `hasOwnProperty`.** It stopped with an internal error.
+- **`apixa generate api.ts` says to export the file first.**
+- **An `onError` result with the wrong shape is a `ResponseShapeError`** also when the call failed before it had a request. It was a
+  `TypeError`.
+- **Smaller bundles:** `apixa` 55.9 KB, `apixa/lite` 39.7 KB and `apixa/react` with `apixa` 61.8 KB (gzip, one resource), about 4 %
+  less. `apixa/contract` is 1 KB larger, because the code of `describeApi()` moved there.
+
 ### Added (ADR 014, R3)
 
 - **`edition: "next"` on `defineApi()`** opts one client into the corrected defaults planned for v4: signatures that follow the

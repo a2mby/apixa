@@ -1,4 +1,5 @@
 import { ConfigError, MockError } from "../errors/index.js";
+import { emptyBody } from "../transport/read-body.js";
 import { randomUUID } from "../utils/uuid.js";
 
 export interface MockFileMeta {
@@ -126,11 +127,13 @@ function pathTaken(entries: Map<string, Entry>, meta: MockFileMeta): boolean {
     if (other.path === meta.path && other.disk === meta.disk) return true;
   return false;
 }
-function collect(storage: MockFileStorage): void {
+/** Drop files no record owns. Files a test put there stay, unless `resource` itself is reset. */
+function collect(storage: MockFileStorage, resource?: string): void {
   const state = stateOf(storage);
   const kept = new Set([...state.owners.values(), ...state.pins.values()].flatMap((s) => [...s]));
   for (const [id, entry] of state.entries)
-    if (!entry.manual && !kept.has(id)) state.entries.delete(id);
+    if ((!entry.manual || entry.meta.resource === resource) && !kept.has(id))
+      state.entries.delete(id);
 }
 
 /** Existing client-owned in-memory storage. Bytes are copied in/out, never placed in records. */
@@ -271,19 +274,15 @@ export class MockFileStorage {
   list(filter?: MockFileFilter): MockFileMeta[] {
     const path = filter?.path === undefined ? undefined : normalizeFilePath(filter.path);
     if (filter?.disk !== undefined) validateStorageOptions({ disk: filter.disk });
-    const out: MockFileMeta[] = [];
-    for (const { meta } of stateOf(this).entries.values())
-      if (
-        (filter?.resource === undefined || meta.resource === filter.resource) &&
-        (filter?.field === undefined || meta.field === filter.field) &&
-        (filter?.disk === undefined || meta.disk === filter.disk) &&
-        (path === undefined ||
-          path === "" ||
-          meta.path === path ||
-          meta.path?.startsWith(`${path}/`))
-      )
-        out.push(meta);
-    return out;
+    return [...stateOf(this).entries.values()]
+      .map((entry) => entry.meta)
+      .filter(
+        (meta) =>
+          (["resource", "field", "disk"] as const).every(
+            (key) => filter?.[key] === undefined || meta[key] === filter[key],
+          ) &&
+          (!path || meta.path === path || meta.path?.startsWith(`${path}/`)),
+      );
   }
   delete(ref: string): boolean {
     const state = stateOf(this);
@@ -364,10 +363,7 @@ export function resetFiles(storage: MockFileStorage, resource: string): void {
   state.resourceEpoch.set(resource, (state.resourceEpoch.get(resource) ?? 0) + 1);
   state.owners.delete(resource);
   state.pins.delete(resource);
-  const kept = new Set([...state.owners.values(), ...state.pins.values()].flatMap((s) => [...s]));
-  for (const [id, entry] of state.entries)
-    if (entry.meta.resource === resource && !kept.has(id)) state.entries.delete(id);
-  collect(storage);
+  collect(storage, resource);
 }
 
 // ---- mocked binary responses ----
@@ -415,30 +411,23 @@ export async function finalizeMockResponse(
   responseType: "json" | "auto" | "text" | "blob" | "arrayBuffer",
 ): Promise<{ data: unknown; headers: Headers }> {
   const headers = new Headers();
-  if (data === null || data === undefined) {
-    if (responseType === "text") return { data: "", headers };
-    if (responseType === "blob") return { data: new Blob([]), headers };
-    if (responseType === "arrayBuffer") return { data: new ArrayBuffer(0), headers };
-    return { data: data ?? null, headers };
-  }
-  let bytes: Uint8Array | undefined;
-  let type = "";
+  const json = responseType === "json" || responseType === "auto";
+  const empty = data === null || data === undefined;
+  if (json && (empty || !isBinary(data))) return { data: data ?? null, headers };
+  if (empty) return { data: emptyBody(responseType), headers };
+  let bytes: Uint8Array;
+  let type: string;
   if (isBinary(data)) {
     bytes = await bytesOf(data);
-    type = data instanceof Blob ? data.type : "";
-    if (typeof File !== "undefined" && data instanceof File && data.name) {
+    type = (data instanceof Blob && data.type) || "application/octet-stream";
+    if (typeof File !== "undefined" && data instanceof File && data.name)
       headers.set("content-disposition", contentDispositionFor(data.name));
-    }
-    headers.set("content-type", type || "application/octet-stream");
-  } else if (typeof data === "string") {
-    if (responseType === "json" || responseType === "auto") return { data, headers };
-    bytes = textEncoder.encode(data);
-    headers.set("content-type", "text/plain;charset=UTF-8");
   } else {
-    if (responseType === "json" || responseType === "auto") return { data, headers };
-    bytes = textEncoder.encode(JSON.stringify(data));
-    headers.set("content-type", "application/json");
+    const text = typeof data === "string";
+    bytes = textEncoder.encode(text ? data : JSON.stringify(data));
+    type = text ? "text/plain;charset=UTF-8" : "application/json";
   }
+  headers.set("content-type", type);
   headers.set("content-length", String(bytes.byteLength));
   switch (responseType) {
     case "text":
@@ -447,10 +436,7 @@ export async function finalizeMockResponse(
       return { data: exactBuffer(bytes), headers };
     case "blob":
       return {
-        data:
-          data instanceof Blob
-            ? data
-            : new Blob([bytes as BlobPart], { type: headers.get("content-type") ?? "" }),
+        data: data instanceof Blob ? data : new Blob([bytes as BlobPart], { type }),
         headers,
       };
     default:

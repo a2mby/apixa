@@ -148,4 +148,19 @@ describe("the validation checkpoint", () => {
       ValidationError,
     );
   });
+
+  it.each([
+    ["Blob", () => new Blob([new Uint8Array(40)])],
+    ["ArrayBuffer", () => new ArrayBuffer(40)],
+    ["Uint8Array", () => new Uint8Array(40)],
+    ["URLSearchParams", () => new URLSearchParams("a".repeat(39))],
+    ["string", () => "é".repeat(20)],
+  ])("a raw %s is counted once, and not as a file", async (_name, body) => {
+    const limits = (maxTotalSize: number) =>
+      petApi("live", { resource: { fileLimits: { maxTotalSize, maxFiles: 0 } } }).api;
+    await expect(limits(40).pets.upload(body())).resolves.toBeDefined();
+    expect((await rejection(limits(39).pets.upload(body()))) as ValidationError).toMatchObject({
+      violations: [{ code: "TOTAL_TOO_LARGE", path: "$", limit: 39, actual: 40 }],
+    });
+  });
 });

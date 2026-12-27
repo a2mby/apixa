@@ -29,38 +29,23 @@ export function expandOperations(
   } else {
     overrides = operations as Record<string, OperationInput> | undefined;
   }
-  const enabled = new Map<string, boolean>();
-  for (const [name, convention] of Object.entries(BUILTIN_CONVENTIONS)) {
-    const on =
-      selection === undefined ||
-      (Array.isArray(selection)
-        ? selection.includes(name as never)
-        : selection === "all" ||
-          (selection === "crud" && !convention.extended) ||
-          (selection === "read" && convention.access === "read"));
-    enabled.set(name, on);
-  }
+  const selected = ({ access, extended }: { access: string; extended: boolean }, name: string) =>
+    selection === undefined ||
+    selection === "all" ||
+    (Array.isArray(selection)
+      ? selection.includes(name as never)
+      : selection === "crud"
+        ? !extended
+        : access === "read");
 
   const expanded: Record<string, ExpandedOperation> = {};
-  for (const name of Object.keys(BUILTIN_CONVENTIONS)) {
+  for (const [name, convention] of Object.entries(BUILTIN_CONVENTIONS)) {
     const override = overrides?.[name];
-    if (override === false || (override === undefined && !enabled.get(name))) continue;
-    expanded[name] =
-      typeof override === "function"
-        ? override
-        : override === true || override === undefined
-          ? {}
-          : override;
+    if (override === false || (override === undefined && !selected(convention, name))) continue;
+    expanded[name] = override === true || override === undefined ? {} : override;
   }
-  for (const [name, definition] of Object.entries(overrides ?? {})) {
-    if (
-      isBuiltinName(name) ||
-      definition === false ||
-      definition === undefined ||
-      definition === true
-    )
-      continue;
-    expanded[name] = definition;
-  }
+  for (const [name, definition] of Object.entries(overrides ?? {}))
+    if (!isBuiltinName(name) && typeof definition !== "boolean" && definition !== undefined)
+      expanded[name] = definition;
   return expanded;
 }

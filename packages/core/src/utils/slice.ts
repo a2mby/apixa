@@ -1,13 +1,10 @@
+import { isRecord } from "./object.js";
+
 /** Apply `Array.prototype.slice` to a list, with a count or half-open `{ start, end }`. */
 export type ResourceSlice = number | { start: number; end: number };
 
 function isPlainSliceRange(value: unknown): value is { start: number; end: number } {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    !Array.isArray(value) &&
-    Object.keys(value as object).every((k) => k === "start" || k === "end")
-  );
+  return isRecord(value) && Object.keys(value).every((k) => k === "start" || k === "end");
 }
 
 export function assertResourceSlice(

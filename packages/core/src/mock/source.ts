@@ -3,6 +3,7 @@ import { validateStorageOptions } from "./files.js";
 import { validateFixture, type MockFileFixtures } from "./fixtures.js";
 import { ConfigError } from "../errors/index.js";
 import { assertSafeName } from "../api/validate.js";
+import { typeName } from "../utils/options.js";
 import { clone } from "./clone.js";
 import {
   isMockDatasetId,
@@ -33,10 +34,6 @@ export interface MockSource {
 
 const MOCK_OBJECT_KEYS = new Set(["data", "idKey", "seed", "storage", "fixtures"]);
 const SEED_KEYS = new Set(["limit", "offset"]);
-
-function describe(value: unknown): string {
-  return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
-}
 
 /** Validate a `mock` value at client construction. Throws `ConfigError` naming the resource. */
 export function normalizeMockSource(
@@ -147,7 +144,7 @@ export function normalizeMockSource(
     );
   }
   throw new ConfigError(
-    `${label} must be a dataset id, an array of records, a provider function, or { data, idKey?, seed? } (got ${describe(data)}).`,
+    `${label} must be a dataset id, an array of records, a provider function, or { data, idKey?, seed? } (got ${typeName(data)}).`,
   );
 }
 
@@ -174,7 +171,7 @@ function normalizeSeed(label: string, value: unknown): NonNullable<MockSource["s
 function assertArray(label: string, records: unknown): readonly unknown[] {
   if (!Array.isArray(records)) {
     throw new ConfigError(
-      `${label} provider must return an array of records (got ${describe(records)}).`,
+      `${label} provider must return an array of records (got ${typeName(records)}).`,
     );
   }
   return records;
@@ -185,7 +182,7 @@ export function validateRecords(label: string, records: readonly unknown[], idKe
   const seen = new Set<string>();
   records.forEach((record, i) => {
     if (!isRecord(record)) {
-      throw new ConfigError(`${label}[${i}] must be a plain object (got ${describe(record)}).`);
+      throw new ConfigError(`${label}[${i}] must be a plain object (got ${typeName(record)}).`);
     }
     const id = record[idKey];
     if ((typeof id !== "string" && typeof id !== "number") || id === "") {

@@ -4,7 +4,7 @@ import type {
   PaginationStrategy,
 } from "../types/definition.js";
 import type { ResolvedPagination } from "./pagination.js";
-import { UNSAFE_NAMES } from "../utils/object.js";
+import { isPlainObject, UNSAFE_NAMES } from "../utils/object.js";
 
 type Row = Record<string, unknown>;
 type Fail = (message: string) => never;
@@ -32,12 +32,6 @@ export function controlQueryKeys(
 }
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/;
-
-function isPlain(value: unknown): value is Row {
-  if (value === null || typeof value !== "object") return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
 
 /** Null-prototype copy: writes by arbitrary wire names can never reach `Object.prototype`. */
 function safeAssign(target: Row, key: string, value: unknown): void {
@@ -92,42 +86,23 @@ export function readLogicalPagination(
   for (const key of LOGICAL_KEYS[resolved.mode]) {
     const raw = source[key];
     if (raw === undefined || raw === null || raw === "") continue;
-    switch (key) {
-      case "page": {
-        const n = integer(raw, 1);
-        if (n === undefined) fail("pagination `page` must be a positive integer.");
-        logical.page = n;
-        break;
-      }
-      case "pageSize": {
-        const n = integer(raw, 1);
-        if (n === undefined) fail("pagination `pageSize` must be a positive integer.");
-        if (resolved.maxPageSize !== undefined && n > resolved.maxPageSize) {
-          fail(
-            `pagination \`pageSize\` exceeds the configured maxPageSize (${resolved.maxPageSize}).`,
-          );
-        }
-        logical.pageSize = n;
-        break;
-      }
-      case "offset": {
-        const n = integer(raw, 0);
-        if (n === undefined) fail("pagination `offset` must be a non-negative integer.");
-        logical.offset = n;
-        break;
-      }
-      default: {
-        // `cursor` / `before`: opaque strings, preserved exactly.
-        const value =
-          typeof raw === "string"
-            ? raw
-            : options.numericCursor && typeof raw === "number"
-              ? String(raw)
-              : undefined;
-        if (value === undefined) fail(`pagination \`${key}\` must be a string.`);
-        (logical as Record<string, unknown>)[key] = value;
-      }
+    let value: string | number | undefined;
+    if (key === "cursor" || key === "before") {
+      // Opaque strings, preserved exactly.
+      if (typeof raw === "string") value = raw;
+      else if (options.numericCursor && typeof raw === "number") value = String(raw);
+      else fail(`pagination \`${key}\` must be a string.`);
+    } else {
+      const min = key === "offset" ? 0 : 1;
+      value = integer(raw, min);
+      if (value === undefined)
+        fail(`pagination \`${key}\` must be a ${min ? "positive" : "non-negative"} integer.`);
+      if (key === "pageSize" && resolved.maxPageSize !== undefined && value > resolved.maxPageSize)
+        fail(
+          `pagination \`pageSize\` exceeds the configured maxPageSize (${resolved.maxPageSize}).`,
+        );
     }
+    Object.assign(logical, { [key]: value });
   }
   if (logical.cursor !== undefined && logical.before !== undefined) {
     fail("pagination `cursor` and `before` cannot be combined.");
@@ -185,7 +160,7 @@ export function buildLivePaginationRequest(
       { ...logical },
       { method: ctx.method, query: { ...rest }, body: ctx.body },
     );
-    if (!isPlain(returned))
+    if (!isPlainObject(returned))
       fail("pagination `buildRequest` must return { query?, body?, headers? }.");
     const parts = returned as { query?: Row; body?: unknown; headers?: unknown };
     const query: Row = ctx.transform(rest);
@@ -205,10 +180,11 @@ export function buildLivePaginationRequest(
     if (parts.body !== undefined) {
       if (!ctx.hasBody)
         fail("pagination `buildRequest` returned a body for an operation without one.");
-      if (!isPlain(parts.body)) fail("pagination `buildRequest` body must be a plain object.");
+      if (!isPlainObject(parts.body))
+        fail("pagination `buildRequest` body must be a plain object.");
       if (body === undefined || body === null) {
         body = { ...parts.body };
-      } else if (isPlain(body)) {
+      } else if (isPlainObject(body)) {
         const merged: Row = { ...body };
         for (const [key, value] of Object.entries(parts.body as Row)) {
           if (UNSAFE_NAMES.has(key)) fail(`pagination request name "${key}" is not allowed.`);
@@ -227,7 +203,8 @@ export function buildLivePaginationRequest(
     }
     let headers: Record<string, string> | undefined;
     if (parts.headers !== undefined) {
-      if (!isPlain(parts.headers)) fail("pagination `buildRequest` headers must be an object.");
+      if (!isPlainObject(parts.headers))
+        fail("pagination `buildRequest` headers must be an object.");
       headers = {};
       for (const [name, value] of Object.entries(parts.headers as Row)) {
         if (
@@ -289,21 +266,15 @@ export function assertNoWireCollision(
   fromUrl: Row,
   fail: Fail,
 ): void {
+  if (!structured) return;
   for (const key of LOGICAL_KEYS[resolved.mode]) {
     const wire = resolved.params?.[key as keyof PaginationParams];
-    if (wire === undefined) continue;
-    if (Object.hasOwn(fromUrl, wire) && structured && Object.hasOwn(structured, wire)) {
+    if (wire === undefined || !Object.hasOwn(structured, wire)) continue;
+    if (Object.hasOwn(fromUrl, wire))
       fail(`pagination backend name "${wire}" is set both in the URL and in the request query.`);
-    }
     // Middleware added the logical name beside the mapped backend name.
-    if (
-      wire !== key &&
-      structured &&
-      Object.hasOwn(structured, key) &&
-      Object.hasOwn(structured, wire)
-    ) {
+    if (wire !== key && Object.hasOwn(structured, key))
       fail(`pagination \`${key}\` and its backend name "${wire}" are both set on the request.`);
-    }
   }
 }
 

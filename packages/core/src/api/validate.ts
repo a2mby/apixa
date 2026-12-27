@@ -23,6 +23,7 @@ import { assertResourceSlice } from "../utils/slice.js";
 import { normalizeAcceptEntry } from "../validation/rules.js";
 import { validateErrorSchemaOption } from "../schema/error-schemas.js";
 import { isStandardSchema } from "../schema/validate.js";
+import { assertChoice, typeName } from "../utils/options.js";
 import { UNSAFE_NAMES, isPlainObject } from "../utils/object.js";
 
 /**
@@ -154,19 +155,8 @@ export function validateMethodKind(
 }
 const HOOK_KEYS = new Set(["onRequest", "onAttempt", "onAttemptResponse", "onResponse", "onError"]);
 
-export function typeName(value: unknown): string {
-  return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
-}
-
-/** `value` is left out, or one of `choices`. */
-export function assertChoice(label: string, value: unknown, choices: readonly string[]): void {
-  if (value === undefined || choices.includes(value as string)) return;
-  const names = choices.map((choice) => `"${choice}"`);
-  const last = names.pop();
-  throw new ConfigError(
-    `${label} must be ${names.join(", ")} or ${last} (got ${JSON.stringify(value)}).`,
-  );
-}
+const shown = (value: unknown) =>
+  typeof value === "string" ? JSON.stringify(value) : typeName(value);
 
 /** `value` is left out, or a function. */
 function assertFunction(label: string, value: unknown): void {
@@ -192,11 +182,7 @@ export function validateSerialization(
  */
 export function assertDataFormat(label: string, value: unknown): void {
   if (value === "json" || value === "multipart") return;
-  throw new ConfigError(
-    `${label} must be "json" or "multipart" (got ${
-      typeof value === "string" ? JSON.stringify(value) : typeName(value)
-    }).`,
-  );
+  throw new ConfigError(`${label} must be "json" or "multipart" (got ${shown(value)}).`);
 }
 
 function unknownKey(where: string, key: string, allowed: Set<string>): never {
@@ -738,11 +724,7 @@ function validateOperation(
   assertFunction(`${where}.onTransfer`, value.onTransfer);
   if (value.responseType !== undefined && !isResponseType(value.responseType)) {
     throw new ConfigError(
-      `${where}.responseType must be one of ${RESPONSE_TYPES.map((t) => JSON.stringify(t)).join(", ")} (got ${
-        typeof value.responseType === "string"
-          ? JSON.stringify(value.responseType)
-          : typeName(value.responseType)
-      }).`,
+      `${where}.responseType must be one of ${RESPONSE_TYPES.map((t) => JSON.stringify(t)).join(", ")} (got ${shown(value.responseType)}).`,
     );
   }
   if (value.dataFormat !== undefined) {
@@ -774,25 +756,27 @@ function validateResourceSchema(where: string, value: unknown): void {
     );
   }
   assertKnownKeys(where, value, RESOURCE_SCHEMA_KEYS);
-  let declared = 0;
   if (value.entity !== undefined && value.response !== undefined)
     throw new ConfigError(
       `${where}: entity and response are the same option on a resource; keep entity.`,
     );
-  for (const key of ["input", "entity", "response", "error"] as const) {
-    if (value[key] === undefined) continue;
-    declared++;
-    if (key === "error") {
-      validateErrorSchemaOption(`${where}.error`, value.error, true);
-      continue;
-    }
-    if (!isStandardSchema(value[key])) {
-      throw new ConfigError(`${where}.${key}: Expected a Standard Schema V1-compatible validator.`);
-    }
-  }
-  if (declared === 0) {
+  if (!validateSchemas(where, value, RESOURCE_SCHEMA_KEYS))
     throw new ConfigError(`${where}: Declare entity, input or error.`);
+}
+
+/** Check each declared schema; is there at least one? */
+function validateSchemas(
+  where: string,
+  value: Record<string, unknown>,
+  keys: ReadonlySet<string>,
+): boolean {
+  const declared = [...keys].filter((key) => value[key] !== undefined);
+  for (const key of declared) {
+    if (key === "error") validateErrorSchemaOption(`${where}.error`, value.error, true);
+    else if (!isStandardSchema(value[key]))
+      throw new ConfigError(`${where}.${key}: Expected a Standard Schema V1-compatible validator.`);
   }
+  return declared.length > 0;
 }
 
 /**
@@ -806,32 +790,17 @@ function validateSchemaOption(where: string, value: unknown): void {
     );
   }
   assertKnownKeys(where, value, SCHEMA_KEYS);
-  let declared = 0;
-  for (const key of SCHEMA_KEYS) {
-    if (value[key] === undefined) continue;
-    declared++;
-    if (key === "entity") {
-      if (value.entity !== false) {
-        throw new ConfigError(
-          `${where}.entity must be false. It only opts this operation out of the resource entity schema.`,
-        );
-      }
-      continue;
-    }
-    if (key === "error") {
-      validateErrorSchemaOption(`${where}.error`, value.error, true);
-      continue;
-    }
-    if (key === "query" && value.query === "infer") continue;
-    if (!isStandardSchema(value[key])) {
-      throw new ConfigError(`${where}.${key}: Expected a Standard Schema V1-compatible validator.`);
-    }
-  }
-  if (declared === 0) {
+  const { entity, ...schemas } = value;
+  if (schemas.query === "infer") delete schemas.query;
+  const declared = validateSchemas(where, schemas, SCHEMA_KEYS);
+  if (entity !== undefined && entity !== false)
+    throw new ConfigError(
+      `${where}.entity must be false. It only opts this operation out of the resource entity schema.`,
+    );
+  if (!declared && entity === undefined && value.query === undefined)
     throw new ConfigError(
       `${where}: Declare at least one of body, query, item, response, error or entity.`,
     );
-  }
 }
 
 const FILE_RULE_KEYS = [

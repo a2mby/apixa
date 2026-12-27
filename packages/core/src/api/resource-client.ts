@@ -29,19 +29,14 @@ import {
   finalizeLookup,
   normalizeCount,
   prepareBatchIds,
+  shapeError,
 } from "../operation/results.js";
 import { READ_ONLY_RETRY_METHODS, resolveTimeout } from "../request/retry.js";
 import { controlQueryKeys } from "./pagination-request.js";
 import type { HttpMethod, QueryParams } from "../types/http.js";
 import { resolveResponseAccept, type ResolvedFieldRules } from "../validation/rules.js";
 import type { OperationFn, OperationFnContext, OperationFnRequestInit } from "../types/builtins.js";
-import {
-  describeFunctionOperation,
-  describeOperation,
-  describeResource,
-  type OperationDescription,
-  type ResourceDescription,
-} from "./describe.js";
+import type { OperationRecord, ResourceRecord } from "./describe.js";
 import {
   assertJsonStages,
   isBuiltinOperation,
@@ -63,11 +58,9 @@ import type {
 } from "../types/definition.js";
 import {
   canonicalResponseOrder,
-  inspectLayer,
   resolveScopeSettings,
   type LayerInput,
-  type ResolvedSerialization,
-  type SettingsInspection,
+  type PreparedSettings,
 } from "./settings.js";
 import { buildPagination, readPath, resolveOperationPagination } from "./pagination.js";
 import {
@@ -77,7 +70,7 @@ import {
   type OperationMetadata,
 } from "./metadata.js";
 import type { HeadersSource } from "../types/http.js";
-import type { RetryOption } from "../types/retry.js";
+import type { MiddlewareHooks } from "../types/middleware.js";
 import type { ApiResponse, GetManyOptions, RequestOptions } from "../types/transport.js";
 import { randomUUID } from "../utils/uuid.js";
 import { applyResourceSliceToListResult, type ResourceSlice } from "../utils/slice.js";
@@ -100,7 +93,12 @@ function prepareLayers(
   defaultRetryMethods?: HttpMethod[],
 ) {
   const present = layers.filter((l): l is LayerInput => l !== undefined);
-  const retry = pick<RetryOption>(...present.map((l) => l.retry));
+  const top = <K extends keyof LayerInput>(key: K) => pick(...present.map((l) => l[key]));
+  const on = <T>(value: T | false | undefined): T | undefined =>
+    value === false ? undefined : value;
+  const hooks = <K extends keyof MiddlewareHooks>(key: K) =>
+    present.flatMap<NonNullable<MiddlewareHooks[K]>[number]>((l) => l.middleware?.[key] ?? []);
+  const retry = top("retry");
   // A target pair sets the query and body rules on their own; a missing one keeps the inherited rule.
   const requestRule = (target: "query" | "body") => {
     const rule = pick(
@@ -109,51 +107,45 @@ function prepareLayers(
         return request && !("keys" in request) ? request[target] : request;
       }),
     );
-    return rule === false ? undefined : rule;
+    return on(rule);
   };
   const hook = <K extends "unwrap" | "parse" | "validate">(key: K) =>
     pick(...present.map((l) => (l.response === false ? false : l.response?.[key])));
   const envelope = pick(...present.map((l) => l.request?.envelope));
-  const credentials = pick(...present.map((l) => l.credentials));
+  const credentials = top("credentials");
   const rawResTransform = pick(...present.map((l) => l.transforms?.response));
   const rawUnwrap = hook("unwrap");
   const rawParse = hook("parse");
   const rawValidate = hook("validate");
-  const strict = pick(...present.map((l) => l.strict));
-  const auth =
-    pick(...present.map((l) => l.auth)) === false
-      ? undefined
-      : pick(...present.map((l) => l.authHooks));
-  const maxResponseSize = pick(...present.map((l) => l.maxResponseSize));
-  const responseAccept = pick(...present.map((l) => l.responseAccept));
+  const strict = top("strict");
+  const auth = top("auth") === false ? undefined : top("authHooks");
+  const maxResponseSize = top("maxResponseSize");
+  const responseAccept = top("responseAccept");
   return {
     headers: present.map((l) => l.headers).filter((h): h is HeadersSource => h !== undefined),
-    timeout: resolveTimeout(pick(...present.map((l) => l.timeout)), `${where}.timeout`),
+    timeout: resolveTimeout(top("timeout"), `${where}.timeout`),
     retry: resolveRetryConfig(retry, `${where}.retry`, defaultRetryMethods),
-    onRequest: present.flatMap((layer) => layer.middleware?.onRequest ?? []),
-    onAttempt: [
-      ...(auth ? [auth.onAttempt] : []),
-      ...present.flatMap((layer) => layer.middleware?.onAttempt ?? []),
-    ],
+    onRequest: hooks("onRequest"),
+    onAttempt: [...(auth ? [auth.onAttempt] : []), ...hooks("onAttempt")],
     onAttemptResponse: [
       ...(auth?.onAttemptResponse ? [auth.onAttemptResponse] : []),
-      ...present.flatMap((layer) => layer.middleware?.onAttemptResponse ?? []),
+      ...hooks("onAttemptResponse"),
     ],
-    onResponse: present.flatMap((layer) => layer.middleware?.onResponse ?? []),
-    onError: present.flatMap((layer) => layer.middleware?.onError ?? []),
+    onResponse: hooks("onResponse"),
+    onError: hooks("onError"),
     requestTransform: requestRule("body"),
     queryTransform: requestRule("query"),
     ...(envelope ? { envelope: parseUnwrapPath(envelope) ?? undefined } : {}),
     ...(credentials ? { credentials } : {}),
-    responseTransform: rawResTransform === false ? undefined : rawResTransform,
-    responseUnwrap: rawUnwrap === false ? undefined : rawUnwrap,
-    responseParse: rawParse === false ? undefined : rawParse,
-    responseValidate: rawValidate === false ? undefined : rawValidate,
-    responseOrder: canonicalResponseOrder(pick(...present.map((l) => l.responseOrder))),
+    responseTransform: on(rawResTransform),
+    responseUnwrap: on(rawUnwrap),
+    responseParse: on(rawParse),
+    responseValidate: on(rawValidate),
+    responseOrder: canonicalResponseOrder(top("responseOrder")),
     strict: strict === true,
     ...(maxResponseSize === false ? { unlimited: true } : {}),
-    maxResponseSize: maxResponseSize === false ? undefined : maxResponseSize,
-    responseAccept: responseAccept === false ? undefined : resolveResponseAccept(responseAccept),
+    maxResponseSize: on(maxResponseSize),
+    responseAccept: resolveResponseAccept(on(responseAccept)),
   };
 }
 
@@ -163,6 +155,9 @@ function stripUndefined<T extends object>(value: T | undefined): Partial<T> {
     Object.entries(value ?? {}).filter(([, v]) => v !== undefined),
   ) as Partial<T>;
 }
+
+const declaredFileFields = ({ fileFields = [] }: Record<string, unknown>): string[] =>
+  Array.isArray(fileFields) ? fileFields : Object.keys(fileFields as object);
 
 function prepareFiles(
   capabilities: Capabilities,
@@ -176,13 +171,14 @@ function prepareFiles(
 > {
   const wire = (field: string) => (requestKeys ? convertKey(field, requestKeys) : field);
   const config = def.fileFields as readonly string[] | Record<string, FileFieldOptions> | undefined;
-  const fields = config === undefined ? [] : Array.isArray(config) ? config : Object.keys(config);
+  const resourceConfig = (Array.isArray(config) ? {} : (config ?? {})) as Record<
+    string,
+    FileFieldOptions
+  >;
+  const fields = declaredFileFields(def);
   const aliases = new Map<string, string>();
-  if (config !== undefined && !Array.isArray(config)) {
-    for (const [field, options] of Object.entries(config as Record<string, FileFieldOptions>)) {
-      if (options?.name !== undefined) aliases.set(wire(field), options.name);
-    }
-  }
+  for (const [field, options] of Object.entries(resourceConfig))
+    if (options?.name !== undefined) aliases.set(wire(field), options.name);
   const layers = [def.multipart, declared?.multipart] as Array<MultipartOptions | undefined>;
   const merged = { ...layers[0], ...layers[1] };
   const multipart: MultipartRuntime = {
@@ -194,13 +190,9 @@ function prepareFiles(
     jsonFields: new Set((merged.jsonFields ?? []).map(wire)),
   };
   // Opt-in file rules: `undefined` unless something is configured, so unconfigured calls pay nothing.
-  const resourceConfig = (config !== undefined && !Array.isArray(config) ? config : {}) as Record<
-    string,
-    FileFieldOptions
-  >;
   const overrides = declared?.fileFields ?? {};
   for (const field of Object.keys(overrides)) {
-    if (!(field in resourceConfig) && !fields.includes(field)) {
+    if (!fields.includes(field)) {
       throw new ConfigError(
         `${where ?? "operation"}.fileFields.${field}: "${field}" is not declared in the resource's fileFields.`,
       );
@@ -235,10 +227,7 @@ function prepareFiles(
 
 function toArray(result: unknown, response: ApiResponse<unknown>): unknown[] {
   if (Array.isArray(result)) return result;
-  throw new ResponseShapeError(
-    `${response.request.resource}.${response.request.operation}: expected an array response.`,
-    { status: response.status, data: response.data, response },
-  );
+  throw shapeError(response, "expected an array response.");
 }
 
 const ENTITY_SCHEMA_MODE: Partial<Record<string, EntitySchemaMode>> = {
@@ -258,7 +247,6 @@ export interface ResourceBuildInput {
   definition: Record<string, unknown> & { path: string };
   baseLayers: LayerInput[];
   rootError?: ErrorSchemaTable;
-  serialization: ResolvedSerialization;
 }
 
 /**
@@ -271,10 +259,10 @@ export function createResourceClient(
 ): {
   client: Record<string, Fn>;
   store: MockStore | undefined;
-  inspection: SettingsInspection;
-  description: ResourceDescription;
+  settings: PreparedSettings;
+  record: ResourceRecord;
 } {
-  const { name, definition: def, baseLayers, serialization } = input;
+  const { name, definition: def, baseLayers } = input;
   const resourcePath = def.path;
   const resourceLayer = resolveScopeSettings(`resources.${name}`, def, "resource").layer;
   const resourceSchema = isRecord(def.schema) ? def.schema : undefined;
@@ -322,6 +310,7 @@ export function createResourceClient(
     );
   }
   const slice = def.slice as ResourceSlice | undefined;
+  const idKey = (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id";
   const resourceParamNames = extractPathParamNames(resourcePath);
 
   const operations = expandOperations(
@@ -329,7 +318,7 @@ export function createResourceClient(
   );
 
   const out: Record<string, Fn> = {};
-  const described: Record<string, OperationDescription> = {};
+  const records: Record<string, OperationRecord> = {};
   const metadata: Record<string, OperationMetadata> = {};
   const generators: Record<string, () => string> = {};
   const queryPreparers: Record<string, (query: unknown) => unknown> = {};
@@ -338,34 +327,25 @@ export function createResourceClient(
     const convention = isBuiltinOperation(opName, definition, client.next)
       ? BUILTIN_CONVENTIONS[opName]
       : undefined;
-    const fn =
-      typeof definition === "function"
-        ? definition
-        : isRunDefinition(definition)
-          ? definition.run
-          : undefined;
+    const runner = isRunDefinition(definition) ? definition : undefined;
+    const fn = typeof definition === "function" ? definition : runner?.run;
     if (fn) {
+      const kind = convention?.access ?? runner!.kind!;
       out[opName] = functionOperation(
         client,
         runtime,
         opName,
         fn,
-        convention?.access ?? (definition as OperationRunDefinition).kind!,
+        kind,
         prepareLayers(where, [...baseLayers, resourceLayer]),
         def,
         resourceError,
-        typeof definition === "object"
-          ? (definition as OperationRunDefinition).presigned
-          : undefined,
-        typeof definition === "object" && (definition as OperationRunDefinition).readOnly === true,
+        runner?.presigned,
+        runner?.readOnly === true,
       );
-      described[opName] = describeFunctionOperation(
-        opName,
-        convention !== undefined,
-        convention?.access ?? (definition as OperationRunDefinition).kind!,
-      );
+      records[opName] = { builtin: convention !== undefined, kind };
       metadata[opName] = Object.freeze({
-        kind: convention?.access ?? (definition as OperationRunDefinition).kind!,
+        kind,
         builtin: convention !== undefined,
         implementation: "function",
         optionsIndex: null,
@@ -427,17 +407,9 @@ export function createResourceClient(
     );
     if (declared.transfer !== undefined) {
       op.transfer = declared.transfer;
-      if (typeof declared.transfer.source === "string") {
-        const fields = def.fileFields;
-        if (
-          !(Array.isArray(fields)
-            ? fields.includes(declared.transfer.source)
-            : fields &&
-              typeof fields === "object" &&
-              Object.hasOwn(fields, declared.transfer.source))
-        )
-          throw new ConfigError("Transfer source must name a declared file field.");
-      }
+      const { source } = declared.transfer;
+      if (typeof source === "string" && !declaredFileFields(def).includes(source))
+        throw new ConfigError("Transfer source must name a declared file field.");
       op.transferLayers = prepareLayers(
         where,
         // The steps take their options from the resource; only "send no token" follows the operation.
@@ -445,10 +417,14 @@ export function createResourceClient(
         READ_ONLY_RETRY_METHODS,
       );
     }
-    if (declared.safeToRetry !== undefined) op.safeToRetry = declared.safeToRetry;
-    if (declared.safeToReplay !== undefined) op.safeToReplay = declared.safeToReplay;
-    if (declared.presigned !== undefined) op.presigned = declared.presigned;
-    if (declared.responseType !== undefined) op.responseType = declared.responseType;
+    for (const key of [
+      "safeToRetry",
+      "safeToReplay",
+      "presigned",
+      "responseType",
+      "onTransfer",
+    ] as const)
+      if (declared[key] !== undefined) Object.assign(op, { [key]: declared[key] });
     const entityMode = convention ? ENTITY_SCHEMA_MODE[opName] : undefined;
     const optedOut = declared.schema?.entity === false;
     const explicitResult = isStandardSchema(declared.schema?.response);
@@ -468,11 +444,10 @@ export function createResourceClient(
       entityMode !== undefined &&
       !explicitResult &&
       !declared.bulk;
-    if (resourceInput && !declared.schema?.body && hasBody && convention) {
-      if (opName === "create" || opName === "createMany") {
-        op.inputSchema = resourceInput;
-        op.inputMode = opName === "create" ? "entity" : "list";
-      }
+    const inputMode = opName === "create" ? "entity" : opName === "createMany" ? "list" : undefined;
+    if (resourceInput && !declared.schema?.body && hasBody && convention && inputMode) {
+      op.inputSchema = resourceInput;
+      op.inputMode = inputMode;
     }
     // The error body is decoded for JSON responses only, so the schema applies to those (F-024).
     if (op.responseType === undefined || op.responseType === "json" || op.responseType === "auto") {
@@ -486,7 +461,6 @@ export function createResourceClient(
       op.pagination !== undefined,
       op.responseOrder !== undefined,
     );
-    if (declared.onTransfer !== undefined) op.onTransfer = declared.onTransfer;
     if (declared.mock !== undefined) {
       op.mockHandler = declared.mock as PreparedOperation["mockHandler"];
     }
@@ -504,16 +478,7 @@ export function createResourceClient(
       );
     }
     const kind = operationKind(method, declared.readOnly);
-    described[opName] = describeOperation(
-      op,
-      convention !== undefined,
-      kind,
-      declared.bulk,
-      client.querySerializer !== undefined ||
-        client.query?.booleans === "number" ||
-        (client.query?.nulls ?? "omit") !== "omit" ||
-        client.query?.emptyArrays === "empty",
-    );
+    records[opName] = { op, builtin: convention !== undefined, kind, bulk: declared.bulk };
     metadata[opName] = Object.freeze({
       kind,
       builtin: convention !== undefined,
@@ -533,7 +498,7 @@ export function createResourceClient(
       ? builtinOperation(opName as BuiltinConventionName, op, run, {
           resourceParamNames,
           slice,
-          idKey: (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id",
+          idKey,
           paginated: op.pagination !== undefined,
           falseOn: declared.falseOn,
           verify: client.next && declared.verify !== false,
@@ -564,24 +529,18 @@ export function createResourceClient(
   return {
     client: out,
     store: runtime.mock?.store,
-    inspection: inspectLayer(resourceEffective, serialization),
-    description: describeResource({
+    settings: resourceEffective,
+    record: {
       name,
       path: resourcePath,
-      idKey: (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id",
+      idKey,
       mocked: runtime.mock !== undefined,
       entity: resourceEntity,
       error: resourceError,
-      fileFields: fileFieldNames(def.fileFields),
-      operations: described,
-    }),
+      fileFields: def.fileFields,
+      operations: records,
+    },
   };
-}
-
-function fileFieldNames(fields: unknown): readonly string[] {
-  if (Array.isArray(fields))
-    return fields.filter((field): field is string => typeof field === "string");
-  return isRecord(fields) ? Object.keys(fields) : [];
 }
 
 /**
@@ -654,10 +613,7 @@ function bulkCall(config: BulkOptions, args: unknown[]): Partial<CallInput> {
       ? config.okStatuses.some((expected) => String(expected) === String(status))
       : Number(status) >= 200 && Number(status) < 300;
   const fail = (what: string, response: ApiResponse<unknown>): never => {
-    throw new ResponseShapeError(
-      `${response.request.resource}.${response.request.operation}: ${what}`,
-      { status: response.status, data: response.data, response },
-    );
+    throw shapeError(response, `${what}`);
   };
   return {
     fromHttp: (data, _status, response): BulkResult => {
@@ -692,10 +648,7 @@ function bulkCall(config: BulkOptions, args: unknown[]): Partial<CallInput> {
 
 function expectPaginatedRecord(data: unknown, response: ApiResponse<unknown>) {
   if (isRecord(data)) return data;
-  throw new ResponseShapeError(
-    `${response.request.resource}.${response.request.operation}: expected a paginated object response.`,
-    { status: response.status, data: response.data, response },
-  );
+  throw shapeError(response, "expected a paginated object response.");
 }
 
 /** A declarative custom operation: body first when needed, then one options object. */
@@ -761,8 +714,10 @@ function builtinOperation(
             );
         }),
     });
-  const paramNames = extractPathParamNames(op.path);
-  const idParam = paramNames.find((p) => !ctx.resourceParamNames.includes(p));
+  /** The rows of a list response: a normalized page, or an array. */
+  const listed: CallInput["fromHttp"] = (data, _status, response) =>
+    ctx.paginated ? expectPaginatedRecord(data, response) : toArray(data, response);
+  const idParam = extractPathParamNames(op.path).find((p) => !ctx.resourceParamNames.includes(p));
   const keyName = (field: string) =>
     op.queryTransform ? convertKey(field, op.queryTransform.keys) : field;
 
@@ -800,15 +755,18 @@ function builtinOperation(
           queryExtra: { [ctx.idKey]: ids },
           options,
           paginated: ctx.paginated,
-          fromHttp: (data, _status, response) =>
-            ctx.paginated ? expectPaginatedRecord(data, response) : toArray(data, response),
+          fromHttp: listed,
           finalize: (data, _status, response) => {
-            if (ctx.paginated && isRecord(data))
-              return {
-                ...data,
-                data: finalizeBatch(data.data, ids, finalIdKey, options?.sortBy, response, true),
-              };
-            return finalizeBatch(data, ids, finalIdKey, options?.sortBy, response, false);
+            const page = ctx.paginated && isRecord(data) ? data : undefined;
+            const rows = finalizeBatch(
+              page ? page.data : data,
+              ids,
+              finalIdKey,
+              options?.sortBy,
+              response,
+              page !== undefined,
+            );
+            return page ? { ...page, data: rows } : rows;
           },
           intent: (wire) => ({ op: "getMany", ids, query: wire.query }),
         });
@@ -857,10 +815,7 @@ function builtinOperation(
             if (status === 404 || data === null || data === undefined) return null;
             if (Array.isArray(data)) return data[0] ?? null;
             if (isRecord(data)) return data;
-            throw new ResponseShapeError(
-              `${response.request.resource}.${response.request.operation}: expected an object or array response.`,
-              { status: response.status, data: response.data, response },
-            );
+            throw shapeError(response, "expected an object or array response.");
           },
           intent: () => ({ op: "getBy", field: wireField, value }),
         });
@@ -870,68 +825,38 @@ function builtinOperation(
   }
 
   return (...args) => {
-    const isIdentity =
-      name === "getById" || name === "delete" || name === "update" || name === "patch";
-    let params: RequestOptions["params"];
-    let body: unknown;
-    let options: RequestOptions | undefined;
-    if (isIdentity) {
-      const writeBody = (name === "update" || name === "patch") && op.hasBody;
-      options = args[writeBody ? 2 : 1] as RequestOptions | undefined;
-      body = writeBody ? args[1] : undefined;
-      if (writeBody && body === undefined)
-        return Promise.reject(new ValidationError(`${name}: a positional body is required.`));
-      params = {
-        ...options?.params,
-        ...(idParam ? { [idParam]: args[0] as string | number } : {}),
-      };
-    } else {
-      body = op.hasBody ? args[0] : undefined;
-      options = args[op.hasBody ? 1 : 0] as RequestOptions | undefined;
-      params = options?.params;
-    }
+    const replaces = name === "update" || name === "patch";
+    const identity = replaces || name === "getById" || name === "delete";
+    const writeBody = op.hasBody && (replaces || !identity);
+    const at = identity ? 1 : 0;
+    const body = writeBody ? args[at] : undefined;
+    const options = args[writeBody ? at + 1 : at] as RequestOptions | undefined;
+    if (identity && writeBody && body === undefined)
+      return Promise.reject(new ValidationError(`${name}: a positional body is required.`));
+    const params: RequestOptions["params"] = identity
+      ? { ...options?.params, ...(idParam ? { [idParam]: args[0] as string | number } : {}) }
+      : options?.params;
     const id = idParam ? params?.[idParam] : undefined;
     const call: CallInput = { params, body, options };
     call.intent = (wire): BuiltinIntent => {
-      switch (name) {
-        case "getAll":
-        case "count":
-          return { op: name, query: wire.query ?? (isRecord(wire.body) ? wire.body : undefined) };
-        case "getById":
-        case "delete":
-          return { op: name, id };
-        case "update":
-        case "patch":
-          return { op: name, id, body: wire.body };
-        default:
-          return { op: name, body: wire.body };
-      }
+      if (name === "getAll" || name === "count")
+        return { op: name, query: wire.query ?? (isRecord(wire.body) ? wire.body : undefined) };
+      if (name === "getById" || name === "delete") return { op: name, id };
+      if (name === "update" || name === "patch") return { op: name, id, body: wire.body };
+      return { op: name, body: wire.body } as BuiltinIntent;
     };
     if (name === "getAll") {
-      if (ctx.paginated) {
-        call.paginated = true;
-        call.fromHttp = (data, _status, response) => {
-          if (isRecord(data)) return data;
-          throw new ResponseShapeError(
-            `${response.request.resource}.${response.request.operation}: expected a paginated object response.`,
-            { status: response.status, data: response.data, response },
-          );
-        };
-      } else {
-        call.fromHttp = (data, _status, response) => toArray(data, response);
-      }
+      if (ctx.paginated) call.paginated = true;
+      call.fromHttp = listed;
     } else if (name === "count") {
       call.fromHttp = (data, _status, response) => normalizeCount(data, response);
     } else if (name === "createMany") {
       call.bulk = true;
       call.fromHttp = (data, _status, response) => toArray(data, response);
-    } else if (name === "getById" || name === "create" || name === "update" || name === "patch") {
-      call.fromHttp = (data, status, response) => {
+    } else if (identity ? name !== "delete" : name === "create") {
+      call.fromHttp = (data, _status, response) => {
         if (isRecord(data)) return data;
-        throw new ResponseShapeError(
-          `${response.request.resource}.${response.request.operation}: expected an object response.`,
-          { status: response.status, data: response.data, response },
-        );
+        throw shapeError(response, "expected an object response.");
       };
     }
     if (name === "delete" || name === "deleteMany") call.shape = () => undefined;

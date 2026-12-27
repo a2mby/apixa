@@ -1,4 +1,4 @@
-import { ConfigError, SchemaValidationError } from "@apixa/core";
+import { ConfigError, HttpError, SchemaValidationError } from "@apixa/core";
 import type { TransportRequest } from "@apixa/core";
 import { defineApi, z } from "apixa/validation";
 import * as v from "valibot";
@@ -66,6 +66,65 @@ describe("apixa/validation: plain object shapes become z.object", () => {
       SchemaValidationError,
     );
     expect(requests).toHaveLength(1);
+  });
+
+  it("reads schema.entity of a resource like schema.response", async () => {
+    const { transport } = recorded({ id: 1, name: "Pen", extra: true });
+    const api = defineApi({
+      baseURL,
+      transport,
+      resources: { products: { path: "/products", schema: { entity: { id: z.number() } } } },
+    });
+    expectTypeOf(api.products.getById).returns.resolves.toEqualTypeOf<{ id: number }>();
+    expect(await api.products.getById(1)).toEqual({ id: 1 });
+  });
+
+  it("reads each entry of an error status table, at every level", async () => {
+    const at = (level: "api" | "resource" | "operation", status: number) => {
+      const error = {
+        404: { missing: z.string() },
+        409: false,
+        "4XX": z.object({ m: z.string() }),
+      };
+      return defineApi({
+        baseURL,
+        transport: createFakeTransport(() => ({ status, body: { missing: "x", m: "y", z: 1 } })),
+        ...(level === "api" ? { schema: { error } } : {}),
+        resources: {
+          products: {
+            path: "/products",
+            ...(level === "resource" ? { schema: { error } } : {}),
+            operations: { getById: level === "operation" ? { schema: { error } } : true },
+          },
+        },
+      } as never) as unknown as { products: { getById(id: number): Promise<unknown> } };
+    };
+    for (const level of ["api", "resource", "operation"] as const) {
+      const data = async (status: number) =>
+        (
+          (await at(level, status)
+            .products.getById(1)
+            .catch((e: unknown) => e)) as HttpError
+        ).data;
+      expect(await data(404), level).toEqual({ missing: "x" });
+      expect(await data(409), level).toEqual({ missing: "x", m: "y", z: 1 });
+      expect(await data(422), level).toEqual({ m: "y" });
+    }
+    // One shape for every status stays a shape, and the types follow a table.
+    noRun(() =>
+      defineApi({
+        baseURL,
+        resources: {
+          products: {
+            path: "/products",
+            operations: {
+              getById: { schema: { error: { 404: { missing: z.string() }, 409: false } } },
+              getAll: { schema: { error: { message: z.string() } } },
+            },
+          },
+        },
+      }),
+    );
   });
 
   it("supports nested objects at any depth", async () => {

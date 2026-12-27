@@ -1,5 +1,5 @@
 import { AbortError, ApiError, NetworkError, TimeoutError } from "../errors/index.js";
-import { fetchSafely } from "./redirects.js";
+import { fetchSafely, sendHop, type Hop } from "./redirects.js";
 import type { Transport, TransportRequest, TransportResponse } from "../types/transport.js";
 import { countedStream, trustworthyTotal } from "../transfer/counting.js";
 import { detectTransferSupport } from "../transfer/support.js";
@@ -9,11 +9,27 @@ import { readBody } from "./read-body.js";
 const isStream = (body: unknown): body is ReadableStream<Uint8Array> =>
   typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
 
-interface PreparedBody {
-  body: BodyInit | null | undefined;
-  headers: Headers;
-  duplex: boolean;
+const timedOut = (error: unknown) =>
+  error instanceof DOMException &&
+  (error.name === "TimeoutError" || error.message.includes("timed out"));
+
+/** The error of a request that never got a response, as an Apixa error. */
+function requestError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  const native = error instanceof DOMException;
+  const aborted = (native || error instanceof Error) && error.name === "AbortError";
+  // Some runtimes wrap the timeout reason in an `AbortError` of their own.
+  if (aborted ? !native && timedOut((error as Error).cause) : timedOut(error))
+    return new TimeoutError("Request timed out", { cause: error });
+  if (aborted) return new AbortError("Request was aborted", { cause: error });
+  return new NetworkError(error instanceof Error ? error.message : "Network request failed", {
+    cause: error,
+  });
 }
+
+/** The same status and headers over another body stream. */
+const withStream = ({ status, statusText, headers }: Response, stream: BodyInit) =>
+  new Response(stream, { status, statusText, headers });
 
 /**
  * Observe request-body bytes without changing what goes on the wire. A caller stream is counted
@@ -21,42 +37,37 @@ interface PreparedBody {
  * original `Content-Length` (and the `Content-Type` fetch would have derived) to be kept;
  * otherwise upload is reported unsupported and the body is sent untouched.
  */
-async function prepareBody(input: TransportRequest): Promise<PreparedBody> {
+async function prepareBody(input: TransportRequest): Promise<Hop> {
   const { body, onTransfer } = input;
-  const untouched: PreparedBody = { body, headers: input.headers, duplex: isStream(body) };
+  const untouched: Hop = { body, headers: input.headers, duplex: isStream(body) };
   if (body === null || body === undefined) return untouched;
   const report = onTransfer;
-  if (isStream(body)) {
-    if (!report) return untouched;
-    if (!detectTransferSupport().streamingUpload) {
-      report({
-        phase: "unsupported",
-        direction: "upload",
-        reason: "this runtime does not support streaming request bodies",
-      });
-      return untouched;
-    }
-    report({ phase: "start", direction: "upload", loaded: 0 });
-    return {
-      body: countedStream(body, {
-        onChunk: (loaded) => report({ phase: "progress", direction: "upload", loaded }),
-        onDone: (loaded) => report({ phase: "complete", direction: "upload", loaded }),
-      }),
-      headers: input.headers,
-      duplex: true,
-    };
-  }
   if (!report) return untouched;
   const support = detectTransferSupport();
-  if (!support.uploadProgress) {
-    report({
-      phase: "unsupported",
-      direction: "upload",
-      reason:
-        "this runtime cannot report upload progress without changing how the body is sent (it does not allow setting Content-Length on a streamed body)",
-    });
+  const unsupported = (reason: string) => {
+    report({ phase: "unsupported", direction: "upload", reason });
     return untouched;
-  }
+  };
+  const counted = (stream: ReadableStream<Uint8Array>, headers: Headers, size?: number) => {
+    const sized = size === undefined ? {} : { total: size };
+    report({ phase: "start", direction: "upload", loaded: 0, ...sized });
+    return {
+      body: countedStream(stream, {
+        onChunk: (loaded) => report({ phase: "progress", direction: "upload", loaded, ...sized }),
+        onDone: (loaded) => report({ phase: "complete", direction: "upload", loaded, ...sized }),
+      }),
+      headers,
+      duplex: true,
+    };
+  };
+  if (isStream(body))
+    return support.streamingUpload
+      ? counted(body, input.headers)
+      : unsupported("this runtime does not support streaming request bodies");
+  if (!support.uploadProgress)
+    return unsupported(
+      "this runtime cannot report upload progress without changing how the body is sent (it does not allow setting Content-Length on a streamed body)",
+    );
   let blob: Blob;
   let contentType: string | null;
   if (body instanceof Blob) {
@@ -74,20 +85,11 @@ async function prepareBody(input: TransportRequest): Promise<PreparedBody> {
   const headers = new Headers(input.headers);
   if (contentType && !headers.has("content-type")) headers.set("content-type", contentType);
   headers.set("content-length", String(blob.size));
-  const total = blob.size;
-  report({ phase: "start", direction: "upload", loaded: 0, total });
-  return {
-    body: countedStream(blob.stream(), {
-      onChunk: (loaded) => report({ phase: "progress", direction: "upload", loaded, total }),
-      onDone: (loaded) => report({ phase: "complete", direction: "upload", loaded, total }),
-    }),
-    headers,
-    duplex: true,
-  };
+  return counted(blob.stream(), headers, blob.size);
 }
 
 /** The same request body again for a 307/308; a stream cannot be sent twice, so it fails closed. */
-async function replayBody(input: TransportRequest): Promise<PreparedBody> {
+async function replayBody(input: TransportRequest): Promise<Hop> {
   if (isStream(input.body))
     throw new NetworkError("A streamed request body cannot be replayed for a redirect.");
   return prepareBody(input);
@@ -101,48 +103,12 @@ export function createFetchTransport(fetchImpl: typeof fetch = fetch): Transport
 
       try {
         const prepared = await prepareBody(input);
-        if (input.security) {
-          // Presigned destinations: never follow, never send ambient credentials.
-          response = await fetchImpl(input.url, {
-            method: input.method,
-            headers: prepared.headers,
-            body: prepared.body,
-            signal: input.signal,
-            credentials: input.security.credentials,
-            redirect: input.security.redirect,
-            // A stream body (caller's or counted) must declare half-duplex or fetch rejects it.
-            ...(prepared.duplex ? ({ duplex: "half" } as RequestInit) : {}),
-          });
-        } else {
-          response = await fetchSafely(fetchImpl, input, prepared, () => replayBody(input));
-        }
+        // Presigned destinations: never follow, never send ambient credentials.
+        response = await (input.security
+          ? sendHop(fetchImpl, input, prepared, input.security.redirect, input.security.credentials)
+          : fetchSafely(fetchImpl, input, prepared, () => replayBody(input)));
       } catch (error) {
-        if (error instanceof ApiError) throw error;
-        if (error instanceof DOMException && error.name === "AbortError") {
-          throw new AbortError("Request was aborted", { cause: error });
-        }
-
-        if (
-          error instanceof DOMException &&
-          (error.name === "TimeoutError" || error.message.includes("timed out"))
-        ) {
-          throw new TimeoutError("Request timed out", { cause: error });
-        }
-
-        if (error instanceof Error && error.name === "AbortError") {
-          const reason = (error as { cause?: unknown }).cause;
-          if (
-            reason instanceof DOMException &&
-            (reason.name === "TimeoutError" || reason.message.includes("timed out"))
-          ) {
-            throw new TimeoutError("Request timed out", { cause: error });
-          }
-          throw new AbortError("Request was aborted", { cause: error });
-        }
-
-        throw new NetworkError(error instanceof Error ? error.message : "Network request failed", {
-          cause: error,
-        });
+        throw requestError(error);
       }
 
       const responseType = input.responseType ?? "json";
@@ -184,11 +150,7 @@ export function createFetchTransport(fetchImpl: typeof fetch = fetch): Transport
               : undefined,
         });
         // Same bytes, same headers: the existing body reader decodes them exactly as before.
-        source = new Response(counted, {
-          status: response.status,
-          statusText: response.statusText,
-          headers: response.headers,
-        });
+        source = withStream(response, counted);
       } else if (report && response.ok) {
         report({ phase: "complete", direction: "download", loaded: 0 });
       }
@@ -203,9 +165,9 @@ export function createFetchTransport(fetchImpl: typeof fetch = fetch): Transport
           body = null;
         } else {
           const overflow = new Error("error body over limit");
-          const bounded = new Response(
+          const bounded = withStream(
+            response,
             countedStream(response.body, { limit: { bytes: errorCap, error: () => overflow } }),
-            { status: response.status, statusText: response.statusText, headers: response.headers },
           );
           body = await readBody(bounded, responseType).catch((error: unknown) => {
             if (error === overflow) return null;

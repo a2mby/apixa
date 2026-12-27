@@ -141,7 +141,8 @@ create: {
 },
 ```
 
-A plain object of Zod schemas becomes `z.object(...)`, nested objects included. Use explicit Zod for
+A plain object of Zod schemas becomes `z.object(...)`, nested objects included, in `body`, `query`, `response`, `entity`, `input`,
+`item` and each status of an `error` table. Use explicit Zod for
 arrays, primitives, unions, nullable, files (`z.instanceof(File)`), blobs and streams. Install `zod`
 (`^4`) yourself; it is an optional peer dependency used only by this entry.
 

@@ -42,7 +42,9 @@ TypeScript 7 is deferred (WP-6). Order:
 
 Steps 5 to 7 come from a 20-system field test against `apixa@3.0.0` (56 findings in 12 root causes) and stay **additive within 3.x**. Step 5 is v3.6.0 and step 6 is v3.9.0; step 7 is v3.10.0. Whether `edition: "next"` becomes the default in v4 is an owner decision. Where they touch steps 1 to 3 (error schemas, the Core API description, `readOnly` views), they build on those designs and never run beside them; see ADR 014.
 
-Backlog kept on purpose: the structural-only machine-readable schema (O-6), multipart and files (Q-8), OpenAPI 3.2 (Q-10).
+What is left before the owner decides about v4 is in [v4.0.0](../versions/v4.0.0/), with the open decisions and their evidence.
+
+Backlog kept on purpose: the structural-only machine-readable schema (O-6), multipart and files (Q-8), parameters in the path of a contract resource. OpenAPI 3.2 (Q-10) is not planned for v4 (owner).
 
 ## Shipped in v3.0.0 — Core architecture overhaul
 

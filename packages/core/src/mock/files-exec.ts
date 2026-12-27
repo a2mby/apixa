@@ -1,12 +1,10 @@
 import { MockError } from "../errors/index.js";
-import { containsBinary, isRawBody } from "../http/multipart.js";
+import { containsBinary, isBlob, isRawBody } from "../http/multipart.js";
 import { MockFileStorage } from "./files.js";
 import { runBuiltin, type BuiltinIntent, type MockResult, type PaginationMode } from "./execute.js";
 import type { MockSource, Row } from "./source.js";
 import type { MockStore } from "./store.js";
-
-const isBlob = (value: unknown): value is Blob =>
-  typeof Blob !== "undefined" && value instanceof Blob;
+import { serialMap } from "./transaction.js";
 
 // A raw body is not a row: it passes untouched so the store refuses it (spreading it would turn
 // bytes or a form into a meaningless record).
@@ -42,11 +40,8 @@ export async function runMockWithFiles(
       const meta = await files.put(value, { resource: call.resource, field, ...source.storage });
       return meta.ref;
     }
-    if (Array.isArray(value) && value.some(isBlob)) {
-      const out: unknown[] = [];
-      for (const item of value) out.push(isBlob(item) ? await stageValue(field, item) : item);
-      return out;
-    }
+    if (Array.isArray(value) && value.some(isBlob))
+      return serialMap(value, (item) => (isBlob(item) ? stageValue(field, item) : item));
     return value;
   };
 
@@ -70,13 +65,8 @@ export async function runMockWithFiles(
   };
 
   let body = intent.body;
-  if (intent.op === "createMany" && Array.isArray(body)) {
-    const rows: unknown[] = [];
-    for (const item of body) rows.push(await stageRow(item));
-    body = rows;
-  } else if (WRITES.has(intent.op)) {
-    body = await stageRow(body);
-  }
+  if (intent.op === "createMany" && Array.isArray(body)) body = await serialMap(body, stageRow);
+  else if (WRITES.has(intent.op)) body = await stageRow(body);
 
   if (call.signal.aborted) throw call.signal.reason;
   return await runBuiltin(store, source, { ...intent, body }, pagination);

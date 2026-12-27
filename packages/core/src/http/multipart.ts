@@ -37,6 +37,16 @@ export function containsBinary(value: unknown): boolean {
   return walk(value, 0);
 }
 
+/** A write step whose body is, or holds, the bytes of a file. */
+export function carriesBytes(body: unknown): boolean {
+  return (
+    containsBinary(body) ||
+    body instanceof FormData ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body)
+  );
+}
+
 function unsupported(path: string, what: string): never {
   throw new SerializationError(`Cannot encode ${what} at ${path} as multipart/form-data.`, {
     path,
@@ -80,6 +90,28 @@ export function unsupportedBinary(path: string, value: unknown): never {
   );
 }
 
+type Refuse = (path: string, what: string) => never;
+
+/** A `Date` as ISO text. */
+export function dateText(value: Date, path: string, refuse: Refuse): string {
+  return Number.isNaN(value.getTime()) ? refuse(path, "an invalid Date") : value.toISOString();
+}
+
+/** Check an object or array before its entries are encoded, and mark it as being visited. */
+export function enter(
+  active: Set<object>,
+  value: object,
+  path: string,
+  depth: number,
+  refuse: Refuse,
+): void {
+  if (!Array.isArray(value) && !isPlainObject(value))
+    refuse(path, `a ${(value as object).constructor?.name ?? "non-plain"} value`);
+  if (depth > MAX_DEPTH) refuse(path, "a value nested too deeply");
+  if (active.has(value)) refuse(path, "a circular reference");
+  active.add(value);
+}
+
 /** Receives one multipart part; `filename` accompanies a `Blob`. */
 type EmitPart = (name: string, value: string | Blob, filename?: string) => void;
 
@@ -116,20 +148,11 @@ function walkMultipart(body: unknown, runtime: MultipartRuntime, emit: EmitPart)
       case "symbol":
         return unsupported(path, typeof value);
     }
-    if (value instanceof Date) {
-      if (Number.isNaN(value.getTime())) return unsupported(path, "an invalid Date");
-      return void emit(name, value.toISOString());
-    }
-    const isArray = Array.isArray(value);
-    if (!isArray && !isPlainObject(value)) {
-      if (isBinaryView(value)) return unsupportedBinary(path, value);
-      return unsupported(path, `a ${(value as object).constructor?.name ?? "non-plain"} value`);
-    }
-    if (depth > MAX_DEPTH) return unsupported(path, "a value nested too deeply");
-    if (active.has(value as object)) return unsupported(path, "a circular reference");
-    active.add(value as object);
+    if (value instanceof Date) return void emit(name, dateText(value, path, unsupported));
+    if (isBinaryView(value)) return unsupportedBinary(path, value);
+    enter(active, value, path, depth, unsupported);
     try {
-      if (isArray) {
+      if (Array.isArray(value)) {
         const items = value as unknown[];
         if (items.length > 0 && items.every(isBlob)) {
           for (const item of items) appendBlob(name, item as Blob);
