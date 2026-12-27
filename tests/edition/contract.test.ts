@@ -32,6 +32,36 @@ describe('edition "next" in descriptions, contracts and apixa/lite', () => {
     ).not.toHaveProperty("edition");
   });
 
+  it.each([undefined, "next"] as const)(
+    "resolves entity and result schemas apart (R-5): %s",
+    (edition) => {
+      const Page = z.object({ rows: z.array(User) });
+      const client = defineApi({
+        baseURL: "https://api.test",
+        ...(edition ? { edition } : {}),
+        resources: {
+          users: {
+            path: "/users",
+            schema: { entity: User },
+            operations: {
+              getAll: { schema: { response: Page } },
+              raw: { path: "/raw" },
+              page: { path: "/page", schema: { response: Page } },
+            },
+          },
+        },
+      });
+      const { operations, entity } = describeApi(client).resources.users!;
+      const of = (name: string) => (operations[name] as { schema: object }).schema;
+      expect(entity).toBe(User);
+      expect(of("getById")).toEqual({ entity: { schema: User, mode: "entity" } });
+      // An explicit result schema replaces the entity, and a custom operation never gets the entity by itself.
+      expect(of("getAll")).toEqual({ response: Page });
+      expect(of("page")).toEqual({ response: Page });
+      expect(of("raw")).toEqual({});
+    },
+  );
+
   it("exports entity, input and response as three different things", () => {
     const Report = z.object({ total: z.number() });
     const { document, diagnostics } = exportClient(
