@@ -101,6 +101,8 @@ function paginate(
   return slicePage(label, rows, mode, query, (r) => store.cloneRows(r as readonly Row[]));
 }
 
+const ok = (data: unknown, status = 200): MockResult => ({ status, data });
+
 /** Run one builtin straight against the store — never through another builtin. */
 export async function runBuiltin(
   store: MockStore,
@@ -110,38 +112,35 @@ export async function runBuiltin(
 ): Promise<MockResult> {
   await store.ready();
   const q = intent.query;
-  switch (intent.op) {
+  const { op, id, body } = intent;
+  const page = (rows: readonly Row[]) => paginate(store, source.label, rows, pagination, q);
+  switch (op) {
     case "getAll":
-      return { status: 200, data: paginate(store, source.label, store.select(q), pagination, q) };
+      return ok(page(store.select(q)));
     case "getById":
-      return { status: 200, data: store.get(intent.id) };
+      return ok(store.get(id));
     case "getMany":
-      return {
-        status: 200,
-        data: paginate(store, source.label, store.getMany(intent.ids), pagination, q),
-      };
+      return ok(page(store.getMany(intent.ids)));
     case "getBy":
-      return { status: 200, data: store.getBy(intent.field!, intent.value) };
+      return ok(store.getBy(intent.field!, intent.value));
     case "findFirst":
-      return { status: 200, data: store.findFirst(q) };
+      return ok(store.findFirst(q));
     case "exists":
-      return { status: 200, data: store.exists(intent.id) };
+      return ok(store.exists(id));
     case "count":
-      return { status: 200, data: store.count(q) };
+      return ok(store.count(q));
     case "create":
-      return { status: 201, data: store.create(intent.body) };
-    case "update":
-      return { status: 200, data: store.update(intent.id, intent.body) };
-    case "patch":
-      return { status: 200, data: store.patch(intent.id, intent.body) };
-    case "delete":
-      store.delete(intent.id);
-      return { status: 204, data: null };
     case "createMany":
-      return { status: 201, data: store.createMany(intent.body) };
+      return ok(store[op](body), 201);
+    case "update":
+    case "patch":
+      return ok(store[op](id, body));
+    case "delete":
+      store.delete(id);
+      return ok(null, 204);
     case "deleteMany":
-      store.deleteMany(intent.body);
-      return { status: 204, data: null };
+      store.deleteMany(body);
+      return ok(null, 204);
   }
 }
 

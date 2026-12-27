@@ -45,17 +45,20 @@ export interface MockStoreHandle {
   delete(id: Id): void;
 }
 
-function createStoreHandle(store: MockStore): MockStoreHandle {
-  const handle: MockStoreHandle = {
-    get: (id) => store.get(id),
-    exists: (id) => store.exists(id),
-    list: (query) => store.list(query),
-    create: (input) => store.create(input),
-    update: (id, input) => store.update(id, input),
-    patch: (id, input) => store.patch(id, input),
-    delete: (id) => store.delete(id),
-  };
-  return Object.freeze(handle);
+/** The store methods a handler gets; `guard` runs before each one. */
+function createStoreHandle(store: MockStore, guard: () => void): MockStoreHandle {
+  const names = ["get", "exists", "list", "create", "update", "patch", "delete"] as const;
+  return Object.freeze(
+    Object.fromEntries(
+      names.map((name) => [
+        name,
+        (...args: unknown[]) => {
+          guard();
+          return (store[name] as (...args: unknown[]) => unknown).apply(store, args);
+        },
+      ]),
+    ),
+  ) as unknown as MockStoreHandle;
 }
 
 function createFilesHandle(storage: MockFileStorage): MockFilesHandle {
@@ -103,20 +106,11 @@ export async function runMockHandler(
   await store.ready();
   if (call.signal.aborted) throw call.signal.reason ?? new AbortError();
   let active = true;
-  const rawHandle = createStoreHandle(store);
-  const handle = Object.freeze(
-    Object.fromEntries(
-      Object.entries(rawHandle).map(([key, fn]) => [
-        key,
-        (...args: unknown[]) => {
-          if (!active)
-            throw new MockError("MOCK_INVALID_INPUT", "Mock handler transaction has finished.");
-          if (call.signal.aborted) throw call.signal.reason ?? new AbortError();
-          return (fn as (...args: unknown[]) => unknown)(...args);
-        },
-      ]),
-    ),
-  ) as unknown as MockStoreHandle;
+  const handle = createStoreHandle(store, () => {
+    if (!active)
+      throw new MockError("MOCK_INVALID_INPUT", "Mock handler transaction has finished.");
+    if (call.signal.aborted) throw call.signal.reason ?? new AbortError();
+  });
   const context: MockHandlerContext = {
     get records() {
       return store.list();

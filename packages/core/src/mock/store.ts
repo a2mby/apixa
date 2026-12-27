@@ -137,26 +137,28 @@ export class MockStore {
   fork(): MockStore {
     const draft = new MockStore(this.source);
     draft.initial = this.initial;
+    draft.generation = this.generation;
+    draft.take(this);
     draft.rows = this.rows.slice();
     draft.index = new Map(this.index);
-    draft.numericIds = this.numericIds;
-    draft.numberTyped = this.numberTyped;
-    draft.identityPending = this.identityPending;
-    draft.counter = this.counter;
-    draft.generation = this.generation;
     return draft;
   }
   /** @internal Publish one completed draft synchronously. */
   adopt(draft: MockStore): void {
     if (this.generation !== draft.generation)
       throw this.fail("MOCK_INVALID_INPUT", "mock state was reset before commit");
-    this.rows = draft.rows;
-    this.index = draft.index;
-    this.counter = draft.counter;
-    this.numericIds = draft.numericIds;
-    this.numberTyped = draft.numberTyped;
-    this.identityPending = draft.identityPending;
+    this.take(draft);
     this.shared = true;
+  }
+
+  /** The records of `from`, and how it numbers new ones. */
+  private take(from: MockStore): void {
+    this.rows = from.rows;
+    this.index = from.index;
+    this.counter = from.counter;
+    this.numericIds = from.numericIds;
+    this.numberTyped = from.numberTyped;
+    this.identityPending = from.identityPending;
   }
 
   constructor(source: MockSource) {
@@ -215,15 +217,12 @@ export class MockStore {
       if (generation !== this.generation)
         throw this.fail("MOCK_INVALID_INPUT", "mock state was reset during initialization");
       const initial = prepared?.rows ?? seeded;
-      // Build indexes before publishing file state; all failure-prone preparation is complete.
-      const index = new Map(initial.map((row) => [String(row[this.idKey]), row]));
       prepared?.commit();
       // `commit()` is the last step that can fail. From here on everything is synchronous and
       // cannot throw, so the snapshot, records and files become visible together or not at all.
       this.seedSnapshot = seeded;
       this.initial = initial;
       this.applyInitial();
-      this.index = index;
     } catch (cause) {
       prepared?.discard();
       if (
@@ -243,7 +242,7 @@ export class MockStore {
   private applyInitial(): void {
     this.rows = this.initial!.slice();
     this.shared = true;
-    this.index = new Map(this.rows.map((row) => [String(row[this.idKey]), row]));
+    this.reindex();
     // The first record decides number vs string; an empty dataset waits for its first explicit id.
     this.numericIds = this.rows.every((row) => isNumericId(row[this.idKey]));
     this.numberTyped = this.rows.length === 0 || typeof this.rows[0]![this.idKey] === "number";
