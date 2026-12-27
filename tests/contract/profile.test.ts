@@ -509,11 +509,13 @@ const CASES: [ProfileCode, string, () => any][] = [
     "a draft-07 $schema",
     store((d) => (d.components.schemas.User.$schema = "http://json-schema.org/draft-07/schema#")),
   ],
-  ["APX081", "readOnly", store((d) => (d.components.schemas.User.properties.id.readOnly = true))],
   [
     "APX081",
-    "writeOnly",
-    store((d) => (d.components.schemas.User.properties.name.writeOnly = true)),
+    "a property that is readOnly and writeOnly",
+    store((d) => {
+      d.components.schemas.User.properties.id.readOnly = true;
+      d.components.schemas.User.properties.id.writeOnly = true;
+    }),
   ],
   [
     "APX082",

@@ -42,7 +42,9 @@ export function Providers({ userId, children }: { userId: string | null; childre
 }
 ```
 
-Give the id on the first render. A later change from `null` to an id clears hydrated data too. Local component state below the provider is lost on a change. With your own `client`, that client is cleared but stays in use: a callback of a mutation that is still running, or a component React has not replaced yet, can still write to it. When users switch on the same page, let the provider create the client, or pass a new `client` together with the new `identity`.
+Give the id on the first render. A later change from `null` to an id clears hydrated data too. Local component state below the provider is lost on a change. Requests of the old user that still run through the hooks are aborted, because a retry would carry the new user's token. The server may still have processed a write. Their callbacks do not run, and a write queued offline is not sent any more, so finish what must be saved before you change the identity. A call you make yourself, such as `await api.posts.create()`, is not tied to the provider, and `useMutation()` with hand-built mutation options belongs to whoever is signed in when it is called.
+
+With your own `client`, that client is cleared but stays in use, and your own code can still write old data to it after an `await`. Let the provider create the client to rule that out, or pass a new `client` together with the new `identity`.
 
 ## Personal data
 

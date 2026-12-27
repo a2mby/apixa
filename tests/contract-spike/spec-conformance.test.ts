@@ -944,7 +944,12 @@ const PINS: Pin[] = [
   [
     "CMP-2",
     "an unreferenced component is still validated",
-    make((d) => (d.components = { schemas: { Unused: { ...S, readOnly: true } } })),
+    make(
+      (d) =>
+        (d.components = {
+          schemas: { Unused: { type: "array", items: { ...S, readOnly: true } } },
+        }),
+    ),
     ["APX081"],
   ],
   [

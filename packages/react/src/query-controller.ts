@@ -20,7 +20,7 @@ import type {
   InferListQuery,
   InheritedReadName,
   OperationParameters,
-  OperationReturn,
+  ReadReturn,
   QueryOperationName,
   ResourceKeyFactory,
 } from "./types.js";
@@ -36,24 +36,24 @@ export type ResourceQueryController<R extends object> = {
   listQueryParams: R extends { getAll: AsyncFn } ? InferListQuery<R> | undefined : undefined;
   listOptions: R extends { getAll: AsyncFn }
     ? [] extends OperationParameters<R, "getAll">
-      ? (overrides?: ListOverrides<R>) => GeneratedQueryOptions<OperationReturn<R, "getAll">>
-      : (overrides: ListOverrides<R>) => GeneratedQueryOptions<OperationReturn<R, "getAll">>
+      ? (overrides?: ListOverrides<R>) => GeneratedQueryOptions<ReadReturn<R, "getAll">>
+      : (overrides: ListOverrides<R>) => GeneratedQueryOptions<ReadReturn<R, "getAll">>
     : never;
   detailOptions: R extends { getById: AsyncFn }
     ? (
         id: InferGetByIdArg<R>,
         overrides?: Omit<
-          ResourceQueryNativeOptions<OperationReturn<R, "getById">>,
+          ResourceQueryNativeOptions<ReadReturn<R, "getById">>,
           "queryKey" | "scope"
         >,
-      ) => GeneratedQueryOptions<OperationReturn<R, "getById">>
+      ) => GeneratedQueryOptions<ReadReturn<R, "getById">>
     : never;
-  operationOptions: <const N extends QueryOperationName<R>, Selected = OperationReturn<R, N>>(
+  operationOptions: <const N extends QueryOperationName<R>, Selected = ReadReturn<R, N>>(
     options: { operation: N } & Omit<
       ExplicitResourceQueryOptions<R, NoInfer<N>, Selected>,
       "queryKey" | "scope"
     >,
-  ) => GeneratedQueryOptions<OperationReturn<R, N>, Selected>;
+  ) => GeneratedQueryOptions<ReadReturn<R, N>, Selected>;
   invalidate: (client: QueryClient, filters?: InvalidateQueryFilters) => Promise<void>;
   invalidateLists: (client: QueryClient, filters?: InvalidateQueryFilters) => Promise<void>;
   invalidateDetail: (
@@ -85,21 +85,21 @@ export type ResourceQueryController<R extends object> = {
   prefetch: <Data>(client: QueryClient, options: GeneratedQueryOptions<Data>) => Promise<void>;
   ensure: <Data>(client: QueryClient, options: GeneratedQueryOptions<Data>) => Promise<Data>;
   fetchDetail: R extends { getById: AsyncFn }
-    ? (client: QueryClient, id: InferGetByIdArg<R>) => Promise<OperationReturn<R, "getById">>
+    ? (client: QueryClient, id: InferGetByIdArg<R>) => Promise<ReadReturn<R, "getById">>
     : never;
   /** Imperative cached read of any inherited read operation (same key as the reactive query). */
   fetchOperation: <N extends InheritedReadName<R>>(
     client: QueryClient,
     operation: N,
     ...args: OperationParameters<R, N>
-  ) => Promise<OperationReturn<R, N>>;
+  ) => Promise<ReadReturn<R, N>>;
 };
 
 /** Create a controller once per resource identity. Its methods delegate cache work to QueryClient. */
 export function createResourceQueryController<R extends object>(
   resource: R,
   config: CreateResourceControllerConfig,
-  keys: ResourceKeyFactory = createResourceKeys(config),
+  keys: ResourceKeyFactory = createResourceKeys({ ...config, resource }),
 ): ResourceQueryController<R> {
   const root = { queryKey: config.queryKey, scope: config.scope, sensitive: config.sensitive };
   const listOptions = (overrides: Record<string, unknown> = {}) =>

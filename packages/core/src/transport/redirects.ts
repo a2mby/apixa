@@ -20,7 +20,7 @@ const BODY_HEADERS = [
 
 const blocked = (message: string) =>
   new SecurityError(
-    `${message} Credentials and custom headers are never forwarded across origins. Return the final URL from your API and fetch it with a presigned descriptor, or list the destination origin in redirectOrigins.`,
+    `${message} Fetch the final URL with a presigned descriptor, or list its origin in redirectOrigins.`,
   );
 
 /**

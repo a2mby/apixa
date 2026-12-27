@@ -1,12 +1,14 @@
 /** @vitest-environment jsdom */
 import { defineApi, isHttpError } from "@apixa/core";
-import { dehydrate as dehydrateTanStack, useQuery } from "@tanstack/react-query";
+import { dehydrate as dehydrateTanStack, useMutation, useQuery } from "@tanstack/react-query";
 import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createResourceKeys,
   createResourceQueryController,
   dehydrate,
+  operationMutationOptions,
   prefetchResourceInfiniteQuery,
   prefetchResourceQuery,
 } from "../../packages/react/src/advanced.js";
@@ -139,6 +141,260 @@ describe("ApixaProvider identity (F-056)", () => {
     expect(screen.getByRole("button").textContent).toBe("alice:draft");
     expect(seen[0]).toBe("alice");
     expect(requests).toHaveLength(1);
+  });
+
+  it("with a supplied client, running work of the previous user never reaches the next user's cache", async () => {
+    const replies: (() => void)[] = [];
+    const api = defineApi<{ rows: Row }>()({
+      baseURL: "https://x.dev",
+      transport: createFakeTransport(async ({ method }) => {
+        await new Promise<void>((reply) => replies.push(reply));
+        return {
+          body: method === "GET" ? [{ id: "1", owner: "alice" }] : { id: "9", owner: "alice" },
+        };
+      }),
+      resources: { rows: { path: "/rows" } },
+    });
+    const client = newClient();
+    let create!: () => Promise<unknown>;
+    function Rows({ read }: { read: boolean }) {
+      const rows = useResource(api.rows, {
+        queryKey: ["rows"],
+        query: { enabled: read },
+        mutations: {
+          create: {
+            optimistic: { list: (list: Row[]) => [...list, { id: "tmp", owner: "alice" }] },
+            onSuccess: (
+              row: Row,
+              _args: unknown,
+              _result: unknown,
+              context: { client: typeof client },
+            ) => {
+              context.client.setQueryData(["rows", "detail", row.id], row);
+            },
+          },
+        },
+      } as never) as unknown as { operations: { create: (row: object) => Promise<unknown> } };
+      create = () => rows.operations.create({ owner: "alice" });
+      return null;
+    }
+    const ui = (identity: string) => (
+      <ApixaProvider client={client} identity={identity}>
+        <Rows read={identity === "alice"} />
+      </ApixaProvider>
+    );
+    const view = render(ui("alice"));
+    await waitFor(() => expect(replies).toHaveLength(1)); // a read is running
+    const mutation = create();
+    mutation.catch(() => {});
+    await waitFor(() => expect(replies).toHaveLength(2)); // and a write
+    view.rerender(ui("bob"));
+    replies.forEach((reply) => reply());
+    await expect(mutation).rejects.toMatchObject({ name: "AbortError" });
+    await new Promise((done) => setTimeout(done, 10));
+    expect(
+      JSON.stringify(
+        client
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.state.data ?? null),
+      ),
+    ).not.toContain("alice");
+  });
+
+  it.each([401, 503])(
+    "a write of the previous user answered %i is not sent again as the next user",
+    async (status) => {
+      let user = "alice";
+      let reply!: () => void;
+      const sent: (string | null)[] = [];
+      const api = defineApi<{ rows: Row }>()({
+        baseURL: "https://x.dev",
+        auth: { token: () => user, refresh: async () => user },
+        retry: { count: 2, delay: 0, methods: ["POST"] },
+        transport: createFakeTransport(async ({ headers }) => {
+          sent.push(headers.get("authorization"));
+          await new Promise<void>((done) => (reply = done));
+          return { status };
+        }),
+        resources: {
+          rows: {
+            path: "/rows",
+            operations: {
+              save: {
+                kind: "write",
+                run: (ctx, body: object) => ctx.request({ method: "POST", path: "/save", body }),
+              },
+            },
+          },
+        },
+      });
+      const keys = createResourceKeys({ queryKey: ["rows"] });
+      const calls: ((row: Partial<Row>) => Promise<unknown>)[] = [];
+      function Rows() {
+        const own = useResourceMutation(api.rows, { queryKey: ["rows"] });
+        const plain = useMutation(
+          operationMutationOptions(api.rows as never, "create" as never, keys),
+        );
+        calls[0] = (row) => own.operations.create(row as never);
+        calls[1] = (row) => plain.mutateAsync([row] as never);
+        calls[2] = (row) => own.operations.save(row);
+        return null;
+      }
+      // The last write also changes to a client of its own, as the guide suggests.
+      const own = [newClient(), newClient()];
+      const ui = (identity: string) => (
+        <ApixaProvider client={own[["alice3", "bob3"].indexOf(identity)]} identity={identity}>
+          <Rows />
+        </ApixaProvider>
+      );
+      const view = render(ui(user));
+      for (const index of [0, 1, 2, 3]) {
+        user = `alice${index}`;
+        view.rerender(ui(user));
+        sent.length = 0;
+        const write = calls[index % 3]!({ owner: user });
+        write.catch(() => {});
+        await waitFor(() => expect(sent).toEqual([`Bearer ${user}`]));
+        user = `bob${index}`;
+        view.rerender(ui(user));
+        reply();
+        await expect(write).rejects.toMatchObject({ name: "AbortError" });
+        await new Promise((done) => setTimeout(done, 20));
+        expect(sent).toHaveLength(1);
+      }
+    },
+  );
+
+  describe("a write that outlives its tree", () => {
+    function writer() {
+      const sent: string[] = [];
+      let reply!: () => void;
+      const state = { user: "alice" };
+      const api = defineApi<{ rows: Row }>()({
+        baseURL: "https://x.dev",
+        auth: { token: () => state.user, refresh: async () => state.user },
+        transport: createFakeTransport(async ({ headers }) => {
+          sent.push(headers.get("authorization") ?? "");
+          await new Promise<void>((done) => (reply = done));
+          return { status: 401 };
+        }),
+        resources: { rows: { path: "/rows" } },
+      });
+      let create!: (row: Row) => Promise<unknown>;
+      function Rows() {
+        create = useResourceMutation(api.rows, { queryKey: ["rows"] }).operations.create as never;
+        return null;
+      }
+      const ui = (identity: string, client?: ReturnType<typeof newClient>) => (
+        <ApixaProvider client={client} identity={identity}>
+          <Rows />
+        </ApixaProvider>
+      );
+      const write = () => {
+        const result = create({ id: "1", owner: state.user });
+        result.catch(() => {});
+        return result;
+      };
+      return { sent, state, ui, write, create: () => create, reply: () => reply() };
+    }
+    const quiet = () => new Promise((done) => setTimeout(done, 20));
+
+    it("ends when another identity mounts, and keeps running for the same one", async () => {
+      const { sent, state, ui, write, reply } = writer();
+      const first = render(ui("alice"));
+      const result = write();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      first.unmount();
+      const again = render(ui("alice"));
+      reply();
+      await waitFor(() => expect(sent).toHaveLength(2)); // refreshed and repeated for the same user
+      again.unmount();
+      state.user = "bob";
+      render(ui("bob"));
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      reply();
+      await quiet();
+      expect(sent).toEqual(["Bearer alice", "Bearer alice"]);
+    });
+
+    it("ends on a client that was swapped out before the identity changed", async () => {
+      const { sent, state, ui, write, reply } = writer();
+      const view = render(ui("alice", newClient()));
+      const result = write();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      view.rerender(ui("alice", newClient()));
+      state.user = "bob";
+      view.rerender(ui("bob", newClient()));
+      reply();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      await quiet();
+      expect(sent).toHaveLength(1);
+    });
+
+    it("a callback kept from an unmounted provider sends nothing for the next user", async () => {
+      const { sent, state, ui, create } = writer();
+      const view = render(ui("alice"));
+      const late = create();
+      view.unmount();
+      state.user = "bob";
+      render(ui("bob"));
+      await expect(late({ id: "1", owner: "alice" })).rejects.toMatchObject({ name: "AbortError" });
+      expect(sent).toHaveLength(0);
+    });
+
+    it("ends when a provider with another key and identity replaces the old one", async () => {
+      const { sent, state, ui, write, reply } = writer();
+      const keyed = (identity: string) => <Fragment key={identity}>{ui(identity)}</Fragment>;
+      const view = render(keyed("alice"));
+      const result = write();
+      await waitFor(() => expect(sent).toHaveLength(1));
+      state.user = "bob";
+      view.rerender(keyed("bob"));
+      reply();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      await quiet();
+      expect(sent).toHaveLength(1);
+    });
+
+    it.each([true, false])(
+      "a callback of the old tree sends nothing (same client: %s)",
+      async (same) => {
+        const { sent, state, ui, create } = writer();
+        const client = same ? newClient() : undefined;
+        const view = render(ui("alice", client));
+        const late = create();
+        state.user = "bob";
+        view.rerender(ui("bob", client));
+        await expect(late({ id: "1", owner: "alice" })).rejects.toMatchObject({
+          name: "AbortError",
+        });
+        expect(sent).toHaveLength(0);
+        create()({ id: "2", owner: "bob" }).catch(() => {});
+        await waitFor(() => expect(sent).toEqual(["Bearer bob"]));
+      },
+    );
+  });
+
+  it("a new client for a new identity mounts the tree again and stops the old client's reads", async () => {
+    const { api, state } = backend();
+    const { tree } = app(api);
+    const [first, second] = [newClient(), newClient()];
+    const ui = (client: typeof first, identity: string) => (
+      <ApixaProvider client={client} identity={identity}>
+        {tree}
+      </ApixaProvider>
+    );
+    const view = render(ui(first, "alice"));
+    await screen.findByText("alice:");
+    act(() => screen.getByRole("button").click());
+    await screen.findByText("alice:draft");
+    state.user = "bob";
+    view.rerender(ui(second, "bob"));
+    await screen.findByText("bob:");
+    // The first client was not emptied: it still belongs to alice alone.
+    expect(JSON.stringify(dehydrateTanStack(first))).toContain("alice");
+    expect(JSON.stringify(dehydrateTanStack(first))).not.toContain("bob");
   });
 
   it("a mutation of the previous user cannot write into the next user's own client", () => {

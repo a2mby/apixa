@@ -37,7 +37,7 @@ export const acceptanceConfig = {
     user_accounts: {
       path: "/user-accounts",
       idKey: "accountId",
-      schema: { response: UserAccountSchema },
+      schema: { entity: UserAccountSchema },
       operations: {
         preset: [],
         getAll: {
@@ -57,7 +57,12 @@ export const acceptanceConfig = {
         getById: true,
         delete: { schema: { error: { 404: EmptyErrorBodySchema, 409: ClassSchema } } },
         add_note: { method: "POST", path: "/:id/notes", schema: { body: _2faNoteBodySchema } },
-        class_: { method: "DELETE", path: "/:id/notes", schema: { body: PurgeNotesBodySchema } },
+        class_: {
+          method: "DELETE",
+          path: "/:id/notes",
+          hasBody: true,
+          schema: { body: PurgeNotesBodySchema },
+        },
       },
     },
     v1_things: {

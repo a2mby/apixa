@@ -5,7 +5,14 @@ import type { QueryParams } from "../types/http.js";
 import type { RetryOption, TimeoutOption } from "../types/retry.js";
 import { resolveRetryConfig, resolveTimeout } from "../request/retry.js";
 import type { AuthHooks } from "./auth.js";
-import { validateHooks, validateQueryOptions, validateResponseOptions } from "./validate.js";
+import {
+  assertKnownKeys,
+  typeName,
+  validateHooks,
+  validateResponseOptions,
+  validateSerialization,
+} from "./validate.js";
+import { isPlainObject, UNSAFE_NAMES } from "../utils/object.js";
 
 /**
  * One scope of advanced settings, already checked and folded into the legacy layer fields.
@@ -52,7 +59,6 @@ export const VALIDATION_KEYS = new Set(["strict"]);
 export const SERIALIZATION_KEYS = new Set(["queryArrayFormat", "query", "querySerializer"]);
 /** Settings categories that apply to a whole client, so a resource cannot set them. */
 export const CLIENT_WIDE_SETTINGS = new Set(["serialization"]);
-const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const DEFAULT_ORDER: readonly ResponseStage[] = RESPONSE_STAGES;
 
@@ -95,24 +101,12 @@ export interface SettingsInspection {
 
 const SNAPSHOTS = new WeakMap<object, SettingsInspection>();
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
 function assertSafeKeys(where: string, value: Record<string, unknown>): void {
   for (const key of Object.keys(value)) {
-    if (UNSAFE_KEYS.has(key)) {
+    if (UNSAFE_NAMES.has(key)) {
       throw new ConfigError(`${where} has unsafe option "${key}".`);
     }
   }
-}
-
-function unknownKey(where: string, key: string, allowed: Set<string>): never {
-  throw new ConfigError(
-    `${where} has unknown option "${key}". Supported: ${[...allowed].join(", ")}.`,
-  );
 }
 
 function conflict(where: string, legacy: string, modern: string): never {
@@ -136,10 +130,7 @@ export function canonicalResponseOrder(
 }
 
 export function parseResponseOrder(where: string, value: unknown): ResponseStage[] {
-  if (!Array.isArray(value)) {
-    throw new ConfigError(`${where} must list each of ${RESPONSE_STAGES.join(", ")} exactly once.`);
-  }
-  if (value.length !== RESPONSE_STAGES.length) {
+  if (!Array.isArray(value) || value.length !== RESPONSE_STAGES.length) {
     throw new ConfigError(
       `${where} must list each of ${RESPONSE_STAGES.join(", ")} exactly once. Omitting a stage is not allowed; disable a hook with false instead.`,
     );
@@ -157,6 +148,21 @@ export function parseResponseOrder(where: string, value: unknown): ResponseStage
   return [...(value as ResponseStage[])];
 }
 
+/** Not settings categories, but likely guesses. */
+const ELSEWHERE: ReadonlySet<string> = new Set([
+  "upload",
+  "download",
+  "pagination",
+  "errors",
+  "security",
+  "limits",
+  "cache",
+  "diagnostics",
+  "concurrency",
+  "integrations",
+  "mock",
+]);
+
 function assertSettingsShape(
   where: string,
   settings: unknown,
@@ -164,94 +170,45 @@ function assertSettingsShape(
 ): Record<string, unknown> {
   const at = `${where}.settings`;
   if (!isPlainObject(settings)) {
-    throw new ConfigError(
-      `${at} must be an object (got ${settings === null ? "null" : Array.isArray(settings) ? "array" : typeof settings}).`,
-    );
+    throw new ConfigError(`${at} must be an object (got ${typeName(settings)}).`);
   }
   assertSafeKeys(at, settings);
   for (const key of Object.keys(settings)) {
-    if (!SETTINGS_KEYS.has(key)) {
-      if (
-        key === "upload" ||
-        key === "download" ||
-        key === "pagination" ||
-        key === "errors" ||
-        key === "security" ||
-        key === "limits" ||
-        key === "cache" ||
-        key === "diagnostics" ||
-        key === "concurrency" ||
-        key === "integrations" ||
-        key === "mock"
-      ) {
-        throw new ConfigError(
-          `${at}.${key} is not a settings category. Existing upload, download, pagination, security and limit options stay on their own fields.`,
-        );
-      }
-      unknownKey(at, key, SETTINGS_KEYS);
-    }
-  }
-  if (settings.request !== undefined) {
-    if (!isPlainObject(settings.request)) {
-      throw new ConfigError(`${at}.request must be an object { timeout? }.`);
-    }
-    assertSafeKeys(`${at}.request`, settings.request);
-    if ("timeoutMs" in settings.request) {
+    if (ELSEWHERE.has(key)) {
       throw new ConfigError(
-        `${at}.request.timeoutMs is not used. Set \`timeout\` to a number (total deadline in ms) or { total, perAttempt } so per-attempt budgets stay available.`,
-      );
-    }
-    for (const key of Object.keys(settings.request)) {
-      if (!REQUEST_KEYS.has(key)) unknownKey(`${at}.request`, key, REQUEST_KEYS);
-    }
-  }
-  if (settings.response !== undefined) {
-    if (!isPlainObject(settings.response)) {
-      throw new ConfigError(
-        `${at}.response must be an object { order?, unwrap?, parse?, validate? }.`,
-      );
-    }
-    assertSafeKeys(`${at}.response`, settings.response);
-    for (const key of Object.keys(settings.response)) {
-      if (!RESPONSE_KEYS.has(key)) unknownKey(`${at}.response`, key, RESPONSE_KEYS);
-    }
-    if (settings.response.order !== undefined) {
-      parseResponseOrder(`${at}.response.order`, settings.response.order);
-    }
-  }
-  if (settings.validation !== undefined) {
-    if (!isPlainObject(settings.validation)) {
-      throw new ConfigError(`${at}.validation must be an object { strict? }.`);
-    }
-    assertSafeKeys(`${at}.validation`, settings.validation);
-    for (const key of Object.keys(settings.validation)) {
-      if (!VALIDATION_KEYS.has(key)) unknownKey(`${at}.validation`, key, VALIDATION_KEYS);
-    }
-    if (
-      settings.validation.strict !== undefined &&
-      typeof settings.validation.strict !== "boolean"
-    ) {
-      throw new ConfigError(
-        `${at}.validation.strict must be a boolean (got ${typeof settings.validation.strict}).`,
+        `${at}.${key} is not a settings category. Existing upload, download, pagination, security and limit options stay on their own fields.`,
       );
     }
   }
-  if (settings.serialization !== undefined) {
-    if (scope === "resource") {
+  assertKnownKeys(at, settings, SETTINGS_KEYS);
+  /** The named category, when given: an object with known keys only. */
+  const category = (name: string, keys: Set<string>, shape: string) => {
+    const value = settings[name];
+    if (value === undefined) return undefined;
+    if (!isPlainObject(value))
+      throw new ConfigError(`${at}.${name} must be an object { ${shape} }.`);
+    assertSafeKeys(`${at}.${name}`, value);
+    if ("timeoutMs" in value) {
       throw new ConfigError(
-        `${at}.serialization: query serialization is client-wide. Set it on defineApi() or defineApis(), not on a resource.`,
+        `${at}.${name}.timeoutMs is not used. Set \`timeout\` to a number (total deadline in ms) or { total, perAttempt }.`,
       );
     }
-    if (!isPlainObject(settings.serialization)) {
-      throw new ConfigError(
-        `${at}.serialization must be an object { queryArrayFormat?, query?, querySerializer? }.`,
-      );
-    }
-    assertSafeKeys(`${at}.serialization`, settings.serialization);
-    for (const key of Object.keys(settings.serialization)) {
-      if (!SERIALIZATION_KEYS.has(key)) unknownKey(`${at}.serialization`, key, SERIALIZATION_KEYS);
-    }
+    assertKnownKeys(`${at}.${name}`, value, keys);
+    return value;
+  };
+  category("request", REQUEST_KEYS, "timeout?");
+  const response = category("response", RESPONSE_KEYS, "order?, unwrap?, parse?, validate?");
+  if (response?.order !== undefined) parseResponseOrder(`${at}.response.order`, response.order);
+  const strict = category("validation", VALIDATION_KEYS, "strict?")?.strict;
+  if (strict !== undefined && typeof strict !== "boolean") {
+    throw new ConfigError(`${at}.validation.strict must be a boolean (got ${typeof strict}).`);
   }
+  if (settings.serialization !== undefined && scope === "resource") {
+    throw new ConfigError(
+      `${at}.serialization: query serialization is client-wide. Set it on defineApi() or defineApis(), not on a resource.`,
+    );
+  }
+  category("serialization", SERIALIZATION_KEYS, "queryArrayFormat?, query?, querySerializer?");
   if (
     settings.retry !== undefined &&
     isPlainObject(settings.retry) &&
@@ -343,11 +300,8 @@ export function resolveScopeSettings(
 
   const response = mergeResponse(legacyResponse, responseSettings);
   if (response && responseSettings) {
-    validateResponseOptions(`${where}.settings.response`, {
-      ...(responseSettings.unwrap !== undefined ? { unwrap: responseSettings.unwrap } : {}),
-      ...(responseSettings.parse !== undefined ? { parse: responseSettings.parse } : {}),
-      ...(responseSettings.validate !== undefined ? { validate: responseSettings.validate } : {}),
-    });
+    const { unwrap, parse, validate } = responseSettings;
+    validateResponseOptions(`${where}.settings.response`, { unwrap, parse, validate });
   }
 
   const layer: LayerInput = {
@@ -382,25 +336,11 @@ export function resolveScopeSettings(
     const query = (serial?.query ?? raw.query) as QueryOptions | undefined;
     const querySerializer = (serial?.querySerializer ?? raw.querySerializer) as
       ResolvedSerialization["querySerializer"] | undefined;
-    if (
-      queryArrayFormat !== undefined &&
-      queryArrayFormat !== "repeat" &&
-      queryArrayFormat !== "comma" &&
-      queryArrayFormat !== "brackets"
-    ) {
-      throw new ConfigError(
-        `${where}.settings.serialization.queryArrayFormat must be "repeat", "comma", or "brackets" (got ${String(queryArrayFormat)}).`,
-      );
-    }
-    if (query !== undefined) {
-      validateQueryOptions(
-        serial?.query !== undefined ? `${where}.settings.serialization.query` : `${where}.query`,
-        query,
-      );
-    }
-    if (querySerializer !== undefined && typeof querySerializer !== "function") {
-      throw new ConfigError(`${where}.settings.serialization.querySerializer must be a function.`);
-    }
+    validateSerialization(
+      `${where}.settings.serialization.`,
+      { queryArrayFormat, query, querySerializer },
+      serial?.query !== undefined ? `${where}.settings.serialization.query` : `${where}.query`,
+    );
     if (queryArrayFormat !== undefined || query !== undefined || querySerializer !== undefined) {
       serialization = { queryArrayFormat, query, querySerializer };
     }
@@ -413,7 +353,7 @@ export function resolveApisOptions(options: unknown): ResolvedScope | undefined 
   if (options === undefined) return undefined;
   if (!isPlainObject(options)) {
     throw new ConfigError(
-      `defineApis() options must be an object { settings? } (got ${options === null ? "null" : typeof options}).`,
+      `defineApis() options must be an object { settings? } (got ${typeName(options)}).`,
     );
   }
   assertSafeKeys("defineApis() options", options);
@@ -434,14 +374,10 @@ function mergeQuery(
 ): QueryOptions | undefined {
   if (!base) return over;
   if (!over) return base;
-  return {
-    ...(base.nulls !== undefined ? { nulls: base.nulls } : {}),
-    ...(base.emptyArrays !== undefined ? { emptyArrays: base.emptyArrays } : {}),
-    ...(base.booleans !== undefined ? { booleans: base.booleans } : {}),
-    ...(over.nulls !== undefined ? { nulls: over.nulls } : {}),
-    ...(over.emptyArrays !== undefined ? { emptyArrays: over.emptyArrays } : {}),
-    ...(over.booleans !== undefined ? { booleans: over.booleans } : {}),
-  };
+  const merged = { ...base };
+  for (const key of ["nulls", "emptyArrays", "booleans"] as const)
+    if (over[key] !== undefined) merged[key] = over[key] as never;
+  return merged;
 }
 
 /** Collection defaults, then the API's own serialization. Neither object is mutated. */

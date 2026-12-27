@@ -16,7 +16,13 @@ import {
   isPlainObject,
   type OperationInfo,
 } from "@apixa/internal-shared";
-import { withOptions } from "./query-options.js";
+import {
+  retries,
+  runInSession,
+  sessionEnd,
+  withOptions,
+  withoutCoreRetry,
+} from "./query-options.js";
 import type { ResourceKeyFactory } from "./types.js";
 
 type AnyFn = (...args: unknown[]) => Promise<unknown>;
@@ -56,6 +62,8 @@ export class ResourceMutationStore {
   renderConfig: RuntimeMutationsConfig;
   /** Idempotency key per call, keyed by the call's variables (TanStack retries reuse them). */
   readonly #idempotencyKeys = new WeakMap<object, string>();
+  /** The identity this tree was mounted for: a callback it left behind must not write for the next one. */
+  readonly #ended: AbortSignal | undefined;
 
   constructor(
     readonly client: QueryClient,
@@ -64,6 +72,7 @@ export class ResourceMutationStore {
     config: RuntimeMutationsConfig,
   ) {
     this.table = describeOperations(resource);
+    this.#ended = sessionEnd.get(client)?.signal;
     this.#config = validateConfig(this.table, config);
     this.renderConfig = this.#config;
   }
@@ -157,10 +166,12 @@ export class ResourceMutationStore {
     const own = <K extends "onMutate" | "onSuccess" | "onError">(key: K) =>
       Object.prototype.hasOwnProperty.call(entry, key) ? entry[key] : defaults[key];
     const success = own("onSuccess");
+    const retry = "retry" in native ? native.retry : defaults.retry;
     const layers = optimistic ? OptimisticLayers.for(this.client) : undefined;
     const targets = optimistic ? optimisticTargets(name, optimistic, keys) : undefined;
     const idempotencyKeys = this.#idempotencyKeys;
     const owner = this.resource;
+    const ended = this.#ended;
 
     const options: MutationObserverOptions<unknown, Error, unknown[], unknown> = {
       ...native,
@@ -170,7 +181,13 @@ export class ResourceMutationStore {
         assertNoFullResponse(args, info);
         const run = resource[name];
         if (typeof run !== "function") throw new Error(`Resource has no ${name} operation.`);
-        return run(...withIdempotencyKey(owner, name, info, args, idempotencyKeys));
+        const call = withIdempotencyKey(owner, name, info, args, idempotencyKeys);
+        return runInSession(
+          run,
+          retries(retry) ? withoutCoreRetry(owner, info, call) : call,
+          info,
+          ended,
+        );
       },
       onSuccess: async (data, args, onMutateResult, context) => {
         // Fetches of optimistic entries sent before the server had this change are stale.
@@ -326,22 +343,23 @@ function optimisticTargets(
  * and reused by TanStack retries (they pass the same variables). A key already in the call
  * options wins. Signatures Core does not own are never touched.
  */
-function withIdempotencyKey(
+export function withIdempotencyKey(
   resource: object,
   name: string,
   info: OperationInfo,
-  args: unknown[],
+  args: readonly unknown[],
   keys: WeakMap<object, string>,
-): unknown[] {
+  call: object = args,
+): readonly unknown[] {
   if (!info.idempotency || info.optionsIndex === null) return args;
   const current = args[info.optionsIndex];
   if (current !== undefined && !isPlainObject(current)) return args;
   if (isPlainObject(current) && current.idempotencyKey !== undefined) return args;
-  let key = keys.get(args);
+  let key = keys.get(call);
   if (key === undefined) {
     key = createIdempotencyKey(resource, name);
     if (key === undefined) return args;
-    keys.set(args, key);
+    keys.set(call, key);
   }
   return withOptions(args, info, { idempotencyKey: key });
 }

@@ -25,7 +25,7 @@ export function createResourceController<TResource extends object>(
   resource: TResource,
   config: CreateResourceControllerConfig,
 ): ResourceController<TResource> {
-  const keys = createResourceKeys(config);
+  const keys = createResourceKeys({ ...config, resource });
   return {
     ...createResourceQueryController(resource, config, keys),
     ...createResourceMutationController(resource, config, keys),

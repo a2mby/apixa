@@ -1,6 +1,7 @@
 import { BUILTIN_CONVENTIONS } from "@apixa/core";
 import { errorsOf, formatDiagnostic, type Diagnostic } from "../diagnostics.js";
 import { formatOf, loadContractBytes } from "../load.js";
+import { resolveObjectRef } from "../reader/checks.js";
 import { foreignView } from "../reader/extensions.js";
 import { isClientName, validateContract } from "../generate/plan.js";
 
@@ -210,30 +211,54 @@ function nameFrom(file: string): string | undefined {
   return CLIENT_NAME.test(name) && isClientName(name) ? name : undefined;
 }
 
-const STATUS_RANGE = /^[1-5]XX$/i;
+/** Backends whose pinned generator writes a status range such as `2XX` into code that does not parse (G-4 pins it). */
+const NO_STATUS_RANGES = new Set(["laravel", "fastapi"]);
+
+/** What a PHP return type sees of a response: every array is `array`, and equal schemas are one class. */
+const phpType = (document: unknown, response: unknown): string | undefined => {
+  const content = (
+    resolveObjectRef(document, response) as {
+      content?: Record<string, { schema?: { type?: unknown } }>;
+    }
+  ).content;
+  const schema = content && Object.values(content)[0]?.schema;
+  return schema && (schema.type === "array" ? "array" : JSON.stringify(schema));
+};
 
 /**
- * Backends whose pinned generator cannot handle a response status range, a known limit kept as an expected failure in
- * G-4: the command warns before it runs them. `express` handles ranges.
+ * The document as a backend's generator can read it, with what was changed. Each status range becomes its first status: a
+ * server that answers 200 keeps a `2XX` contract. For Laravel, statuses of one operation with the same body become one:
+ * its generator repeats the class in a return type, which PHP refuses, and picks the status by class anyway.
  */
-const STATUS_RANGE_LIMITS: Readonly<Record<string, string>> = Object.freeze({
-  laravel: "a PHP identifier",
-  fastapi: "a Python dictionary key",
-});
-
-/** True when any operation declares a response status range such as `2XX`. */
-function hasStatusRange(contract: unknown): boolean {
-  const paths = (contract as { paths?: unknown } | null)?.paths;
-  if (typeof paths !== "object" || paths === null) return false;
-  for (const item of Object.values(paths as Record<string, unknown>)) {
-    if (typeof item !== "object" || item === null) continue;
-    for (const operation of Object.values(item as Record<string, unknown>)) {
-      const responses = (operation as { responses?: unknown } | null)?.responses;
-      if (typeof responses === "object" && responses !== null)
-        if (Object.keys(responses).some((status) => STATUS_RANGE.test(status))) return true;
+function documentFor(backend: string, document: unknown): { input: unknown; notes: string[] } {
+  const input = structuredClone(document) as { paths: Record<string, Record<string, unknown>> };
+  const notes = new Set<string>();
+  for (const item of Object.values(input.paths))
+    for (const value of Object.values(item)) {
+      const operation = value as { operationId?: string; responses?: Record<string, unknown> };
+      const responses = operation?.responses;
+      if (!responses) continue;
+      const seen = new Map<string, string>();
+      for (const [status, response] of Object.entries(responses)) {
+        if (NO_STATUS_RANGES.has(backend) && /^[1-5]XX$/i.test(status)) {
+          delete responses[status];
+          responses[`${status[0]}00`] ??= response;
+          notes.add("each status range as its first status (2XX as 200)");
+        }
+      }
+      if (backend !== "laravel") continue;
+      for (const [status, response] of Object.entries(responses)) {
+        const type = phpType(input, response);
+        if (type === undefined) continue;
+        const first = seen.get(type);
+        if (first === undefined) seen.set(type, status);
+        else {
+          delete responses[status];
+          notes.add(`${operation.operationId}: ${status} left out, its body is that of ${first}`);
+        }
+      }
     }
-  }
-  return false;
+  return { input, notes: [...notes] };
 }
 
 /**
@@ -355,7 +380,8 @@ export async function runGenerateCommand(
   if (errorsOf(diagnostics).length > 0 || files.size === 0) {
     if (diagnostics.some((d) => d.code === "APX200"))
       io.err(
-        "install the optional packages generate needs: npm install -D ajv ajv-formats esbuild openapi-typescript typescript\n",
+        "install the optional packages generate needs: npm install -D ajv ajv-formats esbuild openapi-typescript typescript@5\n" +
+          "a project on TypeScript 6 or 7 keeps it: install them with apixa in a separate folder, run generate there and write the client into the project with -o\n",
       );
     return 1;
   }
@@ -366,15 +392,18 @@ export async function runGenerateCommand(
   io.out(`generated ${files.size + 1} files in ${out}\n`);
 
   if (backend === undefined) return 0;
-  const rangeLimit = STATUS_RANGE_LIMITS[backend];
-  if (rangeLimit !== undefined && hasStatusRange(data))
+  const { input: adapted, notes } = documentFor(backend, foreignView(data));
+  const input = notes.length > 0 ? `${out}/${name}.${backend}.openapi.json` : openapi;
+  if (notes.length > 0) {
+    await io.writeFile(input, `${JSON.stringify(adapted, null, 2)}\n`);
     io.err(
-      `${backend}: ${BACKENDS[backend]!.generator} ${DEFAULT_GENERATOR_VERSION} writes a status range such as 2XX into ${rangeLimit} that does not parse; use exact statuses in the contract or fix the generated file\n`,
+      `${backend}: ${BACKENDS[backend]!.generator} cannot read all of this contract, so it gets ${input}, which has\n${notes.map((note) => `  - ${note}\n`).join("")}The contract and the client are not changed\n`,
     );
+  }
   return runBackend(
     io,
     backend,
-    openapi,
+    input,
     `${out}/${backend}`,
     versionOption ?? DEFAULT_GENERATOR_VERSION,
   );

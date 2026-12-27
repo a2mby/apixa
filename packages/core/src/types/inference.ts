@@ -153,6 +153,8 @@ export interface RootTypes {
   responseParser?: unknown;
   /** `true` only when `settings.validation.strict` is the literal `true`. */
   strict?: boolean;
+  /** `true` only with `edition: "next"`. */
+  next?: boolean;
 }
 
 type KeysOf<C, Dir extends "request" | "response"> = C extends {
@@ -192,6 +194,7 @@ export type RootTypesOf<Config, InheritedStrict extends boolean = false, Inherit
   strict: Config extends { settings: { validation: { strict: infer S extends boolean } } }
     ? S
     : InheritedStrict;
+  next: Config extends { edition: "next" } ? true : false;
 };
 
 type ResponseKeys<R, Root extends RootTypes> = R extends {
@@ -224,10 +227,12 @@ type SourceEntity<R, Meta> = unknown extends Meta
     : unknown
   : Meta;
 
-type ResourceResponseSchema<R> = R extends { schema: { response: infer S } }
-  ? S extends StandardSchemaV1
-    ? S
-    : never
+/** The resource `schema.entity`, also under its older name `response`. */
+type ResourceResponseSchema<R> = R extends {
+  schema:
+    { entity: infer S extends StandardSchemaV1 } | { response: infer S extends StandardSchemaV1 };
+}
+  ? S
   : never;
 
 /** Entity schema output. It is already the post-transform public value, so keys are not converted again. */
@@ -281,9 +286,23 @@ type InputOf<R> = R extends { schema: { input: infer S extends StandardSchemaV1 
   : never;
 
 /** `create` body: `schema.input`, else the public entity with its id optional. */
-type CreateOf<R, Meta, Root extends RootTypes> = [InputOf<R>] extends [never]
-  ? DerivedCreateOf<R, Meta, Root>
+type CreateOf<R, Meta, Root extends RootTypes, Name extends string> = [InputOf<R>] extends [never]
+  ? WithoutPathKeys<DerivedCreateOf<R, Meta, Root>, R, Root, Name>
   : InputOf<R>;
+/** Edition "next": a body derived from the entity leaves out what the path already carries (F-062). */
+type WithoutPathKeys<
+  Body,
+  R,
+  Root extends RootTypes,
+  Name extends string,
+> = Root["next"] extends true
+  ? Known<Body> extends true
+    ? Omit<Body, PathParamName<FullPath<R, Name, OperationOrEmpty<R, Name>>>>
+    : Body
+  : Body;
+type OperationOrEmpty<R, Name extends string> = [RuntimeOperation<R, Name>] extends [never]
+  ? {}
+  : RuntimeOperation<R, Name>;
 type DerivedCreateOf<R, Meta, Root extends RootTypes> =
   EntityOf<R, Meta, Root> extends infer E
     ? Known<E> extends true
@@ -293,8 +312,10 @@ type DerivedCreateOf<R, Meta, Root extends RootTypes> =
       : unknown
     : unknown;
 
-type UpdateOf<R, Meta, Root extends RootTypes> = (
-  [InputOf<R>] extends [never] ? EntityOf<R, Meta, Root> : InputOf<R>
+type UpdateOf<R, Meta, Root extends RootTypes, Name extends string> = (
+  [InputOf<R>] extends [never]
+    ? WithoutPathKeys<EntityOf<R, Meta, Root>, R, Root, Name>
+    : InputOf<R>
 ) extends infer E
   ? Known<E> extends true
     ? Partial<E>
@@ -560,24 +581,24 @@ type EntityBuiltinOps<R, Meta, Root extends RootTypes> = {
   getBy: { path: ""; response: EntityOf<R, Meta, Root> | null };
   create: {
     path: "";
-    body: WithFileInputs<CreateOf<R, Meta, Root>, FileNamesFor<R, "create">>;
+    body: WithFileInputs<CreateOf<R, Meta, Root, "create">, FileNamesFor<R, "create">>;
     response: EntityOf<R, Meta, Root>;
   };
   update: {
     path: "/:id";
-    body: WithFileInputs<UpdateOf<R, Meta, Root>, FileNamesFor<R, "update">>;
+    body: WithFileInputs<UpdateOf<R, Meta, Root, "update">, FileNamesFor<R, "update">>;
     response: EntityOf<R, Meta, Root>;
   };
   delete: { path: "/:id"; response: void };
   patch: {
     path: "/:id";
-    body: WithFileInputs<UpdateOf<R, Meta, Root>, FileNamesFor<R, "patch">>;
+    body: WithFileInputs<UpdateOf<R, Meta, Root, "patch">, FileNamesFor<R, "patch">>;
     response: EntityOf<R, Meta, Root>;
   };
   count: { path: "/count"; response: number; query: QueryParams };
   createMany: {
     path: "/bulk";
-    body: WithFileInputs<CreateOf<R, Meta, Root>, FileNamesFor<R, "createMany">>[];
+    body: WithFileInputs<CreateOf<R, Meta, Root, "createMany">, FileNamesFor<R, "createMany">>[];
     response: EntityOf<R, Meta, Root>[];
   };
   deleteMany: { path: "/bulk"; body: IdOf<R, Meta, Root>[]; response: void };
@@ -735,17 +756,21 @@ type ApplyResponseParser<
         : Op;
 
 type InferQuery<Op> = Op extends { query: infer Q } ? Q : QueryParams;
-type DefaultMethod<Name extends string> = Name extends keyof Conventions
-  ? Conventions[Name]["method"]
+type DefaultMethod<Name extends string> = Name extends
+  keyof Conventions | `own ${infer Builtin extends keyof Conventions}`
+  ? Conventions[Name extends keyof Conventions ? Name : Builtin]["method"]
   : "GET";
 type BodyMethod = "POST" | "PUT" | "PATCH" | "DELETE";
-type HasBody<Name extends string, Op> = Op extends { hasBody: infer H }
+/** `Next`: in edition "next" a `DELETE` has no body unless the operation says so (F-004). */
+type HasBody<Name extends string, Op, Next = false> = Op extends { hasBody: infer H }
   ? H
   : Name extends "deleteMany"
     ? true
     : Name extends "delete"
       ? false
-      : (Op extends { method: infer M } ? M : DefaultMethod<Name>) extends BodyMethod
+      : (Op extends { method: infer M } ? M : DefaultMethod<Name>) extends (
+            Next extends true ? Exclude<BodyMethod, "DELETE"> : BodyMethod
+          )
         ? true
         : false;
 type InferBody<Op> = Op extends { body: infer B } ? B : unknown;
@@ -1234,7 +1259,7 @@ type SpecialName = "exists" | "getMany" | "findFirst" | "getBy";
 type ClientFnFor<Name extends AllBuiltinOpName, R, Meta, Root extends RootTypes> = [
   FnOf<RuntimeOperation<R, Name>>,
 ] extends [never]
-  ? IsDeclared<RuntimeOperation<R, Name>> extends true
+  ? IsDeclared<RuntimeOperation<R, Name>, Name, Root["next"]> extends true
     ? DeclaredCall<
         R,
         Meta,
@@ -1258,7 +1283,13 @@ type BuiltinFn<
       ? IdentityMutationCall<Name, R, Meta, Root>
       : Name extends SpecialName
         ? SpecialClientFn<Name, R, Meta, Root>
-        : CustomCall<R, Name, EffectiveOpDef<Name, R, Meta, Root>>;
+        : CustomCall<
+            R,
+            Name,
+            EffectiveOpDef<Name, R, Meta, Root>,
+            EffectiveOpDef<Name, R, Meta, Root>,
+            Root["next"]
+          >;
 
 type FirstPathParam<Path extends string> = FirstPathParamOf<LiteralColons<Path>>;
 type FirstPathParamOf<Path extends string> = Path extends
@@ -1322,7 +1353,7 @@ type IdentityMutationCall<
   Root extends RootTypes,
   Op = EffectiveOpDef<Name, R, Meta, Root>,
 > = CallWithOptions<
-  HasBody<Name, Op> extends true
+  HasBody<Name, Op, Root["next"]> extends true
     ? [id: IdOf<R, Meta, Root>, body: InferBody<Op>]
     : [id: IdOf<R, Meta, Root>],
   Exclude<PathParamName<FullPath<R, Name, Op>>, FirstPathParam<EffectivePath<Name, Op>>>,
@@ -1336,7 +1367,7 @@ type ListOptions<R, Op> = OperationOptions<
   SelectFields<RuntimeOperation<R, "getAll">, InferResponse<Op>>
 >;
 type ListCall<R, Meta, Root extends RootTypes, Op = EffectiveOpDef<"getAll", R, Meta, Root>> =
-  HasBody<"getAll", Op> extends true
+  HasBody<"getAll", Op, Root["next"]> extends true
     ? PathParamName<FullPath<R, "getAll", Op>> extends never
       ? <O extends ListOptions<R, Op> | undefined = undefined>(
           body: InferBody<Op>,
@@ -1399,14 +1430,35 @@ type CustomClientFn<R, Meta, Root extends RootTypes, Name extends CustomOpName<R
   ? DeclaredCall<R, Meta, Root, Extract<Name, string>, ResourceOpsOf<R>[Name]>
   : StripCtx<FnOf<ResourceOpsOf<R>[Name]>>;
 
-/** `signature: "declared"`: an operation named like a builtin that is not one (F-007, F-022). */
-type IsDeclared<Op> = [Op] extends [never]
+/**
+ * `signature: "declared"`: an operation named like a builtin that is not one (F-007, F-022). In
+ * edition "next" also a builtin that takes an id, with a path that has no parameter for it (F-004).
+ */
+type IsDeclared<Op, Name = never, Next = false> = [Op] extends [never]
   ? false
   : Op extends { signature: "declared" }
     ? true
-    : false;
-/** A name no convention knows for such an operation, so every builtin default falls away. */
-type SignatureName<Name, Op> = IsDeclared<Op> extends true ? `declared ${Name & string}` : Name;
+    : Next extends true
+      ? Name extends "getById" | "update" | "patch" | "delete"
+        ? Op extends { path: infer P extends string }
+          ? string extends P
+            ? false
+            : [PathParamName<P>] extends [never]
+              ? true
+              : false
+          : false
+        : false
+      : false;
+/**
+ * A name no convention knows for such an operation, so every builtin default falls away. `own` marks
+ * the ones without `signature`: they still send the builtin's method.
+ */
+type SignatureName<Name, Op, Next = false> =
+  IsDeclared<Op, Name, Next> extends true
+    ? Op extends { signature: "declared" }
+      ? `declared ${Name & string}`
+      : `own ${Name & string}`
+    : Name;
 
 /** An operation typed only by its own definition. */
 type DeclaredCall<R, Meta, Root extends RootTypes, Name extends string, Op> = CustomCall<
@@ -1425,7 +1477,8 @@ type DeclaredCall<R, Meta, Root extends RootTypes, Name extends string, Op> = Cu
     >,
     Op
   >,
-  Op
+  Op,
+  Root["next"]
 >;
 
 type CustomCall<
@@ -1433,9 +1486,10 @@ type CustomCall<
   Name extends string,
   Op,
   Rt = Op,
+  Next = false,
   Params extends string = PathParamName<FullPath<R, Name, Op>>,
 > = CallWithOptions<
-  HasBody<Name, Op> extends true
+  HasBody<Name, Op, Next> extends true
     ? [Params] extends [never]
       ? [undefined] extends [InferBody<Op>]
         ? [body?: InferBody<Op>]
@@ -1592,7 +1646,7 @@ type ValidateMethodKind<Name, Op> = Op extends { readOnly: true }
             method: ConfigTypeError<`HTTP method "${Method}" requires kind "${RequiredKind<Method>}"`>;
           }
       : unknown
-    : Name extends AllBuiltinOpName
+    : Name extends AllBuiltinOpName | `own ${string}`
       ? unknown
       : Op extends { kind: infer Kind }
         ? Kind extends "write"
@@ -1607,9 +1661,11 @@ type MethodKind<Name, Op> = Op extends { method: infer Method extends string }
   ? RequiredKind<Method>
   : Name extends AllBuiltinOpName
     ? Conventions[Name]["access"]
-    : Op extends { kind: infer Kind }
-      ? Kind
-      : never;
+    : Name extends `own ${string}`
+      ? RequiredKind<DefaultMethod<Name>>
+      : Op extends { kind: infer Kind }
+        ? Kind
+        : never;
 type ValidateIdempotency<Name, Op> = Op extends { idempotency: infer I }
   ? [I] extends [false | undefined]
     ? unknown
@@ -1679,7 +1735,7 @@ type ErrorSchemaConfig<E> = [E] extends [StandardSchemaV1]
     : false;
 
 /** Compile-time mirror of the runtime `schema` checks that TypeScript can decide from literals. */
-type ValidateOpSchema<Name, Op> = Op extends { schema: infer S }
+type ValidateOpSchema<Name, Op, Next> = Op extends { schema: infer S }
   ? [S] extends [undefined]
     ? unknown
     : S extends object
@@ -1711,7 +1767,7 @@ type ValidateOpSchema<Name, Op> = Op extends { schema: infer S }
                   }
             : unknown) &
           (S extends { body: unknown }
-            ? HasBody<Name & string, Op> extends true
+            ? HasBody<Name & string, Op, Next> extends true
               ? unknown
               : { schema: { body: ConfigTypeError<"this operation has no request body"> } }
             : unknown)
@@ -1728,7 +1784,7 @@ type ValidateResourcePagination<R> = R extends { pagination: unknown }
     ? PaginationSetting<P, "paginationConfig">
     : unknown;
 
-type ValidateOperation<Name, Op> = Op extends (...args: never[]) => unknown
+type ValidateOperation<Name, Op, Next> = Op extends (...args: never[]) => unknown
   ? Name extends AllBuiltinOpName
     ? unknown
     : ConfigTypeError<`custom function operation "${Name & string}" requires { kind, run }`>
@@ -1737,8 +1793,8 @@ type ValidateOperation<Name, Op> = Op extends (...args: never[]) => unknown
       ? {
           kind: ConfigTypeError<`builtin "${Name & string}" has a fixed kind; kind is for custom operations`>;
         }
-      : ValidateOperationShape<Name, Op>
-    : ValidateOperationShape<Name, Op>;
+      : ValidateOperationShape<Name, Op, Next>
+    : ValidateOperationShape<Name, Op, Next>;
 
 type ValidateRequestTransform<R> = R extends { keys: unknown }
   ? ValidateTransformRule<R>
@@ -1776,7 +1832,7 @@ type ValidateMiddlewareHooks<M> = [M] extends [undefined]
         >
       : ConfigTypeError<"middleware must be an object { onRequest?, onAttempt?, onAttemptResponse?, onResponse?, onError? }">;
 
-type ValidateOperationShape<Name, Op> = Op extends { run: unknown }
+type ValidateOperationShape<Name, Op, Next> = Op extends { run: unknown }
   ? Exact<Op, { kind: unknown; run: unknown; presigned?: unknown; readOnly?: unknown }> &
       (Name extends AllBuiltinOpName
         ? unknown
@@ -1802,7 +1858,7 @@ type ValidateOperationShape<Name, Op> = Op extends { run: unknown }
           ValidateIdempotency<Name, Op> &
           ValidateDataFormat<Name, Op> &
           ValidateOpPagination<Name, Op> &
-          ValidateOpSchema<Name, Op> &
+          ValidateOpSchema<Name, Op, Next> &
           (Op extends { transforms: infer T }
             ? { transforms: ValidateTransformsConfig<T> }
             : unknown) &
@@ -1923,14 +1979,14 @@ type ValidateTransfer<Name, Op, R> = Op extends { transfer: { source: infer S } 
         : unknown)
   : unknown;
 
-type ValidateOperationMap<Ops, R> = {
-  [O in keyof Ops]: ValidateOperation<SignatureName<O, Ops[O]>, Ops[O]> &
-    ValidateTransfer<SignatureName<O, Ops[O]>, Ops[O], R>;
+type ValidateOperationMap<Ops, R, Next> = {
+  [O in keyof Ops]: ValidateOperation<SignatureName<O, Ops[O], Next>, Ops[O], Next> &
+    ValidateTransfer<SignatureName<O, Ops[O], Next>, Ops[O], R>;
 };
 
-type ValidateOperations<Ops, R> = Ops extends string | readonly unknown[]
+type ValidateOperations<Ops, R, Next> = Ops extends string | readonly unknown[]
   ? unknown
-  : ValidateOperationMap<OperationOverrides<Ops>, R>;
+  : ValidateOperationMap<OperationOverrides<Ops>, R, Next>;
 
 /**
  * The identity field is declared once, on the resource. `mock: { idKey }` repeats it and must agree
@@ -1962,7 +2018,7 @@ type ValidateResource<R, Meta, Root extends RootTypes> = Exact<R, ResourceDefini
     : unknown) &
   (R extends { operations: infer Ops }
     ? {
-        operations: ValidateOperations<Ops, R>;
+        operations: ValidateOperations<Ops, R, Root["next"]>;
       }
     : unknown) &
   (R extends { mock: infer M } ? { mock: ValidateMock<M, Meta> } : unknown) &
@@ -2109,7 +2165,12 @@ type ValidateEntitySchema<R, Meta, Root extends RootTypes> = [SchemaOut<R>] exte
 
 type ValidateResourceSchemaBlock<R> = R extends { schema: infer S }
   ? S extends object
-    ? Exact<S, { input?: unknown; response?: unknown; error?: unknown }> &
+    ? Exact<S, { input?: unknown; entity?: unknown; response?: unknown; error?: unknown }> &
+        (S extends { entity: infer E }
+          ? [E] extends [StandardSchemaV1 | undefined]
+            ? unknown
+            : { entity: ConfigTypeError<"Expected a Standard Schema V1-compatible validator"> }
+          : unknown) &
         (S extends { body: unknown }
           ? {
               body: ConfigTypeError<"resource schemas do not accept body. Declare schema.body on the operation.">;
@@ -2141,7 +2202,7 @@ type ValidateResourceSchemaBlock<R> = R extends { schema: infer S }
                   error: ConfigTypeError<"Expected a Standard Schema V1-compatible validator or a status map of validators">;
                 }
           : unknown)
-    : { schema: ConfigTypeError<"schema must be { input?, response?, error? }"> }
+    : { schema: ConfigTypeError<"schema must be { entity?, input?, error? }"> }
   : unknown;
 
 type ResponseKnown<Op> = Op extends (...args: never[]) => infer R
@@ -2162,8 +2223,8 @@ type ResponseKnown<Op> = Op extends (...args: never[]) => infer R
             : true
           : false;
 
-type StrictOp<K, Op> =
-  SignatureName<K, Op> extends AllBuiltinOpName
+type StrictOp<K, Op, Next> =
+  SignatureName<K, Op, Next> extends AllBuiltinOpName
     ? unknown
     : Op extends false
       ? unknown
@@ -2187,8 +2248,8 @@ type StrictOperations<R, Root extends RootTypes> =
       ? Ops extends string | readonly unknown[]
         ? unknown
         : Ops extends { preset: unknown }
-          ? { operations: { [K in keyof Omit<Ops, "preset">]: StrictOp<K, Ops[K]> } }
-          : { operations: { [K in keyof Ops]: StrictOp<K, Ops[K]> } }
+          ? { operations: { [K in keyof Omit<Ops, "preset">]: StrictOp<K, Ops[K], Root["next"]> } }
+          : { operations: { [K in keyof Ops]: StrictOp<K, Ops[K], Root["next"]> } }
       : unknown
     : unknown;
 

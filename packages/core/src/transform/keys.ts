@@ -1,4 +1,5 @@
 import { TransformError } from "../errors/index.js";
+import { isPlainObject } from "../utils/object.js";
 
 /** Supported key conventions for `transforms.request.keys` / `transforms.response.keys`. */
 export type KeyCase = "camelCase" | "snake_case" | "PascalCase" | "kebab-case";
@@ -65,13 +66,6 @@ export function convertKey(key: string, to: KeyCase): string {
     case "kebab-case":
       return toDelimited(key, "-");
   }
-}
-
-/** Only plain objects (`{}` / `Object.create(null)`) and arrays are walked. */
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object") return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
 }
 
 const DEFAULT_MAX_DEPTH = 64;

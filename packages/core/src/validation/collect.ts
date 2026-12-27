@@ -1,4 +1,5 @@
-import { MAX_DEPTH, isBlob, isPlainObject } from "../http/multipart.js";
+import { MAX_DEPTH, isBlob } from "../http/multipart.js";
+import { isPlainObject } from "../utils/object.js";
 
 /** One file found in a request body: where it is, which field owns it and its metadata. */
 export interface FoundFile {

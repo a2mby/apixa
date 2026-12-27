@@ -49,7 +49,7 @@ export const edgeConfig = {
     items: {
       path: "/items",
       idKey: "id",
-      schema: { response: ItemSchema },
+      schema: { entity: ItemSchema },
       operations: {
         preset: [],
         getAll: { schema: { query: ListItemsQuerySchema, response: ListItemsResponseSchema } },

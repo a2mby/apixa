@@ -316,7 +316,7 @@ export interface OperationDefinition<S = OperationSchema> extends LayerOptions {
   /**
    * May the retry policy (and `retry()` in `onAttemptResponse`) send this request again after a
    * failure? Default: `GET`, `HEAD`, `OPTIONS`, `PUT` and `DELETE`, plus `retry.methods`. `retry()`
-   * after a `401` is always allowed. It adds no retries by itself: `retry` still sets the count.
+   * after a `401` is also allowed unless this is `false`. It adds no retries by itself: `retry` still sets the count.
    */
   safeToRetry?: boolean;
   /** May `onError` replay the whole call? Default: the same methods as `safeToRetry`. */
@@ -337,11 +337,18 @@ export interface OperationDefinition<S = OperationSchema> extends LayerOptions {
   join?: "append";
   /**
    * `"declared"`: an operation named like a builtin (`update`, `createMany`) takes its arguments,
-   * method, path and result from this definition only, like any other custom operation.
+   * method, path and result from this definition only, like any other custom operation. In edition
+   * "next" a `getById`, `update`, `patch` or `delete` whose path has no parameter takes its arguments
+   * from its definition without it, and keeps the builtin's method.
    */
   signature?: "declared";
   /** `exists` only: statuses that mean `false`. Default `[404]`. */
   falseOn?: readonly number[];
+  /**
+   * `getBy` and `findFirst` in edition "next": accept the returned record without checking that it
+   * matches the filter, for a backend that normalizes or fuzzy-matches the value.
+   */
+  verify?: false;
   /**
    * Reads only. `"result"`: with `{ full: true }`, a `304 Not Modified` resolves to
    * `{ status: 304, data: undefined }` instead of throwing. Without `full` it still throws.
@@ -457,7 +464,7 @@ export interface ResourceDefinition<S = OperationSchema> extends LayerOptions {
   /** Advanced defaults for this resource. More specific than the API, less specific than an operation. */
   settings?: AdvancedSettings;
   /**
-   * Entity `response` schema and optional HTTP `error` schema. Not `body` or `query`.
+   * The `entity` schema, the `input` of new records and the HTTP `error` schema. Not `body` or `query`.
    * The entity schema applies to builtins that return that entity; list operations validate items.
    */
   schema?: ResourceSchemaOf<S>;
@@ -494,6 +501,11 @@ export interface ResourceDefinition<S = OperationSchema> extends LayerOptions {
 /** Root `defineApi` configuration. Resources live only under `resources`. */
 export interface ApiRootConfig<S = OperationSchema> extends LayerOptions {
   baseURL: string;
+  /**
+   * `"next"` opts this client into the consistent defaults planned for the next major version, as one
+   * switch. See the "Edition next" guide. Left out: the 3.x behaviour.
+   */
+  edition?: "next";
   /** Advanced defaults for every resource of this API. */
   settings?: AdvancedSettings;
   transport?: Transport;

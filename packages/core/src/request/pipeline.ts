@@ -20,7 +20,12 @@ import {
   ValidationError,
   fileValidationError,
 } from "../errors/index.js";
-import { assertDataFormat, parseUnwrapPath, requiredKind } from "../api/validate.js";
+import {
+  assertDataFormat,
+  assertJsonStages,
+  parseUnwrapPath,
+  requiredKind,
+} from "../api/validate.js";
 import {
   assertEncodable,
   assertSameOrigin,
@@ -104,10 +109,12 @@ import {
   decideRetry,
   delay,
   failedByStatus,
+  MAX_TIMER,
   parseRetryAfter,
   resolveRetryConfig,
   resolveTimeout,
 } from "./retry.js";
+import { isPlainObject, isRecord } from "../utils/object.js";
 
 /** Client-wide state, fixed at construction. */
 export interface ClientRuntime {
@@ -117,6 +124,10 @@ export interface ClientRuntime {
   query?: QueryOptions;
   querySerializer?: (query: QueryParams) => string;
   capabilities: Capabilities;
+  /** `edition: "next"`. */
+  next: boolean;
+  /** Name of the client in `defineApis()`. */
+  name?: string;
   /** Virtual file store shared by this client's mocked resources. Created with the first of them. */
   files?: MockFileStorage;
 }
@@ -203,6 +214,8 @@ export interface PreparedOperation {
   fileRules?: ResolvedFileRules;
   /** Largest accepted response body in bytes: a ceiling a per-call `maxResponseSize` can only lower. */
   maxResponseSize?: number;
+  /** `maxResponseSize: false`: not even the default limit of edition "next" applies. */
+  unlimited?: boolean;
   /** Exact origins a redirect may lead to, credential-free. Operation policy, never a call option. */
   redirectOrigins?: readonly string[];
   /** Accepted response `Content-Type`s, normalized. */
@@ -265,6 +278,8 @@ export interface CallInput {
   preserveBody?: boolean;
   /** Internal: protocol writes only expose safe, explicit middleware replay. */
   replayAllowed?: boolean;
+  /** Aborts the requests of a function operation beside their own signals (the `apixa.bind` symbol). */
+  ended?: AbortSignal;
   /** The key chosen for this logical call; a replay reuses it. */
   idempotencyKey?: string;
   /**
@@ -311,22 +326,19 @@ export interface CallInput {
 /** `select`: only the requested fields of each record, whatever the backend sent. */
 function project(data: unknown, keys: readonly string[], paginated: boolean): unknown {
   const pickFields = (row: unknown) =>
-    isRecordValue(row)
+    isRecord(row)
       ? Object.fromEntries(keys.flatMap((k) => (Object.hasOwn(row, k) ? [[k, row[k]]] : [])))
       : row;
   if (Array.isArray(data)) return data.map(pickFields);
-  if (paginated && isRecordValue(data) && Array.isArray(data.data))
+  if (paginated && isRecord(data) && Array.isArray(data.data))
     return { ...data, data: data.data.map(pickFields) };
   return pickFields(data);
 }
 
-const REQUEST_KEYS = ["method", "url", "headers", "signal", "meta"] as const;
+/** Edition "next": the largest JSON or text body read without an explicit `maxResponseSize` (F-038). */
+const DEFAULT_RESPONSE_SIZE = 10 * 1024 * 1024;
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object") return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
+const REQUEST_KEYS = ["method", "url", "headers", "signal", "meta"] as const;
 
 function applyTransform(value: unknown, rule: KeyTransformConfig | undefined): unknown {
   if (!rule) return value;
@@ -347,11 +359,7 @@ function transformQuery(
 
 function transformedKeyName(key: string, rule: KeyTransformConfig): string {
   const out = applyTransform({ [key]: true }, rule);
-  return isRecordValue(out) ? (Object.keys(out)[0] ?? key) : key;
-}
-
-function isRecordValue(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return isRecord(out) ? (Object.keys(out)[0] ?? key) : key;
 }
 
 async function applyUnwrap(
@@ -381,7 +389,7 @@ async function applyUnwrap(
   }
   let current: unknown = data;
   for (const segment of segments) {
-    if (!isRecordValue(current) || !Object.hasOwn(current, segment)) {
+    if (!isRecord(current) || !Object.hasOwn(current, segment)) {
       throw new ResponseShapeError(
         `${ctx.resource}.${ctx.operation}: expected response envelope property "${unwrap}" (missing "${segment}").`,
         { status: ctx.status, data: sourceResponse.source, response: sourceResponse },
@@ -390,6 +398,33 @@ async function applyUnwrap(
     current = current[segment];
   }
   return current;
+}
+
+/** `response.parse` and `response.validate`; a validate hook that returns nothing keeps the data. */
+async function runResponseHook(
+  stage: "parse" | "validate",
+  op: PreparedOperation,
+  data: unknown,
+  context: ResponseHookContext,
+  response: ApiResponse<unknown>,
+  signal: AbortSignal,
+): Promise<unknown> {
+  try {
+    const hook = stage === "parse" ? op.responseParse! : op.responseValidate!;
+    const result = await waitForSignal(Promise.resolve(hook(data, context)), signal);
+    return stage === "validate" && result === undefined ? data : result;
+  } catch (cause) {
+    if (cause instanceof ApiError) throw cause;
+    throw new ValidationError(
+      `${context.resource}.${context.operation}: response.${stage} failed.`,
+      {
+        status: context.status,
+        data: response.source,
+        response,
+        cause,
+      },
+    );
+  }
 }
 
 /**
@@ -425,23 +460,7 @@ async function applyConfiguredResponseOrder(input: {
       }
     } else if (stage === "parse") {
       if (!input.skipHooks && input.isJsonLike && op.responseParse) {
-        try {
-          current = await waitForSignal(
-            Promise.resolve(op.responseParse(current, hookCtx)),
-            signal,
-          );
-        } catch (err) {
-          if (err instanceof ApiError) throw err;
-          throw new ValidationError(
-            `${hookCtx.resource}.${hookCtx.operation}: response.parse failed.`,
-            {
-              status: input.status,
-              data: sourceResponse.source,
-              response: sourceResponse,
-              cause: err,
-            },
-          );
-        }
+        current = await runResponseHook("parse", op, current, hookCtx, sourceResponse, signal);
       }
     } else if (stage === "normalize") {
       if (!input.mocked && call.fromHttp && input.isJsonLike) {
@@ -449,24 +468,7 @@ async function applyConfiguredResponseOrder(input: {
       }
       if (call.shape && input.isJsonLike) current = call.shape(current);
     } else if (!input.skipHooks && input.isJsonLike && op.responseValidate) {
-      try {
-        const validated = await waitForSignal(
-          Promise.resolve(op.responseValidate(current, hookCtx)),
-          signal,
-        );
-        if (validated !== undefined) current = validated;
-      } catch (err) {
-        if (err instanceof ApiError) throw err;
-        throw new ValidationError(
-          `${hookCtx.resource}.${hookCtx.operation}: response.validate failed.`,
-          {
-            status: input.status,
-            data: sourceResponse.source,
-            response: sourceResponse,
-            cause: err,
-          },
-        );
-      }
+      current = await runResponseHook("validate", op, current, hookCtx, sourceResponse, signal);
     }
   }
   return current;
@@ -504,16 +506,16 @@ function failFromSignal(
 /** One controller per logical call: overall timeout + caller signal, cleaned up in `finally`. */
 function createCallSignal(
   timeout: number | undefined,
-  external: AbortSignal | undefined,
+  external: readonly (AbortSignal | undefined)[],
   deadline: number | undefined,
 ) {
   const controller = new AbortController();
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const onAbort = () => controller.abort(external!.reason);
-  if (external) {
-    if (external.aborted) controller.abort(external.reason);
-    else external.addEventListener("abort", onAbort, { once: true });
+  const onAbort = (event: Event) => controller.abort((event.target as AbortSignal).reason);
+  for (const signal of external) {
+    if (signal?.aborted) controller.abort(signal.reason);
+    else signal?.addEventListener("abort", onAbort, { once: true });
   }
   if (deadline !== undefined && !controller.signal.aborted) {
     const expire = () => {
@@ -526,14 +528,14 @@ function createCallSignal(
     };
     const remaining = deadline - Date.now();
     if (remaining <= 0) expire();
-    else timer = setTimeout(expire, remaining);
+    else timer = setTimeout(expire, Math.min(remaining, MAX_TIMER));
   }
   return {
     signal: controller.signal,
     timedOut: () => timedOut,
     cleanup: () => {
       if (timer) clearTimeout(timer);
-      external?.removeEventListener("abort", onAbort);
+      for (const signal of external) signal?.removeEventListener("abort", onAbort);
     },
   };
 }
@@ -581,6 +583,17 @@ function redactPresigned(request: ApiRequest, signal: AbortSignal): ApiRequest {
   request.body = undefined;
   request.signal = signal.aborted ? AbortSignal.abort() : new AbortController().signal;
   return request;
+}
+
+/** The error itself: its text, cause, body and the issues a schema found in that body may quote the URL. */
+function redactPresignedError(error: ApiError): void {
+  error.message = error.stack = "Presigned request failed.";
+  delete error.cause;
+  error.data = error.response = undefined;
+  const found = error as { -readonly [K in "issues" | "bodyIssues"]?: readonly unknown[] };
+  if (error instanceof SchemaValidationError && /^(response|error)$/.test(error.phase))
+    found.issues = [];
+  delete found.bodyIssues;
 }
 
 function attach<E extends ApiError>(error: E, request?: ApiRequest): E {
@@ -636,10 +649,13 @@ function createAttemptSignal(parent: AbortSignal, ms: number | undefined) {
   const onAbort = () => controller.abort(parent.reason);
   if (parent.aborted) onAbort();
   else parent.addEventListener("abort", onAbort, { once: true });
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort(new TimeoutError(`Attempt timed out after ${ms}ms`));
-  }, ms);
+  const timer = setTimeout(
+    () => {
+      timedOut = true;
+      controller.abort(new TimeoutError(`Attempt timed out after ${ms}ms`));
+    },
+    Math.min(ms, MAX_TIMER),
+  );
   return {
     signal: controller.signal,
     timedOut: () => timedOut,
@@ -704,6 +720,7 @@ export async function runOperation(
   call: CallInput,
 ): Promise<unknown> {
   const options = call.options ?? {};
+  const label = `${resource.name}.${op.name}`;
   const delegated = options.presigned;
   if (delegated && op.transfer)
     throw new ConfigError("Use presigned descriptors on protocol steps, not on the outer upload.");
@@ -725,14 +742,14 @@ export async function runOperation(
   for (const removed of ["responseType", "redirectOrigins"] as const) {
     if ((options as Record<string, unknown>)[removed] !== undefined) {
       throw new ConfigError(
-        `${resource.name}.${op.name}: \`${removed}\` is not a call option. It is fixed by the operation definition (operations.${op.name}.${removed}); declare another operation for a different ${removed === "responseType" ? "response type" : "redirect policy"}.`,
+        `${label}: \`${removed}\` is not a call option. Set it on the operation definition, or declare another operation.`,
       );
     }
   }
   const responseType = call.responseType ?? op.responseType ?? "json";
   const timeout =
     options.timeout !== undefined
-      ? resolveTimeout(options.timeout, `${resource.name}.${op.name}: options.timeout`)
+      ? resolveTimeout(options.timeout, `${label}: options.timeout`)
       : op.timeout;
   const totalTimeout =
     timeout?.total !== undefined && timeout.total > 0 ? timeout.total : undefined;
@@ -741,10 +758,14 @@ export async function runOperation(
     call.deadline ?? (totalTimeout !== undefined ? Date.now() + totalTimeout : undefined);
   const observer = options.onTransfer ?? op.onTransfer;
   if (observer !== undefined && typeof observer !== "function") {
-    throw new ConfigError(`${resource.name}.${op.name}: onTransfer must be a function.`);
+    throw new ConfigError(`${label}: onTransfer must be a function.`);
   }
   const session: TransferSession = { observer };
-  const { signal, timedOut, cleanup } = createCallSignal(totalTimeout, options.signal, deadline);
+  const { signal, timedOut, cleanup } = createCallSignal(
+    totalTimeout,
+    [options.signal, call.ended],
+    deadline,
+  );
   let ownsCleanup = false;
   let boundStream: ReadableStream<Uint8Array> | undefined;
   /**
@@ -788,21 +809,27 @@ export async function runOperation(
       // type is covered (a stream is validated as the stream object, never consumed); an empty
       // success (204 / 205) is validated as `undefined`.
       const before = response.data;
-      const input =
-        (response.status === 204 || response.status === 205) && before === null
-          ? undefined
-          : before;
+      const empty = (response.status === 204 || response.status === 205) && before == null;
+      const input = empty ? undefined : before;
+      const site = {
+        resource: resource.name,
+        operation: op.name,
+        phase: "response" as const,
+      };
+      const schema = op.schema.response;
       const parsed = await waitForSignal(
-        validateAsync(op.schema.response, input, {
-          resource: resource.name,
-          operation: op.name,
-          phase: "response",
+        validateAsync(schema, input, site).catch((error: unknown) => {
+          // "No content" is `undefined`; a nullable schema spells it `null` (F-053).
+          if (!client.next || !empty || !(error instanceof SchemaValidationError)) throw error;
+          return validateAsync(schema, null, site).catch(() => {
+            throw error;
+          });
         }),
         signal,
       );
       if (boundStream !== undefined && before === boundStream && parsed !== boundStream) {
         throw new ConfigError(
-          `${resource.name}.${op.name}: schema.response must return the stream it validated, not another value.`,
+          `${label}: schema.response must return the stream it validated, not another value.`,
         );
       }
       response = { ...response, data: parsed };
@@ -828,11 +855,6 @@ export async function runOperation(
 
   try {
     throwIfAborted(signal);
-    if (call.paginated && op.pagination && responseType !== "json" && responseType !== "auto") {
-      throw new ConfigError(
-        `${resource.name}.${op.name}: pagination needs a JSON response; responseType "${String(responseType)}" cannot be normalized.`,
-      );
-    }
     if (
       options.select !== undefined &&
       (!op.selectable ||
@@ -840,45 +862,38 @@ export async function runOperation(
         options.select.some((key) => typeof key !== "string"))
     ) {
       throw new ConfigError(
-        `${resource.name}.${op.name}: select takes a list of field names, on a builtin read that returns the resource entity.`,
+        `${label}: select takes a list of field names, on a builtin read that returns the resource entity.`,
       );
     }
     if (!isResponseType(responseType)) {
       throw new ConfigError(
-        `${resource.name}.${op.name}: responseType must be one of ${RESPONSE_TYPES.map((t) => JSON.stringify(t)).join(", ")} (got ${JSON.stringify(responseType)}).`,
+        `${label}: responseType must be one of ${RESPONSE_TYPES.map((t) => JSON.stringify(t)).join(", ")} (got ${JSON.stringify(responseType)}).`,
       );
     }
-    if (op.responseOrder) {
-      if (call.paginated || op.pagination) {
-        throw new ConfigError(
-          `${resource.name}.${op.name}: settings.response.order cannot change a paginated operation. Pagination reads the raw envelope before entity transforms so page metadata is kept.`,
-        );
-      }
-      if (responseType !== "json" && responseType !== "auto") {
-        throw new ConfigError(
-          `${resource.name}.${op.name}: settings.response.order applies to JSON responses only (responseType "${String(responseType)}").`,
-        );
-      }
-    }
+    assertJsonStages(
+      label,
+      responseType,
+      call.paginated === true && op.pagination !== undefined,
+      op.responseOrder !== undefined,
+    );
     if (options.maxResponseSize !== undefined) {
       const n = options.maxResponseSize;
       if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
         throw new ConfigError(
-          `${resource.name}.${op.name}: maxResponseSize must be a non-negative integer (got ${String(n)}).`,
+          `${label}: maxResponseSize must be a non-negative integer (got ${String(n)}).`,
         );
       }
     }
     const redirectOrigins = call.redirectOrigins ?? op.redirectOrigins;
-    if (call.redirectOrigins !== undefined)
-      assertRedirectOrigins(`${resource.name}.${op.name}`, call.redirectOrigins);
+    if (call.redirectOrigins !== undefined) assertRedirectOrigins(label, call.redirectOrigins);
     if (redirectOrigins?.length && !mocked && !client.transport.capabilities?.redirectOrigins) {
       throw new ConfigError(
-        `${resource.name}.${op.name}: redirectOrigins needs a transport that enforces the redirect allowlist (capabilities.redirectOrigins).`,
+        `${label}: redirectOrigins needs a transport that enforces the redirect allowlist (capabilities.redirectOrigins).`,
       );
     }
     if (op.credentials && !mocked && !delegated && !client.transport.capabilities?.credentials) {
       throw new ConfigError(
-        `${resource.name}.${op.name}: credentials needs a transport that applies it (capabilities.credentials).`,
+        `${label}: credentials needs a transport that applies it (capabilities.credentials).`,
       );
     }
     // The operation's ceiling can be narrowed by a call, never raised.
@@ -889,10 +904,16 @@ export async function runOperation(
       options.maxResponseSize > responseCeiling
     ) {
       throw new ConfigError(
-        `${resource.name}.${op.name}: options.maxResponseSize (${options.maxResponseSize}) exceeds the operation's maxResponseSize (${responseCeiling}). A call can only lower the limit.`,
+        `${label}: options.maxResponseSize (${options.maxResponseSize}) exceeds the operation's maxResponseSize (${responseCeiling}). A call can only lower the limit.`,
       );
     }
-    const maxResponse = options.maxResponseSize ?? responseCeiling;
+    // The default is no ceiling: a call may raise it.
+    const maxResponse =
+      options.maxResponseSize ??
+      responseCeiling ??
+      (client.next && !op.unlimited && ["json", "auto", "text"].includes(responseType)
+        ? DEFAULT_RESPONSE_SIZE
+        : undefined);
     const responseLimits =
       maxResponse !== undefined || op.responseAccept
         ? { maxResponseBytes: maxResponse, accept: op.responseAccept }
@@ -903,7 +924,7 @@ export async function runOperation(
     const path = interpolatePath(pathTemplate, call.params);
     const paginationConfig = call.paginated ? op.pagination : undefined;
     const failPagination = (message: string): never => {
-      throw new ValidationError(`${resource.name}.${op.name}: ${message}`);
+      throw new ValidationError(`${label}: ${message}`);
     };
     // Request schemas run once per logical call, before pagination composition, request
     // middleware, transforms, file rules and dispatch: an invalid call reaches neither a transport
@@ -911,13 +932,23 @@ export async function runOperation(
     let callerQuery: QueryParams | undefined = call.schemaValidated
       ? call.query
       : (call.query ?? options.query);
+    const at = (phase: "body" | "query") => ({
+      resource: resource.name,
+      operation: op.name,
+      phase,
+    });
+    const checkBody = (body: unknown) =>
+      waitForSignal(
+        op.schema?.body
+          ? validateAsync(op.schema.body, body, at("body"))
+          : Promise.resolve(
+              op.inputSchema && op.inputMode
+                ? applyEntitySchema(body, op.inputSchema, op.inputMode, at("body"), false)
+                : body,
+            ),
+        signal,
+      );
     if ((op.schema || op.inputSchema) && !call.schemaValidated) {
-      const at = (phase: "body" | "query") => ({
-        resource: resource.name,
-        operation: op.name,
-        phase,
-      });
-      let body = call.body;
       if (op.schema?.query) {
         callerQuery = prepareQuery(
           op.schema.query,
@@ -926,14 +957,7 @@ export async function runOperation(
           paginationConfig ? controlQueryKeys(paginationConfig) : undefined,
         );
       }
-      if (op.schema?.body) {
-        body = await waitForSignal(validateAsync(op.schema.body, body, at("body")), signal);
-      } else if (op.inputSchema && op.inputMode) {
-        body = await waitForSignal(
-          applyEntitySchema(body, op.inputSchema, op.inputMode, at("body"), false),
-          signal,
-        );
-      }
+      const body = await checkBody(call.body);
       call = { ...call, query: callerQuery, body, schemaValidated: true };
     }
     const appCallerQuery = callerQuery;
@@ -968,8 +992,7 @@ export async function runOperation(
     if (paginationConfig && !mocked) {
       // Logical pagination input is validated and placed on the wire in one step (live only).
       const callQuery = callerQuery as Record<string, unknown> | undefined;
-      paginationRead = readLogicalPagination(paginationConfig, callQuery, failPagination);
-      const built = buildLivePaginationRequest(paginationConfig, paginationRead, {
+      const built = buildLivePaginationRequest(paginationConfig, paginationRead!, {
         method,
         body: call.body,
         hasBody: call.hasBody ?? op.hasBody,
@@ -1027,21 +1050,20 @@ export async function runOperation(
     const queryUnchanged = unchanged(request.query);
     for (const hook of delegated ? (op.presigned!.requestMiddleware ?? []) : op.onRequest) {
       const next = await waitForSignal(Promise.resolve(hook(request)), signal);
-      if (next !== undefined)
-        request = assertRequest(next, `request middleware for ${resource.name}.${op.name}`);
+      if (next !== undefined) request = assertRequest(next, `request middleware for ${label}`);
       throwIfAborted(signal);
     }
 
     if (!delegated) {
       // Middleware may adjust the request, never the operation's contract: the effective request
       // is checked again before anything is sent (the origin is re-checked just before dispatch).
-      const where = `request middleware for ${resource.name}.${op.name}`;
+      const where = `request middleware for ${label}`;
       if (!HTTP_METHODS.includes(request.method)) {
         throw new ConfigError(`${where} set an invalid HTTP method "${String(request.method)}".`);
       }
       if (requiredKind(request.method) !== requiredKind(method)) {
         throw new ConfigError(
-          `${where} changed the method from ${method} to ${request.method}, which turns a ${requiredKind(method)} operation into a ${requiredKind(request.method)}. Declare a separate operation instead.`,
+          `${where} changed the method from ${method} to ${request.method}, which changes its kind to ${requiredKind(request.method)}. Declare a separate operation instead.`,
         );
       }
       if (
@@ -1054,20 +1076,13 @@ export async function runOperation(
         );
       }
       if (
-        op.schema?.body &&
+        (op.schema?.body || client.next) &&
         (call.hasBody ?? op.hasBody) &&
         !call.preserveBody &&
         (request.body !== bodyBeforeMiddleware || !bodyUnchanged())
       ) {
         // A replaced body is the effective logical input: it must satisfy the same schema.
-        request.body = await waitForSignal(
-          validateAsync(op.schema.body, request.body, {
-            resource: resource.name,
-            operation: op.name,
-            phase: "body",
-          }),
-          signal,
-        );
+        request.body = await checkBody(request.body);
       }
     }
 
@@ -1153,11 +1168,7 @@ export async function runOperation(
         const parsed = prepareQuery(
           op.schema.query,
           logical as QueryParams,
-          {
-            resource: resource.name,
-            operation: op.name,
-            phase: "query",
-          },
+          at("query"),
           paginationConfig ? controlQueryKeys(paginationConfig) : undefined,
         );
         const transformedApp = transformQuery(parsed as QueryParams, op.queryTransform) ?? {};
@@ -1261,10 +1272,7 @@ export async function runOperation(
           ) => {
             const stepMethod = init.method ?? "GET";
             const read = ["GET", "HEAD", "OPTIONS"].includes(stepMethod);
-            if (
-              (read ? "read" : "write") !== init.kind ||
-              !["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"].includes(stepMethod)
-            )
+            if ((read ? "read" : "write") !== init.kind || !HTTP_METHODS.includes(stepMethod))
               throw new ConfigError("Transfer step kind does not match HTTP method.");
             if (init.presigned && init.headers !== undefined)
               throw new ConfigError("Put signed headers in the presigned descriptor.");
@@ -1372,7 +1380,7 @@ export async function runOperation(
         // (`GET` -> getAll, `POST` -> create).
         const refusal = new MockError(
           "MOCK_UNSUPPORTED",
-          `${mockSource.label}: ${resource.name}.${op.name} cannot send a presigned request on a mocked resource; mocked resources never use the network.`,
+          `${mockSource.label}: ${label} cannot send a presigned request on a mocked resource; mocked resources never use the network.`,
         );
         ownMockRefusals.add(refusal);
         throw refusal;
@@ -1380,7 +1388,7 @@ export async function runOperation(
       if (responseType === "stream") {
         throw new MockError(
           "MOCK_UNSUPPORTED",
-          `${mockSource.label}: ${resource.name}.${op.name} cannot use responseType "stream" on a mocked resource; use "blob", "arrayBuffer", "text" or "json".`,
+          `${mockSource.label}: ${label} cannot use responseType "stream" on a mocked resource; use "blob", "arrayBuffer", "text" or "json".`,
         );
       }
       const wire = {
@@ -1413,8 +1421,8 @@ export async function runOperation(
             if (!op.mockHandler) {
               throw new MockError(
                 "MOCK_UNSUPPORTED",
-                `${mockSource.label}: custom operation "${resource.name}.${op.name}" (${mockRequest.method} ${relative || "/"}) has no mock behavior. ` +
-                  `Add a \`mock\` handler to the operation, or implement it as a function operation ({ kind, run }) that uses ctx.request().`,
+                `${mockSource.label}: custom operation "${label}" (${mockRequest.method} ${relative || "/"}) has no mock behavior. ` +
+                  `Add a \`mock\` handler, or make it a function operation ({ kind, run }).`,
               );
             }
             result = await engine.runMockHandler(op.mockHandler, store, {
@@ -1427,6 +1435,8 @@ export async function runOperation(
               signal,
               files,
             });
+            // A handler that returns nothing answers like a backend with no content (F-053).
+            if (client.next && result.data === undefined) result = { status: 204, data: null };
             // Ownership: an array is an unpaginated collection the engine paginates; an object is a
             // finished page (validated against the contract below, never paginated again).
             if (op.pagination && Array.isArray(result.data)) {
@@ -1680,6 +1690,7 @@ export async function runOperation(
     const notModified = status === 304;
     const skipHooks = isEmptyBody || isAnswer;
     const declaredEmpty = op.emptyResponse === true && !isAnswer;
+    if (client.next && isEmptyBody) data = undefined;
     let response: ApiResponse<unknown>;
 
     try {
@@ -1704,6 +1715,7 @@ export async function runOperation(
         });
       } else if (!op.transfer) {
         if (!skipHooks && isJsonLike) {
+          let decoded = false;
           if (!mocked) {
             // Paginated operations decode the raw backend envelope (field paths address it), so a
             // configured `response.unwrap` does not apply to them; entities are then transformed
@@ -1731,44 +1743,27 @@ export async function runOperation(
                 },
               });
               if (extras) page = extras.add(page, added);
-              data = op.responseTransform
-                ? { ...page, data: applyTransform(page.data, op.responseTransform) }
-                : page;
-            } else {
-              if (op.responseUnwrap) {
-                data = await waitForSignal(
-                  applyUnwrap(data, op.responseUnwrap, hookCtx, sourceResponse),
-                  signal,
-                );
-              }
-              if (op.responseTransform) {
-                if (call.paginated && isRecordValue(data) && Array.isArray(data.data)) {
-                  data = { ...data, data: applyTransform(data.data, op.responseTransform) };
-                } else {
-                  data = applyTransform(data, op.responseTransform);
-                }
-              }
+              data = page;
+              decoded = true;
+            } else if (op.responseUnwrap) {
+              data = await waitForSignal(
+                applyUnwrap(data, op.responseUnwrap, hookCtx, sourceResponse),
+                signal,
+              );
             }
-          } else if (op.responseTransform) {
-            if (call.paginated && isRecordValue(data) && Array.isArray(data.data)) {
-              data = { ...data, data: applyTransform(data.data, op.responseTransform) };
-            } else {
-              data = applyTransform(data, op.responseTransform);
-            }
+          }
+          if (op.responseTransform) {
+            data =
+              decoded || (call.paginated && isRecord(data) && Array.isArray(data.data))
+                ? {
+                    ...(data as Record<string, unknown>),
+                    data: applyTransform((data as { data: unknown }).data, op.responseTransform),
+                  }
+                : applyTransform(data, op.responseTransform);
           }
 
           if (op.responseParse) {
-            try {
-              data = await waitForSignal(Promise.resolve(op.responseParse(data, hookCtx)), signal);
-            } catch (err) {
-              if (err instanceof ApiError) throw err;
-              throw new ValidationError(`${resource.name}.${op.name}: response.parse failed.`, {
-                status,
-                data: source,
-                response: sourceResponse,
-                cause: err,
-              });
-            }
+            data = await runResponseHook("parse", op, data, hookCtx, sourceResponse, signal);
           }
         }
 
@@ -1782,21 +1777,7 @@ export async function runOperation(
         }
 
         if (!skipHooks && isJsonLike && op.responseValidate) {
-          try {
-            const validated = await waitForSignal(
-              Promise.resolve(op.responseValidate(data, hookCtx)),
-              signal,
-            );
-            if (validated !== undefined) data = validated;
-          } catch (err) {
-            if (err instanceof ApiError) throw err;
-            throw new ValidationError(`${resource.name}.${op.name}: response.validate failed.`, {
-              status,
-              data: source,
-              response: sourceResponse,
-              cause: err,
-            });
-          }
+          data = await runResponseHook("validate", op, data, hookCtx, sourceResponse, signal);
         }
       }
 
@@ -1813,10 +1794,7 @@ export async function runOperation(
         const next = await waitForSignal(Promise.resolve(hook(response)), signal);
         if (next !== undefined) {
           const prevSource = response.source;
-          const checked = assertResponse(
-            next,
-            `response middleware for ${resource.name}.${op.name}`,
-          );
+          const checked = assertResponse(next, `response middleware for ${label}`);
           response = "source" in checked ? checked : { ...checked, source: prevSource };
         }
       }
@@ -1848,12 +1826,12 @@ export async function runOperation(
         // Apixa's own mock refusal: no destination in it, keep the explanation.
         delete thrown.cause;
       } else if (thrown instanceof ApiError) {
-        thrown.message = "Presigned request failed.";
-        thrown.stack = "Presigned request failed.";
-        delete thrown.cause;
-        thrown.data = undefined;
-        thrown.response = undefined;
+        redactPresignedError(thrown);
       } else thrown = new NetworkError("Presigned request failed.");
+    }
+    if (client.next && thrown instanceof MockError && thrown.code === "MOCK_NOT_FOUND") {
+      // The class and status a live 404 has (F-058); the code still says that a mock answered.
+      thrown = new HttpError(thrown.message, { status: 404, code: thrown.code });
     }
     let error = classify(thrown, signal, timedOut(), request, delegated !== undefined);
     const recoveryCheckpoint =
@@ -2174,12 +2152,21 @@ async function sendWithRetry(input: SendInput) {
         raw: response.raw,
       };
       let errorData = response.body;
+      const jsonLike = input.responseType === "json" || input.responseType === "auto";
+      if (client.next && jsonLike && op.responseTransform) {
+        try {
+          errorData = applyTransform(errorData, op.responseTransform);
+        } catch {
+          // A body the transform cannot handle never hides the HTTP failure.
+        }
+      }
+      let bodyIssues: HttpError["bodyIssues"];
       let rejected: ApiError | undefined;
       const errorSchema = op.errorSchema && pickErrorSchema(op.errorSchema, response.status);
-      if (errorSchema && (input.responseType === "json" || input.responseType === "auto")) {
+      if (errorSchema && jsonLike) {
         try {
           errorData = await waitForSignal(
-            validateAsync(errorSchema, response.body, {
+            validateAsync(errorSchema, errorData, {
               resource: request.resource,
               operation: request.operation,
               phase: "error",
@@ -2187,14 +2174,19 @@ async function sendWithRetry(input: SendInput) {
             signal,
           );
         } catch (error) {
-          if (error instanceof SchemaValidationError) {
+          if (client.next && error instanceof SchemaValidationError) {
+            // The status decides what failed; the body only adds why it was not understood (F-006).
+            bodyIssues = error.issues;
+          } else if (error instanceof SchemaValidationError) {
             error.status = response.status;
             error.data = response.body;
             error.response = failedResponse;
             error.request = request;
             error.attempt = attempt;
           }
-          if (error instanceof ApiError) rejected = error;
+          if (bodyIssues) {
+            // Reported below as an HttpError.
+          } else if (error instanceof ApiError) rejected = error;
           else throw error;
         }
       }
@@ -2203,6 +2195,7 @@ async function sendWithRetry(input: SendInput) {
         new HttpError(`Request failed with status ${response.status}`, {
           status: response.status,
           data: errorData,
+          bodyIssues,
           request,
           response: failedResponse,
           attempt,
@@ -2238,18 +2231,18 @@ async function sendWithRetry(input: SendInput) {
       error: failure,
     };
     // A hook-requested attempt (for example after a token refresh on 401): at most one per
-    // logical call and only for a replayable body. A 401 was refused before it had any effect, so
-    // every operation may be sent again; after another status an unsafe write may not.
+    // logical call and only for a replayable body. What the operation declares
+    // wins. Undeclared, a 401 may be sent again (the server refused it), another status only when safe.
     const hookRetry =
       retryRequested &&
       !hookRetryUsed &&
       replayable &&
       !signal.aborted &&
-      (failedResponse?.status === 401 ||
-        (op.safeToRetry ??
-          (SAFE_REPLAY_METHODS.includes(request.method) ||
-            retry?.methods.includes(request.method) === true ||
-            input.idempotencyKey !== undefined)));
+      (op.safeToRetry ??
+        (failedResponse?.status === 401 ||
+          SAFE_REPLAY_METHODS.includes(request.method) ||
+          retry?.methods.includes(request.method) === true ||
+          input.idempotencyKey !== undefined));
     const asked = failedResponse && !hookRetry ? retry?.delayFrom?.(failedResponse) : undefined;
     const retryAfter =
       typeof asked === "number" && Number.isFinite(asked)
@@ -2272,11 +2265,7 @@ async function sendWithRetry(input: SendInput) {
         (retryAfter === undefined || (retryAfter <= retry.maxDelay && retryAfter < remaining)));
     failure.retryable = canRetry;
     if (request.delegated) {
-      failure.message = "Presigned request failed.";
-      failure.stack = "Presigned request failed.";
-      delete failure.cause;
-      failure.data = undefined;
-      failure.response = undefined;
+      redactPresignedError(failure);
       failure.request = redactPresigned({ ...request }, signal);
     }
     channel?.fail({ kind: "error", error: failure, willRetry: canRetry });

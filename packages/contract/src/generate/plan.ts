@@ -25,6 +25,7 @@ import {
 import type { Diagnostic, ProfileOptions } from "../reader/profile.js";
 import { pointerFromDisplay } from "../reader/pointer.js";
 import { splitContract } from "../reader/extensions.js";
+import { applyViews } from "../reader/views.js";
 import type { CarriedDialect, CarriedExtension } from "../reader/extensions.js";
 
 type Obj = Record<string, any>;
@@ -190,6 +191,7 @@ function plan(
   // From here on the plan reads the contract without its extensions and dialect identifiers; it carries them aside.
   const split = splitContract(doc);
   doc = split.view;
+  if (errorsOf(diagnostics).length === 0) doc = applyViews(doc);
   const bad = (code: "APX025" | "APX093", path: string, message: string) =>
     diagnostics.push({
       code,
@@ -497,7 +499,7 @@ export const validateContract = (
 ): Diagnostic[] => plan(doc, options, options.name).diagnostics;
 
 /**
- * Core's resource-level `schema.response` is applied to a builtin per EntitySchemaMode (resource-client.ts,
+ * Core's resource-level `schema.entity` is applied to a builtin per EntitySchemaMode (resource-client.ts,
  * ENTITY_SCHEMA_MODE; a test compares this copy with Core's source). `nullable` builtins (getBy, findFirst) and builtins
  * with no mode (count, exists, delete, ...) are never covered, so they always get their own response validator.
  */
@@ -639,7 +641,7 @@ export function emitApiModule(
     w(`      path: ${JSON.stringify(toCorePath(r.path))},`);
     if (r.idKey) w(`      idKey: ${JSON.stringify(r.idKey)},`);
     const rs: string[] = [];
-    if (r.entity) rs.push(`response: ${varOf(r.entity, "required")}`);
+    if (r.entity) rs.push(`entity: ${varOf(r.entity, "required")}`);
     if (rs.length) w(`      schema: { ${rs.join(", ")} },`);
     w("      operations: {");
     w("        preset: [],");
@@ -665,6 +667,11 @@ export function emitApiModule(
       const props: string[] = [];
       if (!o.builtin)
         props.push(`method: ${JSON.stringify(o.method)}`, `path: ${JSON.stringify(o.rel)}`);
+      // Edition "next" sends a DELETE without a body unless the operation says otherwise.
+      if (o.method === "DELETE" && o.body && !o.builtin) props.push("hasBody: true");
+      // Core expects a body for these methods; without one the call would ask for an argument that is never sent.
+      if (["POST", "PUT", "PATCH"].includes(o.method) && !o.body && !o.builtin)
+        props.push("hasBody: false");
       // `/cards:batchDelete` continues the resource path without a slash.
       if (!o.builtin && o.rel.startsWith("\\:")) props.push('join: "append"');
       if (o.readOnly) props.push("readOnly: true");

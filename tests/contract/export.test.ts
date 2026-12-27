@@ -225,7 +225,7 @@ describe("exportOpenApi: what cannot be exported is reported, never dropped", ()
     expect(codes(result)).toContain("APX304");
   });
 
-  it("refuses readOnly and writeOnly: no approved design", () => {
+  it("leaves readOnly and writeOnly out with a warning: each exported schema is one direction", () => {
     const client = api(
       {},
       {
@@ -237,7 +237,8 @@ describe("exportOpenApi: what cannot be exported is reported, never dropped", ()
     );
     const result = run(client);
     expect(codes(result)).toContain("APX305");
-    expect(result.document).toBeUndefined();
+    expect(JSON.stringify(result.document)).toContain('"id"');
+    expect(JSON.stringify(result.document)).not.toContain("readOnly");
   });
 
   it("refuses an unconstrained schema (an empty JSON Schema validates nothing)", () => {

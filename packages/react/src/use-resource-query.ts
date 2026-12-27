@@ -44,7 +44,7 @@ import type {
   CallableOperationName,
   InferGetByIdArg,
   InheritedReads,
-  OperationReturn,
+  ReadReturn,
   OptionalOperationName,
   QueryOperationName,
 } from "./types.js";
@@ -56,7 +56,7 @@ export type ListResource<R> = {
 
 export type UseResourceQueryOptions<
   R,
-  Selected = OperationReturn<ListResource<R>, "getAll">,
+  Selected = ReadReturn<ListResource<R>, "getAll">,
 > = DefaultResourceQueryOptions<ListResource<R>, Selected>;
 
 /**
@@ -111,12 +111,12 @@ export type ReadHelpers<R extends object, TRaw = never> = {
 export type ResourceQueryResult<
   R extends object,
   N extends keyof R & string = Extract<"getAll", keyof R>,
-  Selected = OperationReturn<R, N>,
+  Selected = ReadReturn<R, N>,
   Defined extends boolean = false,
 > = (Defined extends true
   ? DefinedUseQueryResult<Selected, Error>
   : UseQueryResult<Selected, Error>) &
-  ReadHelpers<R, OperationReturn<R, N>> & {
+  ReadHelpers<R, ReadReturn<R, N>> & {
     /** The complete native TanStack result (same object TanStack returned, still tracked). */
     query: Defined extends true
       ? DefinedUseQueryResult<Selected, Error>
@@ -131,9 +131,9 @@ export type ResourceInfiniteQueryResult<
   R extends object,
   N extends keyof R,
   TPageParam,
-  Selected = InfiniteData<OperationReturn<R, N>, TPageParam>,
+  Selected = InfiniteData<ReadReturn<R, N>, TPageParam>,
 > = UseInfiniteQueryResult<Selected, Error> &
-  ReadHelpers<R, InfiniteData<OperationReturn<R, N>, TPageParam>> & {
+  ReadHelpers<R, InfiniteData<ReadReturn<R, N>, TPageParam>> & {
     query: UseInfiniteQueryResult<Selected, Error>;
   };
 
@@ -153,7 +153,7 @@ export function useResourceQuery<
   R extends object,
   const N extends QueryOperationName<R> = Extract<"getAll", QueryOperationName<R>>,
   TPageParam = unknown,
-  Selected = InfiniteData<OperationReturn<R, N>, TPageParam>,
+  Selected = InfiniteData<ReadReturn<R, N>, TPageParam>,
 >(
   resource: R,
   options: ResourceInfiniteQueryOptions<R, N, TPageParam, Selected>,
@@ -166,7 +166,7 @@ export function useResourceQuery<R extends object>(
 ): RequireTanStackQuery<ResourceOperationsQueryResult<R>>;
 export function useResourceQuery<
   R extends object,
-  Selected = OperationReturn<ListResource<R>, "getAll">,
+  Selected = ReadReturn<ListResource<R>, "getAll">,
 >(
   resource: R,
   options: "getAll" extends OptionalOperationName<R> ? UseResourceQueryOptions<R, Selected> : never,
@@ -174,31 +174,31 @@ export function useResourceQuery<
 export function useResourceQuery<
   R extends object,
   const N extends QueryOperationName<R>,
-  Selected = OperationReturn<R, N>,
+  Selected = ReadReturn<R, N>,
 >(
   resource: R,
   options: { operation: N } & ExplicitResourceQueryOptions<R, NoInfer<N>, Selected> &
-    DefinedData<OperationReturn<R, N>>,
+    DefinedData<ReadReturn<R, N>>,
 ): RequireTanStackQuery<ResourceQueryResult<R, N, Selected, true>>;
 export function useResourceQuery<
   R extends object,
   const N extends QueryOperationName<R>,
-  Selected = OperationReturn<R, N>,
+  Selected = ReadReturn<R, N>,
 >(
   resource: R,
   options: { operation: N } & ExplicitResourceQueryOptions<R, NoInfer<N>, Selected>,
 ): RequireTanStackQuery<ResourceQueryResult<R, N, Selected>>;
 export function useResourceQuery<
   R extends { getAll: AsyncFn },
-  Selected = OperationReturn<ListResource<R>, "getAll">,
+  Selected = ReadReturn<ListResource<R>, "getAll">,
 >(
   resource: R,
   options: UseResourceQueryOptions<R, Selected> &
-    DefinedData<OperationReturn<ListResource<R>, "getAll">>,
+    DefinedData<ReadReturn<ListResource<R>, "getAll">>,
 ): RequireTanStackQuery<ResourceQueryResult<R, "getAll" & keyof R, Selected, true>>;
 export function useResourceQuery<
   R extends { getAll: AsyncFn },
-  Selected = OperationReturn<ListResource<R>, "getAll">,
+  Selected = ReadReturn<ListResource<R>, "getAll">,
 >(
   resource: R,
   options: UseResourceQueryOptions<R, Selected>,

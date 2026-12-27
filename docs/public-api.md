@@ -86,7 +86,7 @@ no generator tool, so a valid contract can still fail to generate: a tool is mis
 
 `<name>` comes from the file name (`store.apixa.yaml` gives `store`) or `--name`. A contract the profile rejects writes
 nothing. `generate` needs the optional peers `ajv`, `ajv-formats`, `esbuild`, `openapi-typescript` and `typescript`
-(`npm install -D ajv ajv-formats esbuild openapi-typescript typescript`); a missing one is named and the command exits 1.
+(`npm install -D ajv ajv-formats esbuild openapi-typescript typescript@5`); a missing one is named and the command exits 1.
 `import "apixa"`, `export` and `validate` load none of them.
 
 **TypeScript versions.** Running `generate` is supported with TypeScript 5 only, because `openapi-typescript` 7 needs it: npm
@@ -103,11 +103,19 @@ changed name to the original. Two names that become one are an error.
 itself: it runs OpenAPI Generator, which the user installs
 (`npm install -g @openapitools/openapi-generator-cli`, Java 11 or later), and keeps what that tool writes.
 
-| `-b`      | OpenAPI Generator       | Status in OpenAPI Generator 7.28.0                                                                                                              |
-| --------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `laravel` | `php-laravel`           | stable. A status range such as `2XX` becomes a PHP identifier that does not parse; the command warns                                            |
-| `express` | `nodejs-express-server` | beta: the command prints a one-line notice                                                                                                      |
-| `fastapi` | `python-fastapi`        | beta: the command prints a one-line notice. A status range such as `2XX` becomes a Python dictionary key that does not parse; the command warns |
+| `-b`      | OpenAPI Generator       | Status in OpenAPI Generator 7.28.0         |
+| --------- | ----------------------- | ------------------------------------------ |
+| `laravel` | `php-laravel`           | stable                                     |
+| `express` | `nodejs-express-server` | beta: the command prints a one-line notice |
+| `fastapi` | `python-fastapi`        | beta: the command prints a one-line notice |
+
+**What a backend generator cannot read.** `apixa export` writes `2XX` when an operation has no exact status, and the Laravel and
+FastAPI generators write a range into code that does not parse. The Laravel generator also writes a class twice into a return
+type when two statuses have the same body, which PHP refuses. In these cases the command writes a second document for that
+backend, `<name>.<backend>.openapi.json`, where a range is its first status (`2XX` becomes `200`) and, for Laravel, a repeated
+body is kept for the first status only. It lists what it changed; the contract and the client stay as they are.
+To choose the statuses, give them in the export overlay:
+`"operations": { "users.create": { "status": "201" } }`.
 
 The generator version is pinned to 7.28.0 and set with `openapi-generator-cli version-manager set` before every run;
 `--generator-version x.y.z` overrides it for one run (an exact version only). `-b django` and any other name exit 2 with the

@@ -59,6 +59,12 @@ export type OperationReturn<R, N extends keyof R> = Awaited<
   ReturnType<Extract<NonNullable<R[N]>, AsyncFn>>
 >;
 
+/** Cached data of a read. A query cannot hold `undefined`: "no content" is cached as `null`. */
+export type ReadReturn<R, N extends keyof R> =
+  undefined extends OperationReturn<R, N>
+    ? Exclude<OperationReturn<R, N>, undefined | void> | null
+    : OperationReturn<R, N>;
+
 /** Every operation name (required or optional) on a resource. */
 export type AnyOperationName<R> = CallableOperationName<R> | OptionalOperationName<R>;
 
@@ -86,9 +92,13 @@ export type OperationCall<R, N extends keyof R> = (
   ...args: OperationParameters<R, N>
 ) => Promise<OperationReturn<R, N>>;
 
+type ReadCall<R, N extends keyof R> = (
+  ...args: OperationParameters<R, N>
+) => Promise<ReadReturn<R, N>>;
+
 /** Inherited reads as imperative, QueryClient-cached calls. */
-export type InheritedReads<R> = { [K in InheritedReadName<R>]: OperationCall<R, K> } & {
-  [K in OptionalReadName<R>]?: OperationCall<R, K>;
+export type InheritedReads<R> = { [K in InheritedReadName<R>]: ReadCall<R, K> } & {
+  [K in OptionalReadName<R>]?: ReadCall<R, K>;
 };
 
 export type BuiltinReadOperation = {

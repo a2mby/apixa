@@ -13,7 +13,7 @@ export type ErrorSchemaDescription = Readonly<Record<string, StandardSchemaV1 | 
 
 /**
  * Hazards between the wire and the typed result, reported as flags only. Core reshapes the body in
- * user code (`unwrap`, `parse`, `validate`) or renames keys (`requestKeys`, `responseKeys`), so a
+ * user code (`unwrap`, `parse`, `validate`, `query`) or renames keys (`requestKeys`, `responseKeys`), so a
  * description of the wire is not exact when a flag is set. The functions themselves are never carried.
  */
 export interface WireHazards {
@@ -21,6 +21,8 @@ export interface WireHazards {
   readonly parse: boolean;
   readonly validate: boolean;
   readonly requestKeys: boolean;
+  /** A `querySerializer`, or `query` options that write `null`, booleans or empty arrays another way. */
+  readonly query: boolean;
   readonly responseKeys: boolean;
 }
 
@@ -66,6 +68,14 @@ export interface DeclarativeOperationDescription {
   readonly envelope?: readonly string[];
   /** The response reports one status per item. */
   readonly bulk?: BulkOptions;
+  /** `true` when the API, a resource or an operation declares `headers`. Never their names or values. */
+  readonly headers?: true;
+  /** `"multipart"` when the operation always sends a form. */
+  readonly dataFormat?: "multipart";
+  /** `true` when each call brings its own URL. */
+  readonly presigned?: true;
+  /** `true` for an advanced transfer, which sends several requests. */
+  readonly transfer?: true;
   /** `safeToRetry` as the operation declares it. Absent when the method decides. */
   readonly safeToRetry?: boolean;
   readonly wire: WireHazards;
@@ -90,7 +100,7 @@ export interface ResourceDescription {
   readonly idKey: string;
   /** `true` when the resource runs on mock data. No mock data is carried. */
   readonly mocked: boolean;
-  /** The resource entity schema (`schema.response` of the resource), when declared. */
+  /** The resource entity schema (`schema.entity` of the resource), when declared. */
   readonly entity?: StandardSchemaV1;
   /** The resource-level error schemas, before an operation merges its own. */
   readonly error?: ErrorSchemaDescription;
@@ -110,6 +120,10 @@ export interface ApiDescription {
   readonly version: 1;
   /** Origin and path of `baseURL`, without credentials, query or fragment. */
   readonly baseURL: string;
+  /** Present when the client opted into `edition: "next"`. */
+  readonly edition?: "next";
+  /** `true` when `auth` adds a token. Never the token or its provider. */
+  readonly auth?: true;
   readonly queryArrayFormat: QueryArrayFormat;
   readonly resources: Readonly<Record<string, ResourceDescription>>;
 }
@@ -127,6 +141,7 @@ export function describeOperation(
   builtin: boolean,
   kind: "read" | "write",
   bulk?: BulkOptions,
+  customQuery = false,
 ): DeclarativeOperationDescription {
   const schema: { -readonly [K in keyof OperationSchemas]: OperationSchemas[K] } = {};
   if (op.schema?.body) schema.body = op.schema.body;
@@ -155,12 +170,17 @@ export function describeOperation(
     ...(op.idempotency ? { idempotency: Object.freeze({ header: op.idempotency.header }) } : {}),
     ...(op.envelope && op.hasBody ? { envelope: Object.freeze([...op.envelope]) } : {}),
     ...(bulk ? { bulk: Object.freeze({ ...bulk }) } : {}),
+    ...(op.dataFormat === "multipart" ? { dataFormat: op.dataFormat } : {}),
+    ...(op.headers.length > 0 ? { headers: true as const } : {}),
+    ...(op.presigned ? { presigned: true as const } : {}),
+    ...(op.transfer ? { transfer: true as const } : {}),
     ...(op.safeToRetry !== undefined ? { safeToRetry: op.safeToRetry } : {}),
     wire: Object.freeze({
       unwrap: op.responseUnwrap !== undefined,
       parse: op.responseParse !== undefined,
       validate: op.responseValidate !== undefined,
       requestKeys: op.requestTransform !== undefined || op.queryTransform !== undefined,
+      query: customQuery && op.schema?.query !== undefined,
       responseKeys: op.responseTransform !== undefined,
     }),
   });

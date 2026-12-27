@@ -76,11 +76,11 @@ const api = defineApi<ApiState>()({
 ```ts
 products: {
   path: "/products",
-  schema: { response: ProductSchema, error: LaravelErrorSchema },
+  schema: { entity: ProductSchema, error: LaravelErrorSchema },
 }
 ```
 
-`schema.response` is the entity validator and the inferred entity type. It applies to `getById`,
+`schema.entity` (or its older name `schema.response`) is the entity validator and the inferred entity type. It applies to `getById`,
 `create`, `update`, and `patch`; to `getBy` and `findFirst` (or `null`); and to each item of
 `getAll`, `getMany`, and `createMany` (`data` items when paginated). It does not apply to `count`,
 `exists`, `delete`, `deleteMany`, or custom operations. `schema: { entity: false }` on a builtin
@@ -92,7 +92,7 @@ skips it for that operation. Resource `body` and `query` are rejected; put those
 
 `schema.error` validates a non-success JSON body. The call still fails. A match becomes
 `HttpError.data` (the parsed value). A mismatch is `SchemaValidationError` with `phase: "error"`,
-the HTTP status, and the original body. `schema: { error: false }` disables an inherited error schema.
+the HTTP status, and the original body ([`edition: "next"`](../migrations/edition-next.md) keeps the `HttpError`). `schema: { error: false }` disables an inherited error schema.
 Protocol steps of an advanced transfer do not inherit the resource entity schema, error schema, or a
 custom response order. The outer operation still does.
 

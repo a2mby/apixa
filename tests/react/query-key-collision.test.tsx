@@ -28,8 +28,8 @@ describe("development warning: two resources share one queryKey (F-054)", () => 
     buildResourceQueryOptions(api.colB as never, { queryKey: ["collide"] } as never);
     expect(warn).toHaveBeenCalledTimes(1);
     const text = String(warn.mock.calls[0]?.[0]);
-    expect(text).toContain("colA (/colA)");
-    expect(text).toContain("colB (/colB)");
+    expect(text).toContain("colA (https://api.example.com/colA)");
+    expect(text).toContain("colB (https://api.example.com/colB)");
     expect(text).toContain('["collide"]');
   });
 
@@ -44,6 +44,14 @@ describe("development warning: two resources share one queryKey (F-054)", () => 
     buildResourceQueryOptions(two.x1 as never, { queryKey: ["k-3"], scope: ["a"] } as never);
     buildResourceQueryOptions(two.x2 as never, { queryKey: ["k-3"], scope: ["b"] } as never);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("warns when two APIs have a resource with the same name and path", () => {
+    const at = (baseURL: string) =>
+      defineApi({ baseURL, resources: { twin: { path: "/twin" } } }).twin as never;
+    buildResourceQueryOptions(at("https://a.test"), { queryKey: ["twin"] } as never);
+    buildResourceQueryOptions(at("https://b.test"), { queryKey: ["twin"] } as never);
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 
   it("stays silent in production and for objects that are not Apixa resources", () => {

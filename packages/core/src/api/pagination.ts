@@ -12,6 +12,7 @@ import type {
   LogicalPaginationInput,
   ResourcePagination,
 } from "../types/definition.js";
+import { UNSAFE_NAMES, isRecord } from "../utils/object.js";
 
 type Mode = PaginationStrategy;
 type Row = Record<string, unknown>;
@@ -93,18 +94,13 @@ const LOGICAL_KEYS: Record<Mode, readonly string[]> = {
   offset: ["offset", "pageSize"],
   cursor: ["cursor", "before", "pageSize"],
 };
-const UNSAFE_SEGMENTS = new Set(["__proto__", "constructor", "prototype"]);
-
-function isRecord(value: unknown): value is Row {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 /** Own-property path read (dot notation). Never walks the prototype chain. */
 export function readPath(body: unknown, path: string): { found: boolean; value: unknown } {
   let current: unknown = body;
   for (const key of path.split(".")) {
     if (
-      UNSAFE_SEGMENTS.has(key) ||
+      UNSAFE_NAMES.has(key) ||
       !isRecord(current) ||
       !Object.prototype.hasOwnProperty.call(current, key)
     ) {
@@ -122,7 +118,7 @@ function assertSafeName(where: string, label: string, name: string, dotted: bool
     if (segment === "" && dotted) {
       throw new ConfigError(`${where}.${label} must not contain empty path segments.`);
     }
-    if (UNSAFE_SEGMENTS.has(segment)) {
+    if (UNSAFE_NAMES.has(segment)) {
       throw new ConfigError(`${where}.${label} must not use "${segment}".`);
     }
   }

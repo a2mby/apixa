@@ -44,7 +44,7 @@ export const storeConfig = {
     categories: {
       path: "/categories",
       idKey: "id",
-      schema: { response: CategorySchema },
+      schema: { entity: CategorySchema },
       operations: {
         preset: [],
         getAll: true,
@@ -54,7 +54,7 @@ export const storeConfig = {
     products: {
       path: "/products",
       idKey: "id",
-      schema: { response: ProductSchema },
+      schema: { entity: ProductSchema },
       operations: {
         preset: [],
         getAll: true,
@@ -64,7 +64,7 @@ export const storeConfig = {
     users: {
       path: "/users",
       idKey: "id",
-      schema: { response: UserSchema },
+      schema: { entity: UserSchema },
       operations: {
         preset: [],
         getAll: { schema: { query: ListUsersQuerySchema, error: { 401: ApiErrorSchema } } },

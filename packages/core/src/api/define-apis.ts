@@ -12,7 +12,8 @@ import type {
 import { ALL_CAPABILITIES } from "../plugins/all.js";
 import { buildClient } from "./client.js";
 import { resolveApisOptions } from "./settings.js";
-import { assertSafeName, isPlainObject } from "./validate.js";
+import { assertSafeName } from "./validate.js";
+import { isPlainObject } from "../utils/object.js";
 
 type CollectionParse<Options> = Options extends { settings: { response: { parse: infer P } } }
   ? [P] extends [undefined]
@@ -31,7 +32,7 @@ function build(configs: unknown, options?: unknown): unknown {
   for (const [name, config] of Object.entries(configs)) {
     assertSafeName(`defineApis.${name}`, name);
     try {
-      out[name] = buildClient(config, ALL_CAPABILITIES, collection);
+      out[name] = buildClient(config, ALL_CAPABILITIES, collection, name);
     } catch (error) {
       if (error instanceof ApiError && error.code === "CONFIG") {
         throw new ConfigError(`defineApis.${name}: ${error.message}`, { cause: error });

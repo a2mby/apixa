@@ -144,3 +144,62 @@ describe("export and import of the R2 options (ADR 014 C4, C5, C9)", () => {
     ).toContain("APX004");
   });
 });
+
+it("a POST without a body stays one: the generated call asks for no body", () => {
+  const document = documentOf(
+    exported({
+      operations: { ...only, archive: { method: "POST", path: "/:id/archive", hasBody: false } },
+    }),
+  );
+  expect(document.paths["/cards/{id}/archive"]!.post.requestBody).toBeUndefined();
+  expect(generated(document)).toContain("hasBody: false");
+});
+
+describe("options that change the wire are never dropped silently", () => {
+  const post = { method: "POST", path: "/x", schema: { body: NewCard, response: Card } };
+  const get = {
+    method: "GET",
+    path: "/x",
+    schema: { query: z.object({ open: z.boolean().optional() }), response: Card },
+  };
+  const codes = (operation: object, root: object = {}, name = "run") =>
+    exported({ operations: { ...only, [name]: operation } }, { ...root })
+      .diagnostics.filter((d) => d.code !== "APX310")
+      .map((d) => `${d.severity} ${d.code}`);
+
+  it.each([
+    ["a multipart body", { ...post, dataFormat: "multipart" }, {}, "error APX315"],
+    ["a custom query serializer", get, { querySerializer: () => "" }, "error APX303"],
+    ["booleans as numbers", get, { query: { booleans: "number" } }, "error APX303"],
+    [
+      "a presigned operation",
+      { ...get, presigned: { origins: ["https://files.example.com"] } },
+      {},
+      "error APX318",
+    ],
+    ["auth", get, { auth: { token: () => "secret" } }, "warning APX319"],
+    ["headers", get, { headers: { "x-tenant": "secret" } }, "warning APX319"],
+  ])("%s", (_name, operation, root, expected) => {
+    expect(codes(operation, root)).toEqual([expected]);
+  });
+
+  it("a lookup builtin with a path of its own", () => {
+    expect(codes({ path: "/by/:field/:value" }, {}, "getBy")).toEqual(["error APX311"]);
+  });
+
+  it("auth is stated by overlay.security, and no value is exported", () => {
+    const api = defineApi({
+      baseURL: "https://api.example.com",
+      auth: { token: () => "secret" },
+      transport,
+      resources: { cards: { path: "/cards", operations: { ...only, run: get } } },
+    } as never);
+    const result = exportClient(api, {
+      info: { title: "Cards", version: "1.0.0" },
+      securitySchemes: { token: { type: "http", scheme: "bearer" } },
+      security: [{ token: [] }],
+    });
+    expect(result.diagnostics).toEqual([]);
+    expect(JSON.stringify(result.document)).not.toContain("secret");
+  });
+});

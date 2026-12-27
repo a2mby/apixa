@@ -299,3 +299,34 @@ describe("presigned stream: maxResponseSize keeps its ValidationError", () => {
     }
   });
 });
+
+describe("a failed presigned response and the issues of its schema", () => {
+  it.each([false, "next"] as const)("quotes nothing of the body (edition %s)", async (edition) => {
+    const quoting = {
+      "~standard": {
+        version: 1 as const,
+        vendor: "test",
+        validate: (value: unknown) => ({ issues: [{ message: `got ${JSON.stringify(value)}` }] }),
+      },
+    };
+    const api = defineApi({
+      baseURL: "https://api.example.com",
+      ...(edition ? { edition } : {}),
+      transport: createFetchTransport(async () => Response.json({ signed: url }, { status: 403 })),
+      resources: {
+        files: {
+          path: "/files",
+          operations: {
+            get: { method: "GET", path: "/get", presigned: policy, schema: { error: quoting } },
+          },
+        },
+      },
+    });
+    const error = await api.files.get({ presigned: { url, method: "GET" } } as never).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+    expect(error).toMatchObject({ message: "Presigned request failed.", status: 403 });
+    expectNoSecrets("schema issues", error);
+  });
+});

@@ -1,3 +1,5 @@
+import { resourceIdentity } from "./keys.js";
+
 /**
  * Development-only diagnostics for integrations. A warning never changes behavior and never
  * throws: it prints once per cause with `console.warn`, and only where `process.env.NODE_ENV` exists
@@ -24,7 +26,7 @@ const owners = new Map<string, string>();
 
 /**
  * Warn when two different resources use one `queryKey`: they would share one cache entry and show
- * each other's data. A resource is identified by its name and path, so a client that is created
+ * each other's data. A resource is identified by its name and URL, so a client that is created
  * again (hot reload, a test) is still the same resource. Objects that are not Apixa resource clients
  * are ignored.
  */
@@ -34,16 +36,15 @@ export function checkQueryKeyOwner(
   scope?: readonly unknown[],
 ): void {
   if (!isDevelopment()) return;
-  const identity = (resource as { [key: symbol]: unknown })[Symbol.for("apixa.resource")] as
-    { name: string; path: string } | undefined;
+  const identity = resourceIdentity(resource);
   if (!identity) return;
   let root: string;
   try {
-    root = JSON.stringify([scope ?? [], queryKey]);
+    root = JSON.stringify([scope ?? [], identity.key, queryKey]);
   } catch {
     return;
   }
-  const id = `${identity.name} (${identity.path})`;
+  const id = `${identity.name} (${identity.base ?? ""}${identity.path})`;
   const owner = owners.get(root);
   if (owner === undefined) {
     if (owners.size < MAX_TRACKED_KEYS) owners.set(root, id);

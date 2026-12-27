@@ -34,6 +34,7 @@ Declarative HTTP operations take `path` and derive `kind` from `method` (`GET`, 
 
 `update: { method: "PATCH", path: "/settings" }` is still the builtin `update(id, body)`. Set `signature: "declared"` when
 only the name is shared: arguments, method, path and result then come from the definition, as in any custom operation.
+[`edition: "next"`](../migrations/edition-next.md) does this by itself when the path has no parameter for the id.
 
 ```ts
 import { defineApi } from "apixa";

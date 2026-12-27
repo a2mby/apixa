@@ -49,7 +49,7 @@ export function validateErrorSchemaOption(
     const entry = value[key];
     if (!isErrorStatusKey(key)) {
       throw new ConfigError(
-        `${where}.${key}: Unknown error status key. Use an exact status from 300 to 599 (404 or "404"), "3XX", "4XX", "5XX" or "default". Success statuses are declared with schema.response.`,
+        `${where}.${key}: Unknown error status key. Use an exact status from 300 to 599 (404 or "404"), "3XX", "4XX", "5XX" or "default"; successes use schema.response.`,
       );
     }
     if (entry !== false && !isStandardSchema(entry)) {

@@ -639,12 +639,12 @@ async function backends(corpus) {
       return { code: result.code ?? 1 };
     },
   };
-  // `ranges.json` uses status ranges; python-fastapi 7.28.0 writes `2XX` as a bare dictionary key and the module does not
-  // compile, the same limit as php-laravel. It is pinned as an EXPECTED failure and the command warns about it.
+  // `ranges.json` uses status ranges, which python-fastapi and php-laravel 7.28.0 cannot read: the command gives those
+  // two the first status of each range, and the code must then compile.
   const documents = [
     { document: corpus.find((f) => f.endsWith("users.json")) },
     { document: join(root, "docs/contracts/examples/store.apixa.json") },
-    { document: corpus.find((f) => f.endsWith("ranges.json")), fastapiFails: true },
+    { document: corpus.find((f) => f.endsWith("ranges.json")), ranges: true },
   ];
   // The Python generators also note that a map of undefined type becomes `typing.Any`; informational, allowed.
   const known = [
@@ -652,14 +652,14 @@ async function backends(corpus) {
     /ModelUtils - Failed to get the schema name: null/,
     /AbstractPythonCodegen - Codegen property is null \(e\.g\. map\/dict of undefined type\)\. Default to typing\.Any\./,
   ];
-  for (const { document, fastapiFails } of documents) {
+  for (const { document, ranges } of documents) {
     const data = readData(document);
     const operationIds = Object.values(data.paths)
       .flatMap((item) => Object.values(item))
       .map((op) => op?.operationId)
       .filter(Boolean);
     const normalize = (s) => s.replace(/[^a-z0-9]/gi, "").toLowerCase();
-    for (const backend of ["express", "fastapi"]) {
+    for (const backend of ranges ? ["express", "fastapi", "laravel"] : ["express", "fastapi"]) {
       const generator = node.BACKENDS[backend].generator;
       const label = `${basename(document)} -> -b ${backend}`;
       const dir = join(work, "backends", basename(document, ".json"));
@@ -679,10 +679,16 @@ async function backends(corpus) {
         io,
       );
       check(code === 0, `${label}: apixa generate exits 0`, logs.join("").slice(-600));
-      check(
-        logs.join("").includes(`${backend}: OpenAPI Generator marks ${generator} as beta`),
-        `${label}: the beta notice is printed`,
-      );
+      if (node.BACKENDS[backend].beta)
+        check(
+          logs.join("").includes(`${backend}: OpenAPI Generator marks ${generator} as beta`),
+          `${label}: the beta notice is printed`,
+        );
+      if (ranges && backend !== "express")
+        check(
+          logs.join("").includes("each status range as its first status"),
+          `${label}: the command says that ranges are narrowed for this backend`,
+        );
       const openapi = readFileSync(join(dir, "contract.openapi.json"), "utf8");
       check(!openapi.includes('"x-apixa"'), `${label}: the tool read a document without x-apixa`);
       const warnings = logs
@@ -695,7 +701,7 @@ async function backends(corpus) {
         warnings.join("\n"),
       );
       const out = join(dir, backend);
-      const extension = backend === "express" ? /\.js$/ : /\.py$/;
+      const extension = { express: /\.js$/, fastapi: /\.py$/, laravel: /\.php$/ }[backend];
       const sources = existsSync(out) ? readdirDeep(out).filter((f) => extension.test(f)) : [];
       check(sources.length > 0, `${label}: sources were written (${sources.length})`);
       const text = normalize(sources.map((f) => readFileSync(f, "utf8")).join("\n"));
@@ -712,23 +718,16 @@ async function backends(corpus) {
           `${label}: every JavaScript file passes node --check`,
           bad.map((f) => relative(work, f)).join("\n"),
         );
+      } else if (backend === "laravel") {
+        const bad = sources.filter((f) => run("php", ["-l", f]).code !== 0);
+        check(
+          bad.length === 0,
+          `${label}: every PHP file passes php -l`,
+          bad.map((f) => relative(work, f)).join("\n"),
+        );
       } else {
         const c = run(bin("python"), ["-m", "compileall", "-q", out]);
-        if (fastapiFails) {
-          if (c.code === 0)
-            fail(
-              `${label}: python-fastapi now handles status ranges. Turn this pin into an enforcing check`,
-            );
-          else {
-            check(
-              logs.join("").includes("python-fastapi 7.28.0 writes a status range"),
-              `${label}: the command warned about the status range before running the generator`,
-            );
-            ok(
-              `EXPECTED (generator limit): ${label}: a module written from a status range does not compile`,
-            );
-          }
-        } else check(c.code === 0, `${label}: the Python compiles`, c.all);
+        check(c.code === 0, `${label}: the Python compiles`, c.all);
       }
     }
   }
