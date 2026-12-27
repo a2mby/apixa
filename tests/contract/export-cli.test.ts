@@ -1,6 +1,6 @@
 import { defineApi } from "@apixa/core";
 import { loadModule, runExportCommand, type ExportCliIo } from "@apixa/contract/node";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -232,6 +232,30 @@ describe("loadModule", () => {
       expect((await loadModule(join(dir, "ok.mjs"))).default).toEqual({ answer: 42 });
       await expect(loadModule(join(dir, "broken.mjs"))).rejects.toThrow(
         /Install the project's dependencies/,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("resolves the relative imports TypeScript projects write", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "apixa-load-"));
+    try {
+      mkdirSync(join(dir, "models"));
+      writeFileSync(join(dir, "a.ts"), "export const a: number = 1;\n");
+      writeFileSync(join(dir, "b.ts"), "export const b: number = 2;\n");
+      writeFileSync(
+        join(dir, "models/index.ts"),
+        'import { a } from "../a";\nexport const c = a + 2;\n',
+      );
+      writeFileSync(
+        join(dir, "api.ts"),
+        'import { a } from "./a";\nimport { b } from "./b.js";\nimport { c } from "./models";\nexport default [a, b, c];\n',
+      );
+      writeFileSync(join(dir, "missing.ts"), 'import "./nope";\n');
+      expect((await loadModule(join(dir, "api.ts"))).default).toEqual([1, 2, 3]);
+      await expect(loadModule(join(dir, "missing.ts"))).rejects.toThrow(
+        /nope[\s\S]*Check the relative import/,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
