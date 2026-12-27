@@ -204,10 +204,12 @@ export function useResourceQuery<
   options: UseResourceQueryOptions<R, Selected>,
 ): RequireTanStackQuery<ResourceQueryResult<R, "getAll" & keyof R, Selected>>;
 export function useResourceQuery(resource: object, options: RuntimeOptions): unknown {
-  const state = useResourceQueryState(resource, options);
-  return state.observed
-    ? composeResult(state.native, { ...state.flat, ...state.helpers, query: state.native })
-    : composeResult(undefined, { ...state.flat, ...state.helpers });
+  const { native, observed, flat, helpers } = useResourceQueryState(resource, options);
+  return composeResult(observed ? native : undefined, {
+    ...flat,
+    ...helpers,
+    ...(observed ? { query: native } : {}),
+  });
 }
 
 export type RuntimeOptions = {
@@ -304,8 +306,7 @@ function readSurface(
   const calls = controller as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   const operations: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
   for (const [name, info] of describeOperations(resource))
-    if (info.kind === "read")
-      operations[name] = (...args) => calls.fetchOperation!(client, name, ...args);
+    if (info.kind === "read") operations[name] = calls.fetchOperation!.bind(null, client, name);
   const { prefetch, cache, cancel } = createQueryHelpers(
     resource,
     client,
@@ -318,11 +319,9 @@ function readSurface(
     cancel,
     keys: controller.keys,
     controller,
-    invalidate: (filters?: InvalidateQueryFilters) => controller.invalidate(client, filters),
-    invalidateLists: (filters?: InvalidateQueryFilters) =>
-      controller.invalidateLists(client, filters),
-    invalidateDetail: (id: unknown, filters?: InvalidateQueryFilters) =>
-      calls.invalidateDetail!(client, id, filters),
+    invalidate: calls.invalidate!.bind(null, client),
+    invalidateLists: calls.invalidateLists!.bind(null, client),
+    invalidateDetail: calls.invalidateDetail!.bind(null, client),
     operations: Object.freeze(operations),
   };
   const flat: Record<string, unknown> = {};

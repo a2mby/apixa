@@ -221,33 +221,26 @@ export function buildResourceQueryOptions(
   checkQueryKeyOwner(resource, queryKey, scope);
   const keys = createResourceKeys({ queryKey, scope, sensitive, resource });
   const identity = keyParts ?? normalizeIdentity(staticArgs ?? [], info);
-  let generatedKey: QueryKey;
-  if (operation === "getAll") {
-    const listQuery =
-      query !== undefined && params === undefined
-        ? (preparedQuery ?? query)
-        : listQueryOf(identity, info);
-    generatedKey =
-      keyParts !== undefined
-        ? keys.list(keyParts)
-        : identity.length === 0
-          ? keys.list()
-          : listQuery !== undefined
-            ? keys.list(listQuery)
-            : keys.list(identity);
-  } else if (isDetail) {
-    generatedKey = keys.detail(identity[0], identity.slice(1));
-  } else {
-    generatedKey = keys.operation(operation, identity);
-  }
+  const listQuery =
+    query !== undefined && params === undefined
+      ? (preparedQuery ?? query)
+      : listQueryOf(identity, info);
+  const generatedKey =
+    operation === "getAll"
+      ? keys.list(
+          keyParts ??
+            (listQuery !== undefined ? listQuery : identity.length > 0 ? identity : undefined),
+        )
+      : isDetail
+        ? keys.detail(identity[0], identity.slice(1))
+        : keys.operation(operation, identity);
 
   const missingDetailId =
     isDetail && typeof args !== "function" && missingIdentifier(staticArgs?.[0]);
-  const enabled = missingDetailId ? false : nativeOptions.enabled;
 
   return queryOptions({
     ...nativeOptions,
-    enabled,
+    enabled: missingDetailId ? false : nativeOptions.enabled,
     queryKey: generatedKey,
     queryFn: (context) => {
       const callArgs = typeof args === "function" ? args(context) : (staticArgs ?? []);
@@ -437,6 +430,24 @@ const kindOf = (value: object, names: readonly string[]) =>
     return typeof type === "function" && value instanceof type;
   });
 
+/** The first answer of `test` for `value` or anything inside it (bounded, cycle-safe). */
+function findInside<T>(value: unknown, test: (value: unknown) => T | undefined): T | undefined {
+  const seen = new Set<unknown>();
+  const walk = (current: unknown, depth: number): T | undefined => {
+    const found = test(current);
+    if (found !== undefined) return found;
+    if (current === null || typeof current !== "object" || isTypedArray(current)) return undefined;
+    if (depth > IDENTITY_WALK_DEPTH || seen.has(current)) return undefined;
+    seen.add(current);
+    for (const child of Object.values(current)) {
+      const inner = walk(child, depth + 1);
+      if (inner !== undefined) return inner;
+    }
+    return undefined;
+  };
+  return walk(value, 0);
+}
+
 /** A typed array holds only numbers: nothing to find inside, so the walk does not visit each one. */
 const isTypedArray = (value: object) => ArrayBuffer.isView(value) && !(value instanceof DataView);
 
@@ -448,22 +459,13 @@ const isTypedArray = (value: object) => ArrayBuffer.isView(value) && !(value ins
  * (hashed by content) are unchanged.
  */
 function assertNoBinaryIdentity(identity: readonly unknown[]): void {
-  const seen = new Set<object>();
-  const walk = (value: unknown, depth: number): [string, boolean] | undefined => {
+  const found = findInside(identity, (value) => {
     if (value === null || typeof value !== "object") return undefined;
     const binary = kindOf(value, BINARY_KINDS);
-    if (binary) return [binary === "Blob" ? "Blob/File" : binary, true];
+    if (binary) return [binary === "Blob" ? "Blob/File" : binary, true] as const;
     const opaque = kindOf(value, OPAQUE_KINDS);
-    if (opaque) return [opaque, false];
-    if (isTypedArray(value) || depth > IDENTITY_WALK_DEPTH || seen.has(value)) return undefined;
-    seen.add(value);
-    for (const child of Array.isArray(value) ? value : Object.values(value)) {
-      const found = walk(child, depth + 1);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  const found = walk(identity, 0);
+    return opaque ? ([opaque, false] as const) : undefined;
+  });
   if (!found) return;
   const [name, binary] = found;
   throw new Error(
@@ -513,7 +515,7 @@ export function normalizeIdentity(values: readonly unknown[], info: OperationInf
  */
 function guardKeyParts(keyParts: QueryKey, signedUrl?: string): void {
   assertNoBinaryIdentity(keyParts);
-  if (signedUrl !== undefined && containsExactString(keyParts, signedUrl)) {
+  if (signedUrl !== undefined && findInside(keyParts, (part) => part === signedUrl || undefined)) {
     throw new Error("Presigned queries require explicit keyParts without signed URLs.");
   }
 }
@@ -530,21 +532,6 @@ function presignedUrlIn(
   return presigned.url;
 }
 
-function containsExactString(value: unknown, target: string): boolean {
-  const seen = new Set<object>();
-  const walk = (current: unknown, depth: number): boolean => {
-    if (typeof current === "string") return current === target;
-    if (current === null || typeof current !== "object") return false;
-    if (depth > IDENTITY_WALK_DEPTH || seen.has(current)) return false;
-    seen.add(current);
-    for (const child of Array.isArray(current) ? current : Object.values(current)) {
-      if (walk(child, depth + 1)) return true;
-    }
-    return false;
-  };
-  return walk(value, 0);
-}
-
 /** `getAll({ query })` with nothing else keeps the compatible `[..., "list", query]` key. */
 function listQueryOf(identity: readonly unknown[], info: OperationInfo): unknown {
   if (info.optionsIndex !== 0 || identity.length !== 1) return undefined;
@@ -554,15 +541,13 @@ function listQueryOf(identity: readonly unknown[], info: OperationInfo): unknown
   return keys.length === 1 && keys[0] === "query" ? options.query : undefined;
 }
 
+const isBlank = (value: unknown) => value === undefined || value === null || value === "";
+
 function missingIdentifier(value: unknown): boolean {
-  if (value === undefined || value === null || value === "") return true;
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const parts = Object.values(value);
-    return (
-      parts.length === 0 || parts.some((part) => part === undefined || part === null || part === "")
-    );
-  }
-  return false;
+  if (isBlank(value)) return true;
+  if (typeof value !== "object" || Array.isArray(value)) return false;
+  const parts = Object.values(value as object);
+  return parts.length === 0 || parts.some(isBlank);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -716,16 +701,14 @@ export function buildResourceInfiniteQueryOptions(
   }
   const { run, info } = readOperation(resource, operation);
   if (infinite.query !== undefined && info.optionsIndex !== 0) {
-    if (info.optionsIndex === null && operation !== "getAll") {
-      throw new Error(
-        `infinite.query needs Core's RequestOptions slot; ${operation} has a signature Core does not own — use infinite.args.`,
-      );
-    }
-    if (info.optionsIndex !== null) {
+    if (info.optionsIndex !== null)
       throw new Error(
         `infinite.query only applies when RequestOptions is the first argument of ${operation}; use infinite.args.`,
       );
-    }
+    if (operation !== "getAll")
+      throw new Error(
+        `infinite.query needs Core's RequestOptions slot; ${operation} has a signature Core does not own — use infinite.args.`,
+      );
   }
   // Page arguments are a function. Do not call them just to look for a signed URL.
   if (keyParts !== undefined) guardKeyParts(keyParts);
@@ -743,20 +726,15 @@ export function buildResourceInfiniteQueryOptions(
     ...(maxPages === undefined ? {} : { maxPages }),
     queryFn: (context: QueryFunctionContext<QueryKey, unknown>) => {
       const pageParam = context.pageParam;
-      let callArgs: unknown[];
-      if (pageArgs) {
-        callArgs = [...pageArgs(pageParam, context)];
-      } else {
-        const query = pageQuery?.(pageParam);
-        const extra: Record<string, unknown> = { signal: context.signal };
-        if (query !== undefined) extra.query = query;
-        callArgs =
-          info.optionsIndex === null
-            ? query === undefined
-              ? []
-              : [{ query }]
-            : withOptions([], info, extra);
-      }
+      const query = pageQuery?.(pageParam);
+      const page = query === undefined ? {} : { query };
+      const callArgs = pageArgs
+        ? [...pageArgs(pageParam, context)]
+        : info.optionsIndex !== null
+          ? withOptions([], info, { signal: context.signal, ...page })
+          : query === undefined
+            ? []
+            : [page];
       assertNoFullResponse(callArgs, info);
       return callRead(run, resource, info, callArgs, context);
     },
