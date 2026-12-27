@@ -1,14 +1,14 @@
 {
   "apixa: defineApi with one resource": {
-    "gzipBytes": 59900
+    "gzipBytes": 57900
   },
   "apixa/lite: defineApi with one resource": {
-    "gzipBytes": 43000
+    "gzipBytes": 41000
   },
   "apixa: one error guard": {
     "gzipBytes": 1200
   },
   "apixa/react: provider and one query": {
-    "gzipBytes": 65600
+    "gzipBytes": 63300
   }
 }
