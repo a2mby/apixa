@@ -29,7 +29,7 @@ export async function run() {
     }),
   }).user_accounts;
   const failure = (promise) => promise.then(() => "resolved", (e) =>
-    e instanceof SchemaValidationError ? e.phase : e instanceof HttpError ? "http " + e.status : String(e));
+    e instanceof SchemaValidationError ? e.phase : e instanceof HttpError ? "http " + e.status + (e.bodyIssues ? " with issues" : "") : String(e));
   out.valid = await client(account).getById(7);
   out.list = await client([account]).getAll({ query: { status: ["open", "late"], "page-size": 5 } });
   out.response = await failure(client({ ...account, tier: "gold" }).getById(7));
@@ -54,7 +54,7 @@ export function expectContract(out, label) {
       list: [account],
       response: "response",
       declaredError: "http 409",
-      wrongError: "error",
+      wrongError: "http 409 with issues",
       undeclaredError: "http 500",
       query: "query",
       body: "body",
