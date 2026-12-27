@@ -37,11 +37,20 @@ export interface ShorthandOperationSchema {
   query?: SchemaDeclaration | "infer";
   item?: SchemaDeclaration;
   response?: SchemaDeclaration;
-  error?: SchemaDeclaration | false;
+  error?: SchemaDeclaration | Readonly<Record<string, SchemaDeclaration | false>> | false;
   entity?: false;
 }
 
-type ResolveError<E> = [E] extends [false] ? false : ResolveShape<E>;
+/** The keys of a status table (`{ 404: NotFound, default: Problem }`), which a shape is not. */
+type StatusKey = number | `${number}` | "3XX" | "4XX" | "5XX" | "default";
+
+type ResolveError<E> = [E] extends [false]
+  ? false
+  : E extends StandardSchemaV1
+    ? E
+    : keyof E extends StatusKey
+      ? { -readonly [K in keyof E]: E[K] extends false ? false : ResolveShape<E[K]> }
+      : ResolveShape<E>;
 
 type ResolveValue<V> = V extends z.ZodType ? V : V extends SchemaShape ? ResolveShape<V> : never;
 
@@ -72,7 +81,7 @@ type ResolveOperations<Ops> = Ops extends string | readonly unknown[]
 
 type ResolveResourceSchema<S> = S extends object
   ? {
-      -readonly [K in keyof S]: K extends "input" | "response"
+      -readonly [K in keyof S]: K extends "input" | "entity" | "response"
         ? ResolveShape<S[K]>
         : K extends "error"
           ? ResolveError<S[K]>
@@ -129,14 +138,23 @@ function resolveDeclaration(value: unknown, where: string): unknown {
   return value; // Core reports invalid values with the offending option named.
 }
 
+/** `schema.error` is one declaration, or a table of them by status, where `false` is an entry of its own. */
+function resolveError(value: unknown, where: string): unknown {
+  if (isStandardSchema(value) || !isPlainObject(value)) return value;
+  const keys = Object.keys(value);
+  if (keys.length === 0 || !keys.every((key) => /^(\d{3}|[345]XX|default)$/.test(key)))
+    return resolveDeclaration(value, where);
+  return Object.fromEntries(
+    keys.map((key) => [key, resolveDeclaration(value[key], `${where}.${key}`)]),
+  );
+}
+
 function resolveOperation(value: unknown, where: string): unknown {
   if (!isPlainObject(value) || !isPlainObject(value.schema)) return value;
   const schema: Record<string, unknown> = { ...value.schema };
-  for (const key of ["body", "query", "item", "response", "error"] as const) {
-    if (schema[key] !== undefined && schema[key] !== false) {
-      schema[key] = resolveDeclaration(schema[key], `${where}.schema.${key}`);
-    }
-  }
+  for (const key of ["body", "query", "item", "response"] as const)
+    if (key in schema) schema[key] = resolveDeclaration(schema[key], `${where}.schema.${key}`);
+  if ("error" in schema) schema.error = resolveError(schema.error, `${where}.schema.error`);
   return { ...value, schema };
 }
 
@@ -145,11 +163,9 @@ function resolveResource(value: unknown, where: string): unknown {
   let next = value;
   if (isPlainObject(value.schema)) {
     const schema: Record<string, unknown> = { ...value.schema };
-    for (const key of ["input", "response", "error"] as const) {
-      if (schema[key] !== undefined && schema[key] !== false) {
-        schema[key] = resolveDeclaration(schema[key], `${where}.schema.${key}`);
-      }
-    }
+    for (const key of ["input", "entity", "response"] as const)
+      if (key in schema) schema[key] = resolveDeclaration(schema[key], `${where}.schema.${key}`);
+    if ("error" in schema) schema.error = resolveError(schema.error, `${where}.schema.error`);
     next = { ...next, schema };
   }
   if (!isPlainObject(value.operations)) return next;
@@ -169,7 +185,7 @@ function resolveConfig(config: unknown): unknown {
   }
   const { schema } = config;
   if (!isPlainObject(schema) || schema.error === undefined) return { ...config, resources };
-  const error = resolveDeclaration(schema.error, "defineApi config.schema.error");
+  const error = resolveError(schema.error, "defineApi config.schema.error");
   return { ...config, resources, schema: { ...schema, error } };
 }
 
