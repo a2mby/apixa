@@ -91,6 +91,17 @@ Middleware can be set on the API, on a resource, and on an operation. It runs fr
 
 `middleware` and `settings.middleware` at the same scope would set the same option twice, so that is a compile-time and construction error. Pick one per scope.
 
+## A hook that replaces the body
+
+`onRequest` may return a request with another `body`. Apixa checks what the hooks leave behind, once, after the last one, and before the transport:
+
+| Body after the hooks | `schema.body`         | `schema.input`                                                             |
+| -------------------- | --------------------- | -------------------------------------------------------------------------- |
+| Unchanged            | Checked once, earlier | Checked once, earlier                                                      |
+| Replaced             | Checked again         | Checked again only with [`edition: "next"`](../migrations/edition-next.md) |
+
+An invalid body is a `SchemaValidationError` and nothing is sent. The second check reads a body that the schema already transformed, so a schema that transforms must accept its own output. `z.coerce.number()` does. `z.string().transform(Number)` does not, because the second check gets a number.
+
 ## Mocked resources
 
 A mocked resource (`mock: …`) runs `onRequest`, `onResponse` and `onError` with `request.mocked === true`. It sends no HTTP request, so `onAttempt` and `onAttemptResponse` never run for it. Write hooks that must behave the same live and mocked against the three logical hooks.

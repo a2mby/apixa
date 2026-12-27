@@ -74,6 +74,7 @@ in JSON and YAML. Nothing is a dependency of the repository.
 | `openapi-typescript` (the repository's own)                        | a document with vendor extensions and each dialect identifier                                                                                                                                                                                                                       |
 | OpenAPI Generator 7.28.0, through Apixa's `external` command       | a Python client, a PHP client and a PHP Laravel server from an exported document and the store example: the code compiles or imports, `php -l` passes, every `operationId` is present                                                                                               |
 | OpenAPI Generator 7.28.0, through `apixa generate -b` (v3.7.0)     | an Express and a FastAPI server (both beta) from exported documents and the store example: the beta notice is printed, the tool reads no `x-apixa`, `node --check` and `python -m compileall` pass, every `operationId` is present, and the command's default pin equals the gate's |
+| The generated Express and FastAPI servers, running                 | one unchanged Apixa client, with only the steps `apixa generate -b` prints: list, create, read, update, delete and a `404`, and the server refuses three invalid bodies and an invalid query                                                                                        |
 
 What the gate found, and what it does not yet pass:
 

@@ -212,6 +212,7 @@ specification resolves or approximates them.**
 - **Q-7.** Whether request-side validators should ever use `allErrors` (it is off everywhere today).
 - **Q-8.** The shape of a possible `x-apixa` file-field extension for multipart.
 - **Q-9.** Whether the Core prerequisites in decision 10 become Core changes, and in which milestone.
-- **Q-10.** When to revisit OpenAPI 3.2 and which of its constructs Apixa wants.
+- **Q-10.** When to revisit OpenAPI 3.2 and which of its constructs Apixa wants. **Answered by the owner (#235, 2026-12-27):** v4 stays on
+  OpenAPI 3.1, without support for both.
 - **Q-11.** The replacement for `openapi-typescript` if the exit criterion is not met.
 - **Q-12.** How much OpenAPI interoperability ships, and when.

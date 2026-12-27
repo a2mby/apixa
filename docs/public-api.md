@@ -29,7 +29,12 @@ an OpenAPI 3.1 document: `openapi.json` next to the file by default, `-o <path>`
 line and diagnostics go to stderr). `--format yaml`, or a `.yaml` name, needs the optional peer `yaml`. Exit codes: 0 done,
 1 the file or the export has an error, 2 the command line is wrong. Run the `apixa` the file imports (`npx apixa` inside the
 project): the command reads the client through its own copy of Core, so a global install beside a local one cannot
-recognise the client. Node's type stripping needs relative imports with their `.ts` extension and no enums or namespaces.
+recognise the client. Relative imports may leave out the `.ts` extension or write `.js` (Node 22.15 or later). Node's type
+stripping accepts no enums, namespaces or parameter properties.
+
+A Zod schema with `.meta({ id: "Author" })`, and one that refers to itself, becomes a component of the document. When the request
+and the response view of one differ, the request view is `AuthorRequest`. `z.iso.datetime()` accepts only a time that ends in `Z`,
+and Python and PHP write `+00:00`. Use `z.iso.datetime({ offset: true })` for such a backend.
 
 What the command cannot know, it does not invent. A definition has no title or version, no licence, no security scheme
 and no operation summaries, so without an overlay the document carries the placeholders `API` and `0.0.0` (a warning says
@@ -117,10 +122,22 @@ body is kept for the first status only. It lists what it changed; the contract a
 To choose the statuses, give them in the export overlay:
 `"operations": { "users.create": { "status": "201" } }`.
 
+**What a generated server needs before it runs.** The code parses, but the generators' own defects keep it from following the
+contract. The command prints these steps after it writes the files; Apixa does not edit another tool's output.
+
+| `-b`      | Do this first                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `express` | `npm install express-openapi-validator@5`, because version 4 reads only OpenAPI 3.0. In `controllers/Controller.js` write `if (request.openapi.schema.requestBody)`, without `!== null`                                                          |
+| `fastapi` | Start it with `uvicorn openapi_server.main:app --loop asyncio`. Return `JSONResponse(jsonable_encoder(model.to_dict()))`, because a returned model sends an absent optional field as `null`                                                      |
+| `laravel` | Remove `(renameWith: Cases::snake_case)` from the files in `Model`, because it sends `createdAt` as `created_at`. Read an enum query parameter from `$request->query()`. Validate the body yourself, because an invalid one is answered with 500 |
+
+For FastAPI the command also leaves the pattern off a date, because the generated model applies it to the parsed date and fails.
+
 The generator version is pinned to 7.28.0 and set with `openapi-generator-cli version-manager set` before every run;
 `--generator-version x.y.z` overrides it for one run (an exact version only). `-b django` and any other name exit 2 with the
 supported list: OpenAPI Generator has no Django server generator. The interoperability gate G-4 generates and checks the
-Express and FastAPI projects (`node --check`, `python -m compileall`) beside the Laravel one.
+Express and FastAPI projects (`node --check`, `python -m compileall`) beside the Laravel one. It then starts the Express and the
+FastAPI server with the steps above and calls both with one unchanged Apixa client. Laravel is checked for syntax only.
 
 Setting the pin makes OpenAPI Generator's npm wrapper write `openapitools.json` in the current directory; commit it or
 ignore it. `-b` starts `openapi-generator-cli` directly, without a shell, so on Windows, where npm installs it as a `.cmd`
@@ -192,7 +209,7 @@ const defineApi = withPlugins(mock, strapi);
 
 An option whose plugin is missing is a `ConfigError` that names the plugin, when the client is built. `apixa/plugins/transfers`
 holds the `transfer` option and the file rules (`fileLimits`, and limits in `fileFields`). The `laravel` preset needs `apixa`.
-Measured with one `getAll`, minified and gzipped: 41.2 KB for `apixa/lite` and 57.9 KB for `apixa`. Both share one set of
+Measured with one `getAll`, minified and gzipped: 39.7 KB for `apixa/lite` and 55.9 KB for `apixa`. Both share one set of
 classes, so `instanceof HttpError` works across them.
 
 ## Entry points

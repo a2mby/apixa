@@ -97,6 +97,10 @@ amends to, once approved. ADR 009 itself is not edited here (its open-question l
 - **D-3.** Should response and error validators ever be allowed `allErrors` (proposed: never, in 1.x)?
 - **D-4.** What lower cap should the generated adapter use (proposed: 20, to match `MAX_VIOLATIONS`)?
 
+State of the code on 2026-12-27: Core reports every issue its validator returns and prints at most 20. Generated validators
+always stop at the first issue, so the cap of 100 in the generated adapter has no effect today. None of the four blocks v4:
+each proposal keeps what the code does now, and D-2 can be added later without a breaking change.
+
 ## Stage 2 (after approval)
 
 If D-1 is "no Core change": none for Core. The work moves to the import milestone (WP-5): the `allErrors` generation setting,

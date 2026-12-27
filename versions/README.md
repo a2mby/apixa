@@ -20,7 +20,9 @@ Each folder under `versions/` freezes the coding contract for one milestone.
 
 ## Current
 
-**[v3.10.0](./v3.10.0/)** — ADR 014 R3 (`edition: "next"`), a review of R2, contract views and an audit of the packages; implemented in one pull request; owner approval pending; not released. The number is the next free one, not a release decision.
+**[v4.0.0](./v4.0.0/)** — in development: an audit of v3.10.0, the original size budgets, exports of real definitions, generated servers that run, and the evidence for the open decisions; owner approval pending; not released. The folder records the work toward v4 and bumps no version.
+
+Previous: [v3.10.0](./v3.10.0/) — ADR 014 R3 (`edition: "next"`), a review of R2, contract views and an audit of the packages; implemented in one pull request; merged; not released. The number is the next free one, not a release decision.
 
 Previous: [v3.9.0](./v3.9.0/) — ADR 014 R2: all Tier 2 options (auth refresh, retry safety, read-only `POST`, response limits, identity and sensitive queries, schemas and wire formats), `apixa/lite` with plugins, `apixa/contract` and `apixa doctor`; implemented in one pull request; merged; owner approval pending; not released, and no npm release before v4 is implemented and audited (owner).
 
@@ -49,7 +51,8 @@ an unchecked frozen box is not inferred as passed.
 
 | Version | Status                                                                                                          | Topic                                                     |
 | ------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| v3.10.0 | All batches implemented in one pull request; owner approval pending; not released                               | ADR 014 R3, contract views and an audit before v4         |
+| v4.0.0  | In development, in one pull request; owner approval pending; not released                                       | Audit, size, contract exports and generated servers       |
+| v3.10.0 | Merged; not released                                                                                            | ADR 014 R3, contract views and an audit before v4         |
 | v3.9.0  | Merged; owner approval pending; not released                                                                    | ADR 014 R2: additive options, lite entry, doctor          |
 | v3.8.0  | All six steps implemented in one pull request; G-1 to G-6 met; owner approval recorded 2026-12-24; not released | Contract correctness and production readiness             |
 | v3.7.0  | All five steps implemented in one pull request; G-5 met; not released                                           | Public `validate` and `generate`, backend generators, G-5 |
