@@ -1,6 +1,6 @@
-import { AbortError, MockError, fileValidationError } from "../errors/index.js";
-import { abortable } from "./abort.js";
-import { containsBinary } from "../http/multipart.js";
+import { MockError, fileValidationError } from "../errors/index.js";
+import { abortable, throwIfAborted } from "../utils/abort.js";
+import { containsBinary, isBlob } from "../http/multipart.js";
 import { validateRequestFiles, type ResolvedFileRules } from "../validation/index.js";
 import {
   MockFileStorage,
@@ -21,8 +21,6 @@ function track(store: MockStore, stage: MockFileStorage): void {
   stages.add(stage);
   activeStages.set(store, stages);
 }
-const isBlob = (value: unknown): value is Blob =>
-  typeof Blob !== "undefined" && value instanceof Blob;
 const refsIn = (rows: readonly Row[], fields: readonly string[]) =>
   rows.flatMap((row) =>
     fields.flatMap((field) => {
@@ -205,12 +203,12 @@ export async function runManagedMock<T>(
   return abortable(
     store.ready(signal).then(() =>
       store.exclusive(async () => {
-        if (signal.aborted) throw signal.reason ?? new AbortError();
+        throwIfAborted(signal);
         if (generation !== store.generation) throw fail("Mock state was reset before execution.");
         if (readOnly) {
           const result = await work(store, files);
           const prepared = await prepare(result);
-          if (signal.aborted) throw signal.reason ?? new AbortError();
+          throwIfAborted(signal);
           if (generation !== store.generation)
             throw fail("Mock state was reset before completion.");
           return prepared;
@@ -220,7 +218,7 @@ export async function runManagedMock<T>(
         track(store, staged);
         try {
           const result = await abortable(work(draft, staged), signal);
-          if (signal.aborted) throw signal.reason ?? new AbortError();
+          throwIfAborted(signal);
           // Only changed rows can contain new binary values; no byte copies on ordinary reads.
           const changed = new Map<string, Row>();
           for (const row of draft.select()) {
@@ -272,7 +270,7 @@ export async function runManagedMock<T>(
             ...result,
             data: changed.size ? rewrite(result.data) : result.data,
           });
-          if (signal.aborted) throw signal.reason ?? new AbortError();
+          throwIfAborted(signal);
           if (generation !== store.generation) throw fail("Mock state was reset before commit.");
           commitFiles(staged, resource, refsIn(draft.select(), fields));
           store.adopt(draft);

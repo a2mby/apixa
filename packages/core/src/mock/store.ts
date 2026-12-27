@@ -1,5 +1,5 @@
 import { AbortError, MockError } from "../errors/index.js";
-import { abortable } from "./abort.js";
+import { abortable } from "../utils/abort.js";
 import { isRawBody } from "../http/multipart.js";
 import { clone } from "./clone.js";
 import { validateRecords, type MockSource, type Row } from "./source.js";
@@ -527,14 +527,18 @@ export class MockStore {
     return result;
   }
 
-  update(id: unknown, body: unknown): Row {
-    const changes = this.input(body, "update() input");
-    const current = this.find(id);
+  /** The whole record becomes `changes`, under the id it has. */
+  private overwrite(current: Row, changes: Row): Row {
     this.assertSameId(changes, current);
     const { [this.idKey]: _ignored, ...fields } = changes;
     return clone(
       this.replaceRow(current, { [this.idKey]: current[this.idKey], ...withoutUndefined(fields) }),
     );
+  }
+
+  update(id: unknown, body: unknown): Row {
+    const changes = this.input(body, "update() input");
+    return this.overwrite(this.find(id), changes);
   }
 
   patch(id: unknown, body: unknown): Row {
@@ -553,16 +557,7 @@ export class MockStore {
     const key = this.key(id);
     const changes = this.input(body, "upsert() input");
     const current = this.index.get(key);
-    if (current) {
-      this.assertSameId(changes, current);
-      const { [this.idKey]: _ignored, ...fields } = changes;
-      return clone(
-        this.replaceRow(current, {
-          [this.idKey]: current[this.idKey],
-          ...withoutUndefined(fields),
-        }),
-      );
-    }
+    if (current) return this.overwrite(current, changes);
     if (changes[this.idKey] !== undefined && String(changes[this.idKey]) !== key) {
       throw this.fail("MOCK_INVALID_INPUT", `body ${this.idKey} does not match "${key}"`);
     }

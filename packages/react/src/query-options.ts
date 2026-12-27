@@ -151,12 +151,27 @@ export function createResourceQueryOptions(
   return buildResourceQueryOptions(resource, options);
 }
 
+function requireQueryKey(queryKey: unknown): void {
+  if (!Array.isArray(queryKey) || queryKey.length === 0)
+    throw new Error("Resource query requires a non-empty queryKey.");
+}
+
+/** The named operation of a resource; it must be a read. */
+function readOperation(resource: object, operation: string) {
+  const run = (resource as Record<string, unknown>)[operation];
+  if (typeof run !== "function") throw new Error(`Resource has no ${operation} operation.`);
+  const info = describeOperations(resource).get(operation)!;
+  if (info.kind !== "read")
+    throw new Error(`Operation ${operation} is not a read; declare readOnly: true in Core.`);
+  return { run, info };
+}
+
 /** Shared runtime engine; public callers use the typed createResourceQueryOptions overloads. */
 export function buildResourceQueryOptions(
   resource: object,
   options: RuntimeQueryOptions,
 ): GeneratedQueryOptions<unknown> {
-  if (Object.prototype.hasOwnProperty.call(options, "readOperations")) {
+  if (Object.hasOwn(options, "readOperations")) {
     throw new Error("readOperations was removed; declare readOnly: true on the Core operation.");
   }
   const {
@@ -170,17 +185,8 @@ export function buildResourceQueryOptions(
     sensitive,
     ...nativeOptions
   } = options;
-  if (!Array.isArray(queryKey) || queryKey.length === 0) {
-    throw new Error("Resource query requires a non-empty queryKey.");
-  }
-  const run = (resource as Record<string, unknown>)[operation];
-  if (typeof run !== "function") {
-    throw new Error(`Resource has no ${operation} operation.`);
-  }
-  const info = describeOperations(resource).get(operation)!;
-  if (info.kind !== "read") {
-    throw new Error(`Operation ${operation} is not a read; declare readOnly: true in Core.`);
-  }
+  requireQueryKey(queryKey);
+  const { run, info } = readOperation(resource, operation);
   // `signature: "declared"` keeps the name only: such a `getById` has no identifier argument.
   const isDetail = operation === "getById" && info.builtin;
   if (typeof args === "function" && keyParts === undefined) {
@@ -687,7 +693,7 @@ export function buildResourceInfiniteQueryOptions(
     ...nativeOptions
   } = options;
   for (const removed of ["args", "query", "params"] as const) {
-    if (Object.prototype.hasOwnProperty.call(options, removed)) {
+    if (Object.hasOwn(options, removed)) {
       throw new Error(
         removed === "params"
           ? "Infinite queries take params inside infinite: { args: (pageParam) => [{ params, query }] }."
@@ -695,13 +701,11 @@ export function buildResourceInfiniteQueryOptions(
       );
     }
   }
-  if (!Array.isArray(queryKey) || queryKey.length === 0) {
-    throw new Error("Resource query requires a non-empty queryKey.");
-  }
+  requireQueryKey(queryKey);
   if (!infinite || typeof infinite !== "object") {
     throw new Error("Infinite resource query requires an infinite config.");
   }
-  if (!Object.prototype.hasOwnProperty.call(infinite, "initialPageParam")) {
+  if (!Object.hasOwn(infinite, "initialPageParam")) {
     throw new Error("infinite.initialPageParam is required (use null or 0 for the first page).");
   }
   if (typeof infinite.getNextPageParam !== "function") {
@@ -710,12 +714,7 @@ export function buildResourceInfiniteQueryOptions(
   if (infinite.query !== undefined && infinite.args !== undefined) {
     throw new Error("Use either infinite.query or infinite.args; combining them is ambiguous.");
   }
-  const run = (resource as Record<string, unknown>)[operation];
-  if (typeof run !== "function") throw new Error(`Resource has no ${operation} operation.`);
-  const info = describeOperations(resource).get(operation)!;
-  if (info.kind !== "read") {
-    throw new Error(`Operation ${operation} is not a read; declare readOnly: true in Core.`);
-  }
+  const { run, info } = readOperation(resource, operation);
   if (infinite.query !== undefined && info.optionsIndex !== 0) {
     if (info.optionsIndex === null && operation !== "getAll") {
       throw new Error(

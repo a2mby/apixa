@@ -1,5 +1,6 @@
 import { ConfigError } from "../errors/index.js";
 import type { StandardSchemaV1 } from "../types/standard-schema.js";
+import { isPlainObject } from "../utils/object.js";
 import { isStandardSchema } from "./validate.js";
 
 /**
@@ -10,13 +11,6 @@ export type ErrorSchemaTable = ReadonlyMap<string, StandardSchemaV1 | false>;
 
 const RANGE_KEYS = new Set(["3XX", "4XX", "5XX"]);
 const EXACT_STATUS = /^[1-5]\d\d$/;
-
-/** Does an error schema value look like a status map rather than a validator or `false`? */
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
 
 /**
  * Static shape check for `schema.error` on a resource (`allowFalse: false`) or an operation.
@@ -34,7 +28,7 @@ export function validateErrorSchemaOption(
     );
   }
   if (isStandardSchema(value)) return;
-  if (!isPlainRecord(value)) {
+  if (!isPlainObject(value)) {
     throw new ConfigError(
       `${where}: Expected a Standard Schema V1-compatible validator${allowFalse ? ", false" : ""} or a status map such as { 404: NotFound, default: Problem }.`,
     );
@@ -68,7 +62,7 @@ function isErrorStatusKey(key: string): boolean {
 /** Normalizes a validated `schema.error` value (validator or map) to a table. */
 export function toErrorSchemaTable(value: unknown): ErrorSchemaTable | undefined {
   if (isStandardSchema(value)) return new Map([["default", value]]);
-  if (!isPlainRecord(value)) return undefined;
+  if (!isPlainObject(value)) return undefined;
   const table = new Map<string, StandardSchemaV1 | false>();
   for (const key of Object.keys(value)) {
     const entry = value[key];

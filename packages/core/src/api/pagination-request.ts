@@ -4,7 +4,7 @@ import type {
   PaginationStrategy,
 } from "../types/definition.js";
 import type { ResolvedPagination } from "./pagination.js";
-import { UNSAFE_NAMES } from "../utils/object.js";
+import { isPlainObject, UNSAFE_NAMES } from "../utils/object.js";
 
 type Row = Record<string, unknown>;
 type Fail = (message: string) => never;
@@ -32,12 +32,6 @@ export function controlQueryKeys(
 }
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/;
-
-function isPlain(value: unknown): value is Row {
-  if (value === null || typeof value !== "object") return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
 
 /** Null-prototype copy: writes by arbitrary wire names can never reach `Object.prototype`. */
 function safeAssign(target: Row, key: string, value: unknown): void {
@@ -185,7 +179,7 @@ export function buildLivePaginationRequest(
       { ...logical },
       { method: ctx.method, query: { ...rest }, body: ctx.body },
     );
-    if (!isPlain(returned))
+    if (!isPlainObject(returned))
       fail("pagination `buildRequest` must return { query?, body?, headers? }.");
     const parts = returned as { query?: Row; body?: unknown; headers?: unknown };
     const query: Row = ctx.transform(rest);
@@ -205,10 +199,11 @@ export function buildLivePaginationRequest(
     if (parts.body !== undefined) {
       if (!ctx.hasBody)
         fail("pagination `buildRequest` returned a body for an operation without one.");
-      if (!isPlain(parts.body)) fail("pagination `buildRequest` body must be a plain object.");
+      if (!isPlainObject(parts.body))
+        fail("pagination `buildRequest` body must be a plain object.");
       if (body === undefined || body === null) {
         body = { ...parts.body };
-      } else if (isPlain(body)) {
+      } else if (isPlainObject(body)) {
         const merged: Row = { ...body };
         for (const [key, value] of Object.entries(parts.body as Row)) {
           if (UNSAFE_NAMES.has(key)) fail(`pagination request name "${key}" is not allowed.`);
@@ -227,7 +222,8 @@ export function buildLivePaginationRequest(
     }
     let headers: Record<string, string> | undefined;
     if (parts.headers !== undefined) {
-      if (!isPlain(parts.headers)) fail("pagination `buildRequest` headers must be an object.");
+      if (!isPlainObject(parts.headers))
+        fail("pagination `buildRequest` headers must be an object.");
       headers = {};
       for (const [name, value] of Object.entries(parts.headers as Row)) {
         if (

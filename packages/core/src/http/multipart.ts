@@ -37,6 +37,16 @@ export function containsBinary(value: unknown): boolean {
   return walk(value, 0);
 }
 
+/** A write step whose body is, or holds, the bytes of a file. */
+export function carriesBytes(body: unknown): boolean {
+  return (
+    containsBinary(body) ||
+    body instanceof FormData ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body)
+  );
+}
+
 function unsupported(path: string, what: string): never {
   throw new SerializationError(`Cannot encode ${what} at ${path} as multipart/form-data.`, {
     path,

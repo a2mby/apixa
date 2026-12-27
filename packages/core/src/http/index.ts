@@ -3,6 +3,7 @@ export { interpolatePath, joinPath, extractPathParamNames } from "./path.js";
 export { buildQueryString } from "./query.js";
 export { assertEncodable, isJsonContentType, serializeBody, type BodyEncoding } from "./body.js";
 export {
+  carriesBytes,
   containsBinary,
   serializeMultipart,
   DEFAULT_MULTIPART,

@@ -99,6 +99,7 @@ export interface SettingsInspection {
   };
 }
 
+const PREPARED = new WeakMap<object, [PreparedSettings, ResolvedSerialization]>();
 const SNAPSHOTS = new WeakMap<object, SettingsInspection>();
 
 function assertSafeKeys(where: string, value: Record<string, unknown>): void {
@@ -107,12 +108,6 @@ function assertSafeKeys(where: string, value: Record<string, unknown>): void {
       throw new ConfigError(`${where} has unsafe option "${key}".`);
     }
   }
-}
-
-function conflict(where: string, legacy: string, modern: string): never {
-  throw new ConfigError(
-    `${where}: \`${legacy}\` and \`${modern}\` both set the same option. Keep one at this scope. A deeper scope may override it.`,
-  );
 }
 
 /** A listed order is stored only when it differs from the historical pipeline. */
@@ -259,32 +254,26 @@ export function resolveScopeSettings(
   const serial =
     settings && isPlainObject(settings.serialization) ? settings.serialization : undefined;
 
-  if (raw.retry !== undefined && settings?.retry !== undefined)
-    conflict(where, "retry", "settings.retry");
-  if (raw.timeout !== undefined && request?.timeout !== undefined) {
-    conflict(where, "timeout", "settings.request.timeout");
-  }
-  if (raw.middleware !== undefined && settings?.middleware !== undefined) {
-    conflict(where, "middleware", "settings.middleware");
-  }
-  if (legacyResponse && responseSettings) {
-    for (const key of ["unwrap", "parse", "validate"] as const) {
-      if (legacyResponse[key] !== undefined && responseSettings[key] !== undefined) {
-        conflict(where, `response.${key}`, `settings.response.${key}`);
-      }
-    }
-  }
-  if (scope === "api" && serial) {
-    if (raw.queryArrayFormat !== undefined && serial.queryArrayFormat !== undefined) {
-      conflict(where, "queryArrayFormat", "settings.serialization.queryArrayFormat");
-    }
-    if (raw.query !== undefined && serial.query !== undefined) {
-      conflict(where, "query", "settings.serialization.query");
-    }
-    if (raw.querySerializer !== undefined && serial.querySerializer !== undefined) {
-      conflict(where, "querySerializer", "settings.serialization.querySerializer");
-    }
-  }
+  /** The two places one option can be set at this scope. */
+  const once = (
+    legacy: Record<string, unknown> | undefined,
+    modern: Record<string, unknown> | undefined,
+    keys: readonly string[],
+    from: string,
+    to: string,
+  ) => {
+    for (const key of keys)
+      if (legacy?.[key] !== undefined && modern?.[key] !== undefined)
+        throw new ConfigError(
+          `${where}: \`${from}${key}\` and \`settings.${to}${key}\` both set the same option. Keep one at this scope. A deeper scope may override it.`,
+        );
+  };
+  once(raw, settings, ["retry"], "", "");
+  once(raw, request, ["timeout"], "", "request.");
+  once(raw, settings, ["middleware"], "", "");
+  once(legacyResponse, responseSettings, ["unwrap", "parse", "validate"], "response.", "response.");
+  if (scope === "api")
+    once(raw, serial, ["queryArrayFormat", "query", "querySerializer"], "", "serialization.");
 
   const retry = (settings && settings.retry !== undefined ? settings.retry : raw.retry) as
     RetryOption | undefined;
@@ -392,34 +381,37 @@ export function mergeSerialization(
   };
 }
 
-export function inspectLayer(
-  prepared: {
-    timeout?: { total?: number; perAttempt?: number };
-    retry?: {
-      count: number;
-      methods: readonly string[];
-      statusCodes?: readonly number[];
-      backoff: string;
-      delay: number;
-      maxDelay: number;
-      jitter: string | false;
-      respectRetryAfter: boolean;
-      delayFrom?: unknown;
-      shouldRetry?: unknown;
-      onRetry?: unknown;
-    };
-    responseUnwrap?: unknown;
-    responseParse?: unknown;
-    responseValidate?: unknown;
-    responseOrder?: readonly ResponseStage[];
-    strict?: boolean;
-    onRequest: readonly unknown[];
-    onAttempt: readonly unknown[];
-    onAttemptResponse: readonly unknown[];
-    onResponse: readonly unknown[];
-    onError: readonly unknown[];
-  },
-  serialization: ResolvedSerialization & { queryArrayFormat?: QueryArrayFormat },
+/** The part of a resource's resolved layers that `inspectSettings()` reports. */
+export interface PreparedSettings {
+  timeout?: { total?: number; perAttempt?: number };
+  retry?: {
+    count: number;
+    methods: readonly string[];
+    statusCodes?: readonly number[];
+    backoff: string;
+    delay: number;
+    maxDelay: number;
+    jitter: string | false;
+    respectRetryAfter: boolean;
+    delayFrom?: unknown;
+    shouldRetry?: unknown;
+    onRetry?: unknown;
+  };
+  responseUnwrap?: unknown;
+  responseParse?: unknown;
+  responseValidate?: unknown;
+  responseOrder?: readonly ResponseStage[];
+  strict?: boolean;
+  onRequest: readonly unknown[];
+  onAttempt: readonly unknown[];
+  onAttemptResponse: readonly unknown[];
+  onResponse: readonly unknown[];
+  onError: readonly unknown[];
+}
+
+function inspectLayer(
+  prepared: PreparedSettings,
+  serialization: ResolvedSerialization,
 ): SettingsInspection {
   const retry = prepared.retry
     ? {
@@ -465,8 +457,13 @@ export function inspectLayer(
   return Object.freeze(inspection);
 }
 
-export function rememberSettings(resource: object, inspection: SettingsInspection): void {
-  SNAPSHOTS.set(resource, inspection);
+/** Keep the resolved settings. Nothing is copied before {@link inspectSettings} is called. */
+export function rememberSettings(
+  resource: object,
+  prepared: PreparedSettings,
+  serialization: ResolvedSerialization,
+): void {
+  PREPARED.set(resource, [prepared, serialization]);
 }
 
 /**
@@ -474,11 +471,15 @@ export function rememberSettings(resource: object, inspection: SettingsInspectio
  * not included. Headers are omitted. Functions are reported as present, not serialized.
  */
 export function inspectSettings(resource: object): SettingsInspection {
-  const found = SNAPSHOTS.get(resource);
+  const known = SNAPSHOTS.get(resource);
+  if (known) return known;
+  const found = PREPARED.get(resource);
   if (!found) {
     throw new ConfigError(
       "inspectSettings() expects a resource client created by defineApi() or defineApis().",
     );
   }
-  return found;
+  const inspection = inspectLayer(...found);
+  SNAPSHOTS.set(resource, inspection);
+  return inspection;
 }

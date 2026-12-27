@@ -126,11 +126,13 @@ function pathTaken(entries: Map<string, Entry>, meta: MockFileMeta): boolean {
     if (other.path === meta.path && other.disk === meta.disk) return true;
   return false;
 }
-function collect(storage: MockFileStorage): void {
+/** Drop files no record owns. Files a test put there stay, unless `resource` itself is reset. */
+function collect(storage: MockFileStorage, resource?: string): void {
   const state = stateOf(storage);
   const kept = new Set([...state.owners.values(), ...state.pins.values()].flatMap((s) => [...s]));
   for (const [id, entry] of state.entries)
-    if (!entry.manual && !kept.has(id)) state.entries.delete(id);
+    if ((!entry.manual || entry.meta.resource === resource) && !kept.has(id))
+      state.entries.delete(id);
 }
 
 /** Existing client-owned in-memory storage. Bytes are copied in/out, never placed in records. */
@@ -364,10 +366,7 @@ export function resetFiles(storage: MockFileStorage, resource: string): void {
   state.resourceEpoch.set(resource, (state.resourceEpoch.get(resource) ?? 0) + 1);
   state.owners.delete(resource);
   state.pins.delete(resource);
-  const kept = new Set([...state.owners.values(), ...state.pins.values()].flatMap((s) => [...s]));
-  for (const [id, entry] of state.entries)
-    if (entry.meta.resource === resource && !kept.has(id)) state.entries.delete(id);
-  collect(storage);
+  collect(storage, resource);
 }
 
 // ---- mocked binary responses ----

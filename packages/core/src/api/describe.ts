@@ -1,12 +1,13 @@
 import { ConfigError } from "../errors/index.js";
 import { extractPathParamNames } from "../http/path.js";
-import type { PreparedOperation } from "../request/index.js";
+import type { ClientRuntime, PreparedOperation } from "../request/index.js";
 import type { ErrorSchemaTable } from "../schema/index.js";
 import type { EntitySchemaMode } from "../schema/index.js";
 import type { BulkOptions, QueryArrayFormat } from "../types/definition.js";
 import type { HttpMethod } from "../types/http.js";
 import type { StandardSchemaV1 } from "../types/standard-schema.js";
 import type { ResponseType } from "../types/transport.js";
+import { isRecord } from "../utils/object.js";
 
 /** Error schemas of a resource or operation by key: an exact status, a range (`4XX`) or `default`. */
 export type ErrorSchemaDescription = Readonly<Record<string, StandardSchemaV1 | false>>;
@@ -128,21 +129,51 @@ export interface ApiDescription {
   readonly resources: Readonly<Record<string, ResourceDescription>>;
 }
 
-const DESCRIPTIONS = new WeakMap<object, () => ApiDescription>();
+/** @internal A built operation, kept so that it can be described when somebody asks. */
+export type OperationRecord =
+  | { op: PreparedOperation; builtin: boolean; kind: "read" | "write"; bulk?: BulkOptions }
+  | { op?: undefined; builtin: boolean; kind: "read" | "write" };
+
+/** @internal A built resource, kept so that it can be described when somebody asks. */
+export interface ResourceRecord {
+  name: string;
+  path: string;
+  idKey: string;
+  mocked: boolean;
+  entity?: StandardSchemaV1;
+  error?: ErrorSchemaTable;
+  fileFields: unknown;
+  operations: Record<string, OperationRecord>;
+}
+
+/** @internal */
+export interface ClientRecord {
+  runtime: ClientRuntime;
+  auth: boolean;
+  resources: Record<string, ResourceRecord>;
+}
+
+const RECORDS = new WeakMap<object, ClientRecord>();
+const DESCRIPTIONS = new WeakMap<object, ApiDescription>();
+
+/** Keep what a built client is made of. Nothing is described before {@link describeApi} is called. */
+export function rememberClient(client: object, record: ClientRecord): void {
+  RECORDS.set(client, record);
+}
 
 function errorDescription(table: ErrorSchemaTable | undefined): ErrorSchemaDescription | undefined {
   if (!table) return undefined;
   return Object.freeze(Object.fromEntries(table));
 }
 
-/** Describe a declarative operation from its resolved runtime form. */
-export function describeOperation(
-  op: PreparedOperation,
-  builtin: boolean,
-  kind: "read" | "write",
-  bulk?: BulkOptions,
-  customQuery = false,
-): DeclarativeOperationDescription {
+/** Describe an operation from its resolved runtime form. */
+function describeOperation(
+  name: string,
+  { op, builtin, kind, ...rest }: OperationRecord,
+  customQuery: boolean,
+): OperationDescription {
+  if (!op) return Object.freeze({ source: "function", name, builtin, kind });
+  const { bulk } = rest as { bulk?: BulkOptions };
   const schema: { -readonly [K in keyof OperationSchemas]: OperationSchemas[K] } = {};
   if (op.schema?.body) schema.body = op.schema.body;
   if (op.schema?.query) schema.query = op.schema.query;
@@ -186,41 +217,55 @@ export function describeOperation(
   });
 }
 
-export function describeFunctionOperation(
-  name: string,
-  builtin: boolean,
-  kind: "read" | "write",
-): FunctionOperationDescription {
-  return Object.freeze({ source: "function", name, builtin, kind });
+function fileFieldNames(fields: unknown): readonly string[] {
+  if (Array.isArray(fields))
+    return fields.filter((field): field is string => typeof field === "string");
+  return isRecord(fields) ? Object.keys(fields) : [];
 }
 
-export function describeResource(input: {
-  name: string;
-  path: string;
-  idKey: string;
-  mocked: boolean;
-  entity?: StandardSchemaV1;
-  error?: ErrorSchemaTable;
-  fileFields: readonly string[];
-  operations: Record<string, OperationDescription>;
-}): ResourceDescription {
-  const error = errorDescription(input.error);
+function describeResource(record: ResourceRecord, customQuery: boolean): ResourceDescription {
+  const error = errorDescription(record.error);
   return Object.freeze({
-    name: input.name,
-    path: input.path,
-    idKey: input.idKey,
-    mocked: input.mocked,
-    ...(input.entity ? { entity: input.entity } : {}),
+    name: record.name,
+    path: record.path,
+    idKey: record.idKey,
+    mocked: record.mocked,
+    ...(record.entity ? { entity: record.entity } : {}),
     ...(error ? { error } : {}),
-    fileFields: Object.freeze([...input.fileFields]),
-    operations: Object.freeze({ ...input.operations }),
+    fileFields: Object.freeze([...fileFieldNames(record.fileFields)]),
+    operations: Object.freeze(
+      Object.fromEntries(
+        Object.entries(record.operations).map(([name, op]) => [
+          name,
+          describeOperation(name, op, customQuery),
+        ]),
+      ),
+    ),
   });
 }
 
-/** Register how to describe a built client. The description is built on first use and cached. */
-export function rememberDescription(client: object, build: () => ApiDescription): void {
-  let cached: ApiDescription | undefined;
-  DESCRIPTIONS.set(client, () => (cached ??= build()));
+function describeClient({ runtime, auth, resources }: ClientRecord): ApiDescription {
+  const { base, query } = runtime;
+  const customQuery =
+    runtime.querySerializer !== undefined ||
+    query?.booleans === "number" ||
+    (query?.nulls ?? "omit") !== "omit" ||
+    query?.emptyArrays === "empty";
+  return Object.freeze({
+    version: 1 as const,
+    baseURL: base.origin ? `${base.origin}${base.path}` : base.raw,
+    ...(runtime.next ? { edition: "next" as const } : {}),
+    ...(auth ? { auth: true as const } : {}),
+    queryArrayFormat: runtime.queryArrayFormat,
+    resources: Object.freeze(
+      Object.fromEntries(
+        Object.entries(resources).map(([name, record]) => [
+          name,
+          describeResource(record, customQuery),
+        ]),
+      ),
+    ),
+  });
 }
 
 /**
@@ -229,9 +274,13 @@ export function rememberDescription(client: object, build: () => ApiDescription)
  * anything else is a `ConfigError`.
  */
 export function describeApi(client: object): ApiDescription {
-  const describe = DESCRIPTIONS.get(client);
-  if (!describe) {
+  const known = DESCRIPTIONS.get(client);
+  if (known) return known;
+  const record = RECORDS.get(client);
+  if (!record) {
     throw new ConfigError("describeApi() expects a client created by defineApi() or defineApis().");
   }
-  return describe();
+  const description = describeClient(record);
+  DESCRIPTIONS.set(client, description);
+  return description;
 }

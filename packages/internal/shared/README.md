@@ -4,10 +4,10 @@ Framework-neutral helpers shared by Apixa framework integrations. **Never publis
 list it as a `devDependency` and their bundler inlines it; `pnpm check:architecture` fails if a
 built file or declaration still names it.
 
-| Module          | Contents                                                                                                        |
-| --------------- | --------------------------------------------------------------------------------------------------------------- |
-| `keys.ts`       | `createResourceKeys`: hierarchical cache key algorithm (plain arrays)                                           |
-| `operations.ts` | `describeOperations`, `assertNoFullResponse`, `BUILTIN_READ_NAMES`: operation classification from Core metadata |
+| Module          | Contents                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| `keys.ts`       | `createResourceKeys`: hierarchical cache key algorithm (plain arrays)                     |
+| `operations.ts` | `describeOperations`, `assertNoFullResponse`: operation classification from Core metadata |
 
 **May import:** `@apixa/core` only. No React, Vue, Angular, TanStack, Mocking, or Node built-ins.
 **Add code here only** when it is a pure algorithm that an existing integration already uses and a

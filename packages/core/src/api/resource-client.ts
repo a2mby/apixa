@@ -29,19 +29,14 @@ import {
   finalizeLookup,
   normalizeCount,
   prepareBatchIds,
+  shapeError,
 } from "../operation/results.js";
 import { READ_ONLY_RETRY_METHODS, resolveTimeout } from "../request/retry.js";
 import { controlQueryKeys } from "./pagination-request.js";
 import type { HttpMethod, QueryParams } from "../types/http.js";
 import { resolveResponseAccept, type ResolvedFieldRules } from "../validation/rules.js";
 import type { OperationFn, OperationFnContext, OperationFnRequestInit } from "../types/builtins.js";
-import {
-  describeFunctionOperation,
-  describeOperation,
-  describeResource,
-  type OperationDescription,
-  type ResourceDescription,
-} from "./describe.js";
+import type { OperationRecord, ResourceRecord } from "./describe.js";
 import {
   assertJsonStages,
   isBuiltinOperation,
@@ -63,11 +58,9 @@ import type {
 } from "../types/definition.js";
 import {
   canonicalResponseOrder,
-  inspectLayer,
   resolveScopeSettings,
   type LayerInput,
-  type ResolvedSerialization,
-  type SettingsInspection,
+  type PreparedSettings,
 } from "./settings.js";
 import { buildPagination, readPath, resolveOperationPagination } from "./pagination.js";
 import {
@@ -77,7 +70,7 @@ import {
   type OperationMetadata,
 } from "./metadata.js";
 import type { HeadersSource } from "../types/http.js";
-import type { RetryOption } from "../types/retry.js";
+import type { MiddlewareHooks } from "../types/middleware.js";
 import type { ApiResponse, GetManyOptions, RequestOptions } from "../types/transport.js";
 import { randomUUID } from "../utils/uuid.js";
 import { applyResourceSliceToListResult, type ResourceSlice } from "../utils/slice.js";
@@ -100,7 +93,12 @@ function prepareLayers(
   defaultRetryMethods?: HttpMethod[],
 ) {
   const present = layers.filter((l): l is LayerInput => l !== undefined);
-  const retry = pick<RetryOption>(...present.map((l) => l.retry));
+  const top = <K extends keyof LayerInput>(key: K) => pick(...present.map((l) => l[key]));
+  const on = <T>(value: T | false | undefined): T | undefined =>
+    value === false ? undefined : value;
+  const hooks = <K extends keyof MiddlewareHooks>(key: K) =>
+    present.flatMap<NonNullable<MiddlewareHooks[K]>[number]>((l) => l.middleware?.[key] ?? []);
+  const retry = top("retry");
   // A target pair sets the query and body rules on their own; a missing one keeps the inherited rule.
   const requestRule = (target: "query" | "body") => {
     const rule = pick(
@@ -109,51 +107,45 @@ function prepareLayers(
         return request && !("keys" in request) ? request[target] : request;
       }),
     );
-    return rule === false ? undefined : rule;
+    return on(rule);
   };
   const hook = <K extends "unwrap" | "parse" | "validate">(key: K) =>
     pick(...present.map((l) => (l.response === false ? false : l.response?.[key])));
   const envelope = pick(...present.map((l) => l.request?.envelope));
-  const credentials = pick(...present.map((l) => l.credentials));
+  const credentials = top("credentials");
   const rawResTransform = pick(...present.map((l) => l.transforms?.response));
   const rawUnwrap = hook("unwrap");
   const rawParse = hook("parse");
   const rawValidate = hook("validate");
-  const strict = pick(...present.map((l) => l.strict));
-  const auth =
-    pick(...present.map((l) => l.auth)) === false
-      ? undefined
-      : pick(...present.map((l) => l.authHooks));
-  const maxResponseSize = pick(...present.map((l) => l.maxResponseSize));
-  const responseAccept = pick(...present.map((l) => l.responseAccept));
+  const strict = top("strict");
+  const auth = top("auth") === false ? undefined : top("authHooks");
+  const maxResponseSize = top("maxResponseSize");
+  const responseAccept = top("responseAccept");
   return {
     headers: present.map((l) => l.headers).filter((h): h is HeadersSource => h !== undefined),
-    timeout: resolveTimeout(pick(...present.map((l) => l.timeout)), `${where}.timeout`),
+    timeout: resolveTimeout(top("timeout"), `${where}.timeout`),
     retry: resolveRetryConfig(retry, `${where}.retry`, defaultRetryMethods),
-    onRequest: present.flatMap((layer) => layer.middleware?.onRequest ?? []),
-    onAttempt: [
-      ...(auth ? [auth.onAttempt] : []),
-      ...present.flatMap((layer) => layer.middleware?.onAttempt ?? []),
-    ],
+    onRequest: hooks("onRequest"),
+    onAttempt: [...(auth ? [auth.onAttempt] : []), ...hooks("onAttempt")],
     onAttemptResponse: [
       ...(auth?.onAttemptResponse ? [auth.onAttemptResponse] : []),
-      ...present.flatMap((layer) => layer.middleware?.onAttemptResponse ?? []),
+      ...hooks("onAttemptResponse"),
     ],
-    onResponse: present.flatMap((layer) => layer.middleware?.onResponse ?? []),
-    onError: present.flatMap((layer) => layer.middleware?.onError ?? []),
+    onResponse: hooks("onResponse"),
+    onError: hooks("onError"),
     requestTransform: requestRule("body"),
     queryTransform: requestRule("query"),
     ...(envelope ? { envelope: parseUnwrapPath(envelope) ?? undefined } : {}),
     ...(credentials ? { credentials } : {}),
-    responseTransform: rawResTransform === false ? undefined : rawResTransform,
-    responseUnwrap: rawUnwrap === false ? undefined : rawUnwrap,
-    responseParse: rawParse === false ? undefined : rawParse,
-    responseValidate: rawValidate === false ? undefined : rawValidate,
-    responseOrder: canonicalResponseOrder(pick(...present.map((l) => l.responseOrder))),
+    responseTransform: on(rawResTransform),
+    responseUnwrap: on(rawUnwrap),
+    responseParse: on(rawParse),
+    responseValidate: on(rawValidate),
+    responseOrder: canonicalResponseOrder(top("responseOrder")),
     strict: strict === true,
     ...(maxResponseSize === false ? { unlimited: true } : {}),
-    maxResponseSize: maxResponseSize === false ? undefined : maxResponseSize,
-    responseAccept: responseAccept === false ? undefined : resolveResponseAccept(responseAccept),
+    maxResponseSize: on(maxResponseSize),
+    responseAccept: resolveResponseAccept(on(responseAccept)),
   };
 }
 
@@ -235,10 +227,7 @@ function prepareFiles(
 
 function toArray(result: unknown, response: ApiResponse<unknown>): unknown[] {
   if (Array.isArray(result)) return result;
-  throw new ResponseShapeError(
-    `${response.request.resource}.${response.request.operation}: expected an array response.`,
-    { status: response.status, data: response.data, response },
-  );
+  throw shapeError(response, "expected an array response.");
 }
 
 const ENTITY_SCHEMA_MODE: Partial<Record<string, EntitySchemaMode>> = {
@@ -258,7 +247,6 @@ export interface ResourceBuildInput {
   definition: Record<string, unknown> & { path: string };
   baseLayers: LayerInput[];
   rootError?: ErrorSchemaTable;
-  serialization: ResolvedSerialization;
 }
 
 /**
@@ -271,10 +259,10 @@ export function createResourceClient(
 ): {
   client: Record<string, Fn>;
   store: MockStore | undefined;
-  inspection: SettingsInspection;
-  description: ResourceDescription;
+  settings: PreparedSettings;
+  record: ResourceRecord;
 } {
-  const { name, definition: def, baseLayers, serialization } = input;
+  const { name, definition: def, baseLayers } = input;
   const resourcePath = def.path;
   const resourceLayer = resolveScopeSettings(`resources.${name}`, def, "resource").layer;
   const resourceSchema = isRecord(def.schema) ? def.schema : undefined;
@@ -329,7 +317,7 @@ export function createResourceClient(
   );
 
   const out: Record<string, Fn> = {};
-  const described: Record<string, OperationDescription> = {};
+  const records: Record<string, OperationRecord> = {};
   const metadata: Record<string, OperationMetadata> = {};
   const generators: Record<string, () => string> = {};
   const queryPreparers: Record<string, (query: unknown) => unknown> = {};
@@ -345,12 +333,13 @@ export function createResourceClient(
           ? definition.run
           : undefined;
     if (fn) {
+      const kind = convention?.access ?? (definition as OperationRunDefinition).kind!;
       out[opName] = functionOperation(
         client,
         runtime,
         opName,
         fn,
-        convention?.access ?? (definition as OperationRunDefinition).kind!,
+        kind,
         prepareLayers(where, [...baseLayers, resourceLayer]),
         def,
         resourceError,
@@ -359,13 +348,9 @@ export function createResourceClient(
           : undefined,
         typeof definition === "object" && (definition as OperationRunDefinition).readOnly === true,
       );
-      described[opName] = describeFunctionOperation(
-        opName,
-        convention !== undefined,
-        convention?.access ?? (definition as OperationRunDefinition).kind!,
-      );
+      records[opName] = { builtin: convention !== undefined, kind };
       metadata[opName] = Object.freeze({
-        kind: convention?.access ?? (definition as OperationRunDefinition).kind!,
+        kind,
         builtin: convention !== undefined,
         implementation: "function",
         optionsIndex: null,
@@ -504,16 +489,7 @@ export function createResourceClient(
       );
     }
     const kind = operationKind(method, declared.readOnly);
-    described[opName] = describeOperation(
-      op,
-      convention !== undefined,
-      kind,
-      declared.bulk,
-      client.querySerializer !== undefined ||
-        client.query?.booleans === "number" ||
-        (client.query?.nulls ?? "omit") !== "omit" ||
-        client.query?.emptyArrays === "empty",
-    );
+    records[opName] = { op, builtin: convention !== undefined, kind, bulk: declared.bulk };
     metadata[opName] = Object.freeze({
       kind,
       builtin: convention !== undefined,
@@ -564,24 +540,18 @@ export function createResourceClient(
   return {
     client: out,
     store: runtime.mock?.store,
-    inspection: inspectLayer(resourceEffective, serialization),
-    description: describeResource({
+    settings: resourceEffective,
+    record: {
       name,
       path: resourcePath,
       idKey: (def.idKey as string | undefined) ?? runtime.mock?.source.idKey ?? "id",
       mocked: runtime.mock !== undefined,
       entity: resourceEntity,
       error: resourceError,
-      fileFields: fileFieldNames(def.fileFields),
-      operations: described,
-    }),
+      fileFields: def.fileFields,
+      operations: records,
+    },
   };
-}
-
-function fileFieldNames(fields: unknown): readonly string[] {
-  if (Array.isArray(fields))
-    return fields.filter((field): field is string => typeof field === "string");
-  return isRecord(fields) ? Object.keys(fields) : [];
 }
 
 /**
@@ -654,10 +624,7 @@ function bulkCall(config: BulkOptions, args: unknown[]): Partial<CallInput> {
       ? config.okStatuses.some((expected) => String(expected) === String(status))
       : Number(status) >= 200 && Number(status) < 300;
   const fail = (what: string, response: ApiResponse<unknown>): never => {
-    throw new ResponseShapeError(
-      `${response.request.resource}.${response.request.operation}: ${what}`,
-      { status: response.status, data: response.data, response },
-    );
+    throw shapeError(response, `${what}`);
   };
   return {
     fromHttp: (data, _status, response): BulkResult => {
@@ -692,10 +659,7 @@ function bulkCall(config: BulkOptions, args: unknown[]): Partial<CallInput> {
 
 function expectPaginatedRecord(data: unknown, response: ApiResponse<unknown>) {
   if (isRecord(data)) return data;
-  throw new ResponseShapeError(
-    `${response.request.resource}.${response.request.operation}: expected a paginated object response.`,
-    { status: response.status, data: response.data, response },
-  );
+  throw shapeError(response, "expected a paginated object response.");
 }
 
 /** A declarative custom operation: body first when needed, then one options object. */
@@ -857,10 +821,7 @@ function builtinOperation(
             if (status === 404 || data === null || data === undefined) return null;
             if (Array.isArray(data)) return data[0] ?? null;
             if (isRecord(data)) return data;
-            throw new ResponseShapeError(
-              `${response.request.resource}.${response.request.operation}: expected an object or array response.`,
-              { status: response.status, data: response.data, response },
-            );
+            throw shapeError(response, "expected an object or array response.");
           },
           intent: () => ({ op: "getBy", field: wireField, value }),
         });
@@ -910,13 +871,7 @@ function builtinOperation(
     if (name === "getAll") {
       if (ctx.paginated) {
         call.paginated = true;
-        call.fromHttp = (data, _status, response) => {
-          if (isRecord(data)) return data;
-          throw new ResponseShapeError(
-            `${response.request.resource}.${response.request.operation}: expected a paginated object response.`,
-            { status: response.status, data: response.data, response },
-          );
-        };
+        call.fromHttp = (data, _status, response) => expectPaginatedRecord(data, response);
       } else {
         call.fromHttp = (data, _status, response) => toArray(data, response);
       }
@@ -928,10 +883,7 @@ function builtinOperation(
     } else if (name === "getById" || name === "create" || name === "update" || name === "patch") {
       call.fromHttp = (data, status, response) => {
         if (isRecord(data)) return data;
-        throw new ResponseShapeError(
-          `${response.request.resource}.${response.request.operation}: expected an object response.`,
-          { status: response.status, data: response.data, response },
-        );
+        throw shapeError(response, "expected an object response.");
       };
     }
     if (name === "delete" || name === "deleteMany") call.shape = () => undefined;

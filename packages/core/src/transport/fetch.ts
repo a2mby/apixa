@@ -26,37 +26,32 @@ async function prepareBody(input: TransportRequest): Promise<PreparedBody> {
   const untouched: PreparedBody = { body, headers: input.headers, duplex: isStream(body) };
   if (body === null || body === undefined) return untouched;
   const report = onTransfer;
-  if (isStream(body)) {
-    if (!report) return untouched;
-    if (!detectTransferSupport().streamingUpload) {
-      report({
-        phase: "unsupported",
-        direction: "upload",
-        reason: "this runtime does not support streaming request bodies",
-      });
-      return untouched;
-    }
-    report({ phase: "start", direction: "upload", loaded: 0 });
-    return {
-      body: countedStream(body, {
-        onChunk: (loaded) => report({ phase: "progress", direction: "upload", loaded }),
-        onDone: (loaded) => report({ phase: "complete", direction: "upload", loaded }),
-      }),
-      headers: input.headers,
-      duplex: true,
-    };
-  }
   if (!report) return untouched;
   const support = detectTransferSupport();
-  if (!support.uploadProgress) {
-    report({
-      phase: "unsupported",
-      direction: "upload",
-      reason:
-        "this runtime cannot report upload progress without changing how the body is sent (it does not allow setting Content-Length on a streamed body)",
-    });
+  const unsupported = (reason: string) => {
+    report({ phase: "unsupported", direction: "upload", reason });
     return untouched;
-  }
+  };
+  const counted = (stream: ReadableStream<Uint8Array>, headers: Headers, size?: number) => {
+    const sized = size === undefined ? {} : { total: size };
+    report({ phase: "start", direction: "upload", loaded: 0, ...sized });
+    return {
+      body: countedStream(stream, {
+        onChunk: (loaded) => report({ phase: "progress", direction: "upload", loaded, ...sized }),
+        onDone: (loaded) => report({ phase: "complete", direction: "upload", loaded, ...sized }),
+      }),
+      headers,
+      duplex: true,
+    };
+  };
+  if (isStream(body))
+    return support.streamingUpload
+      ? counted(body, input.headers)
+      : unsupported("this runtime does not support streaming request bodies");
+  if (!support.uploadProgress)
+    return unsupported(
+      "this runtime cannot report upload progress without changing how the body is sent (it does not allow setting Content-Length on a streamed body)",
+    );
   let blob: Blob;
   let contentType: string | null;
   if (body instanceof Blob) {
@@ -74,16 +69,7 @@ async function prepareBody(input: TransportRequest): Promise<PreparedBody> {
   const headers = new Headers(input.headers);
   if (contentType && !headers.has("content-type")) headers.set("content-type", contentType);
   headers.set("content-length", String(blob.size));
-  const total = blob.size;
-  report({ phase: "start", direction: "upload", loaded: 0, total });
-  return {
-    body: countedStream(blob.stream(), {
-      onChunk: (loaded) => report({ phase: "progress", direction: "upload", loaded, total }),
-      onDone: (loaded) => report({ phase: "complete", direction: "upload", loaded, total }),
-    }),
-    headers,
-    duplex: true,
-  };
+  return counted(blob.stream(), headers, blob.size);
 }
 
 /** The same request body again for a 307/308; a stream cannot be sent twice, so it fails closed. */

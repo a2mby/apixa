@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defineApi } from "@apixa/core";
-import {
-  assertNoFullResponse,
-  BUILTIN_READ_NAMES,
-  describeOperations,
-  isPlainObject,
-} from "@apixa/internal-shared";
+import { assertNoFullResponse, describeOperations, isPlainObject } from "@apixa/internal-shared";
 import { describeOperations as describeFromReact } from "../../packages/react/src/advanced";
 import { createFakeTransport } from "../helpers/fake-transport";
 
@@ -37,8 +32,6 @@ describe("shared operation classification", () => {
     expect(table.get("getAll")).toMatchObject({ kind: "read", builtin: true, optionsIndex: null });
     expect(table.get("custom")).toMatchObject({ kind: "write", builtin: false });
     expect(table.has("notAFunction")).toBe(false);
-    expect(BUILTIN_READ_NAMES.has("getAll")).toBe(true);
-    expect(BUILTIN_READ_NAMES.has("create")).toBe(false);
   });
 
   it("rejects full responses only at the options position", () => {

@@ -301,18 +301,11 @@ function readSurface(
   client: QueryClient,
   current: () => ObservedState,
 ) {
+  const calls = controller as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
   const operations: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
-  for (const [name, info] of describeOperations(resource)) {
-    if (info.kind !== "read") continue;
-    operations[name] = (...args: unknown[]) =>
-      (
-        controller.fetchOperation as (
-          client: QueryClient,
-          name: string,
-          ...args: unknown[]
-        ) => Promise<unknown>
-      )(client, name, ...args);
-  }
+  for (const [name, info] of describeOperations(resource))
+    if (info.kind === "read")
+      operations[name] = (...args) => calls.fetchOperation!(client, name, ...args);
   const { prefetch, cache, cancel } = createQueryHelpers(
     resource,
     client,
@@ -329,13 +322,7 @@ function readSurface(
     invalidateLists: (filters?: InvalidateQueryFilters) =>
       controller.invalidateLists(client, filters),
     invalidateDetail: (id: unknown, filters?: InvalidateQueryFilters) =>
-      (
-        controller.invalidateDetail as (
-          client: QueryClient,
-          id: unknown,
-          filters?: InvalidateQueryFilters,
-        ) => Promise<void>
-      )(client, id, filters),
+      calls.invalidateDetail!(client, id, filters),
     operations: Object.freeze(operations),
   };
   const flat: Record<string, unknown> = {};

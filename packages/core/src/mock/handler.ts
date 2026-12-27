@@ -1,5 +1,5 @@
 import { AbortError, MockError } from "../errors/index.js";
-import { abortable } from "./abort.js";
+import { abortable } from "../utils/abort.js";
 import type { MockStore } from "./store.js";
 import type { Row } from "./source.js";
 import type { MockResult } from "./execute.js";

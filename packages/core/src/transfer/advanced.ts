@@ -1,6 +1,6 @@
 import { randomUUID } from "../utils/uuid.js";
 import type { OperationFnRequestInit } from "../types/builtins.js";
-import { containsBinary } from "../http/multipart.js";
+import { carriesBytes } from "../http/multipart.js";
 import {
   AbortError,
   ApiError,
@@ -20,6 +20,7 @@ import type {
   TransferSnapshot,
   TransferStepContext,
 } from "../types/advanced-transfer.js";
+import { abortable, throwIfAborted } from "../utils/abort.js";
 import { bindControl } from "./control.js";
 import { freezeSnapshot, integer, validateAck, validateCheckpoint } from "./checkpoint.js";
 import { digestPart } from "./integrity.js";
@@ -81,6 +82,17 @@ interface Runtime {
     key?: string,
   ) => Promise<V>;
 }
+/** What a protocol hands back as the finished upload: a whole response with a 2xx status. */
+function isSuccess<T>(result: ApiResponse<T> | undefined): result is ApiResponse<T> {
+  return Boolean(
+    result &&
+    typeof result.status === "number" &&
+    result.status >= 200 &&
+    result.status < 300 &&
+    result.request &&
+    result.headers instanceof Headers,
+  );
+}
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((r) => {
@@ -132,17 +144,9 @@ export async function runAdvanced<T>(
   const abortFromParent = () => ctl.abort(runtime.signal.reason);
   runtime.signal.addEventListener("abort", abortFromParent, { once: true });
   if (runtime.signal.aborted) abortFromParent();
-  const gate = <V>(promise: Promise<V>, signal = ctl.signal): Promise<V> => {
-    if (signal.aborted) return Promise.reject(signal.reason ?? new AbortError());
-    return new Promise<V>((resolve, reject) => {
-      const aborted = () => reject(signal.reason ?? new AbortError());
-      signal.addEventListener("abort", aborted, { once: true });
-      promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", aborted));
-    });
-  };
-  const check = () => {
-    if (ctl.signal.aborted) throw ctl.signal.reason ?? new AbortError();
-  };
+  const gate = <V>(promise: Promise<V>, signal = ctl.signal): Promise<V> =>
+    abortable(promise, signal);
+  const check = () => throwIfAborted(ctl.signal);
   let phase: TransferSessionState = "starting";
   let session: TransferInput["session"] | undefined;
   let revision = resume?.revision ?? 0;
@@ -284,15 +288,7 @@ export async function runAdvanced<T>(
     request: <V>(init: Parameters<TransferStepContext["request"]>[0]) => {
       const signal = remoteAbort ? runtime.signal : ctl.signal;
       const onTransfer = (event: TransferEvent) => {
-        if (
-          !ended &&
-          part &&
-          event.direction === "upload" &&
-          (containsBinary(init.body) ||
-            init.body instanceof FormData ||
-            init.body instanceof ArrayBuffer ||
-            ArrayBuffer.isView(init.body))
-        ) {
+        if (!ended && part && event.direction === "upload" && carriesBytes(init.body)) {
           progress.set(part.index, {
             index: part.index,
             attempt: event.attempt,
@@ -312,11 +308,7 @@ export async function runAdvanced<T>(
           /* observer */
         }
       };
-      const payload =
-        containsBinary(init.body) ||
-        init.body instanceof FormData ||
-        init.body instanceof ArrayBuffer ||
-        ArrayBuffer.isView(init.body);
+      const payload = carriesBytes(init.body);
       const partHeaders = new Headers(init.headers as HeadersInit);
       const partKey =
         part && payload
@@ -403,14 +395,7 @@ export async function runAdvanced<T>(
     if (state.state === "expired" || state.state === "aborted")
       throw failure("session-expired", "Upload session is expired or aborted.");
     if (state.state === "completed") {
-      if (
-        !state.result ||
-        typeof state.result.status !== "number" ||
-        state.result.status < 200 ||
-        state.result.status >= 300 ||
-        !state.result.request ||
-        !(state.result.headers instanceof Headers)
-      )
+      if (!isSuccess(state.result))
         throw failure("protocol", "Invalid authoritative completion result.");
       return resultMode(state.result);
     }
@@ -630,15 +615,7 @@ export async function runAdvanced<T>(
       result = reconciled;
     }
     check();
-    if (
-      !result ||
-      typeof result.status !== "number" ||
-      result.status < 200 ||
-      result.status >= 300 ||
-      !(result.headers instanceof Headers) ||
-      !result.request
-    )
-      throw failure("protocol", "Backend did not confirm upload completion.");
+    if (!isSuccess(result)) throw failure("protocol", "Backend did not confirm upload completion.");
     resultMode(result);
     emit("complete");
     return result;

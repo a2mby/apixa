@@ -12,6 +12,7 @@ import type {
   LogicalPaginationInput,
   ResourcePagination,
 } from "../types/definition.js";
+import { logicalQueryKeys } from "./pagination-request.js";
 import { UNSAFE_NAMES, isRecord } from "../utils/object.js";
 
 type Mode = PaginationStrategy;
@@ -53,7 +54,6 @@ type PresetEntry = { fields: PaginationFields; params: PaginationParams };
 export type PresetTable = Record<string, Partial<Record<Mode, PresetEntry>>>;
 
 const MODES: readonly Mode[] = ["page", "cursor", "offset"];
-const SHORTHANDS = new Set<string>(["page", "cursor", "offset"]);
 
 /** Fields each strategy can carry, in output order. */
 const ALL_KEYS: Record<Mode, readonly (keyof PaginationFields)[]> = {
@@ -74,36 +74,13 @@ const STRICT_REQUIRED: Record<Mode, readonly string[]> = {
   cursor: [],
 };
 
-const FIELD_KEYS = new Set<string>([
-  "data",
-  "total",
-  "page",
-  "pageSize",
-  "pageCount",
-  "hasMore",
-  "offset",
-  "nextOffset",
-  "previousOffset",
-  "nextCursor",
-  "previousCursor",
-]);
+const FIELD_KEYS = /* @__PURE__ */ new Set<string>(/* @__PURE__ */ Object.values(ALL_KEYS).flat());
 const PARAM_KEYS = new Set<string>(["page", "pageSize", "cursor", "before", "offset"]);
-/** Logical request keys each strategy owns. `before` only counts once it is mapped. */
-const LOGICAL_KEYS: Record<Mode, readonly string[]> = {
-  page: ["page", "pageSize"],
-  offset: ["offset", "pageSize"],
-  cursor: ["cursor", "before", "pageSize"],
-};
-
 /** Own-property path read (dot notation). Never walks the prototype chain. */
 export function readPath(body: unknown, path: string): { found: boolean; value: unknown } {
   let current: unknown = body;
   for (const key of path.split(".")) {
-    if (
-      UNSAFE_NAMES.has(key) ||
-      !isRecord(current) ||
-      !Object.prototype.hasOwnProperty.call(current, key)
-    ) {
+    if (UNSAFE_NAMES.has(key) || !isRecord(current) || !Object.hasOwn(current, key)) {
       return { found: false, value: undefined };
     }
     current = current[key];
@@ -168,7 +145,7 @@ export function checkPagination(
 ): void {
   if (value === undefined || typeof value === "boolean") return;
   if (typeof value === "string") {
-    if (SHORTHANDS.has(value) || Object.hasOwn(presets, value)) return;
+    if (MODES.includes(value as Mode) || Object.hasOwn(presets, value)) return;
     throw new ConfigError(SHAPE_MESSAGE(where, value, key, presets));
   }
   if (!isRecord(value)) throw new ConfigError(SHAPE_MESSAGE(where, value, key, presets));
@@ -369,21 +346,13 @@ export function buildPagination(
 ): ResolvedPagination | undefined {
   if (value === undefined || value === false) return undefined;
   if (value === true) return buildPagination(resource, "page", opName, presets);
-  if (typeof value === "string" && SHORTHANDS.has(value)) {
+  if (typeof value === "string" && MODES.includes(value as Mode)) {
     const mode = value as Mode;
-    return finish(
-      {
-        mode,
-        required: STRICT_REQUIRED[mode],
-        pageBase: 1,
-        parse: (body) =>
-          validatePaginatedResult(body, mode, STRICT_REQUIRED[mode], resource, opName),
-        validate: (data) =>
-          validatePaginatedResult(data, mode, STRICT_REQUIRED[mode], resource, opName),
-      },
-      resource,
-      opName,
-    );
+    const required = STRICT_REQUIRED[mode];
+    const validate = (data: unknown) =>
+      validatePaginatedResult(data, mode, required, resource, opName);
+    // No mapped names, so nothing can collide.
+    return { mode, required, pageBase: 1, parse: validate, validate };
   }
   if (typeof value === "string") {
     return buildPagination(resource, { strategy: "page", preset: value as never }, opName, presets);
@@ -457,7 +426,7 @@ function finish(
   opName: string,
 ): ResolvedPagination {
   const seen = new Map<string, string>();
-  for (const key of LOGICAL_KEYS[resolved.mode]) {
+  for (const key of logicalQueryKeys(resolved.mode)) {
     const mapped = resolved.params?.[key as keyof PaginationParams];
     if (key === "before" && mapped === undefined) continue;
     const wire = mapped ?? key;
