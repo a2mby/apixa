@@ -35,19 +35,42 @@ export const DEFAULT_GENERATOR_VERSION = "7.28.0";
 export const BACKENDS: Readonly<
   Record<
     string,
-    { readonly generator: string; readonly beta: boolean; readonly description: string }
+    {
+      readonly generator: string;
+      readonly beta: boolean;
+      readonly description: string;
+      /** What the code of the default generator version needs before it serves the contract. */
+      readonly before: readonly string[];
+    }
   >
 > = Object.freeze({
-  laravel: { generator: "php-laravel", beta: false, description: "Laravel (PHP) server" },
+  laravel: {
+    generator: "php-laravel",
+    beta: false,
+    description: "Laravel (PHP) server",
+    before: [
+      "remove `(renameWith: Cases::snake_case)` from the files in Model: it sends `createdAt` as `created_at`",
+      "read an enum query parameter from $request->query() in the controller: the generated code reads the body",
+      "validate the body yourself: an invalid one is answered with 500",
+    ],
+  },
   express: {
     generator: "nodejs-express-server",
     beta: true,
     description: "Express (Node.js) server, beta",
+    before: [
+      "npm install express-openapi-validator@5: the version it asks for reads only OpenAPI 3.0",
+      "in controllers/Controller.js write `if (request.openapi.schema.requestBody)`, without `!== null`: otherwise each operation without a body fails",
+    ],
   },
   fastapi: {
     generator: "python-fastapi",
     beta: true,
     description: "FastAPI (Python) server, beta",
+    before: [
+      "start it with `uvicorn openapi_server.main:app --loop asyncio`: the packages it pins fail with the default loop",
+      "return `JSONResponse(jsonable_encoder(model.to_dict()))`: a returned model sends an absent optional field as null",
+    ],
   },
 });
 
@@ -145,7 +168,7 @@ export async function readContract(
   const format = formatOf(path);
   if (!format) {
     io.err(
-      `${path}: a contract must be .yaml, .yml or .json (the format is never guessed from the contents)\n`,
+      `${path}: a contract must be .yaml, .yml or .json (the format is never guessed from the contents)\n${/\.[cm]?[jt]sx?$/i.test(path) ? `to use a defineApi() file, export it first: apixa export ${path} -o contract.json\n` : ""}`,
     );
     return undefined;
   }
@@ -225,6 +248,17 @@ const phpType = (document: unknown, response: unknown): string | undefined => {
   return schema && (schema.type === "array" ? "array" : JSON.stringify(schema));
 };
 
+/** `python-fastapi` runs a pattern on the parsed `datetime`, so each request with one fails. True when one was removed. */
+function dropDatePatterns(node: unknown): boolean {
+  if (typeof node !== "object" || node === null) return false;
+  const schema = node as { format?: unknown; pattern?: unknown };
+  const drop =
+    typeof schema.pattern === "string" &&
+    (schema.format === "date" || schema.format === "date-time");
+  if (drop) delete schema.pattern;
+  return Object.values(node).reduce<boolean>((any, v) => dropDatePatterns(v) || any, drop);
+}
+
 /**
  * The document as a backend's generator can read it, with what was changed. Each status range becomes its first status: a
  * server that answers 200 keeps a `2XX` contract. For Laravel, statuses of one operation with the same body become one:
@@ -233,6 +267,8 @@ const phpType = (document: unknown, response: unknown): string | undefined => {
 function documentFor(backend: string, document: unknown): { input: unknown; notes: string[] } {
   const input = structuredClone(document) as { paths: Record<string, Record<string, unknown>> };
   const notes = new Set<string>();
+  if (backend === "fastapi" && dropDatePatterns(input))
+    notes.add("no pattern on a date or date-time, which the format states");
   for (const item of Object.values(input.paths))
     for (const value of Object.values(item)) {
       const operation = value as { operationId?: string; responses?: Record<string, unknown> };
@@ -272,7 +308,7 @@ async function runBackend(
   out: string,
   version: string,
 ): Promise<ContractExitCode> {
-  const { generator, beta } = BACKENDS[backend]!;
+  const { generator, beta, before } = BACKENDS[backend]!;
   if (beta)
     io.err(`${backend}: OpenAPI Generator marks ${generator} as beta; review the generated code\n`);
   const run = async (args: readonly string[]): Promise<number | undefined> => {
@@ -301,6 +337,10 @@ async function runBackend(
   io.out(
     `generated the ${backend} backend in ${out} (OpenAPI Generator ${version}, ${generator})\n`,
   );
+  if (version === DEFAULT_GENERATOR_VERSION)
+    io.err(
+      `${backend}: before this server follows the contract:\n${before.map((step) => `  - ${step}\n`).join("")}`,
+    );
   return 0;
 }
 
@@ -355,7 +395,8 @@ export async function runGenerateCommand(
       GENERATE_USAGE,
     );
   const named = options.get("name") as string | undefined;
-  const name = named ?? nameFrom(file);
+  // A file that is no contract says so first: `--name` would not help.
+  const name = named ?? (formatOf(file) ? nameFrom(file) : "contract");
   if (name === undefined || !CLIENT_NAME.test(name))
     return usageError(
       io,

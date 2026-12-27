@@ -11,8 +11,9 @@
 // Vendor extensions and both dialect identifiers are checked on both sides: the outside tools accept them, and so do
 // Apixa's own reader (GAP-19 and GAP-21 are closed since v3.5.0) and its generator, which sets them aside before Ajv or
 // the type tool reads the contract and produces the same client with and without them.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -36,6 +37,8 @@ const PINS = {
   generatorCli: "2.44.1",
   // the OpenAPI Generator JAR the npm wrapper downloads (Maven Central latest stable when the gate was written)
   generator: "7.28.0",
+  // what the generated Express server needs to read OpenAPI 3.1 (its own package.json asks for 4, which reads only 3.0)
+  expressValidator: "5.9.1",
   // Python: scripts/interop/requirements.txt pins openapi-spec-validator 0.9.0, PyYAML 6.0.5, ruamel.yaml 0.19.1
   // and the packages a generated Python client imports.
 };
@@ -732,6 +735,96 @@ async function backends(corpus) {
     }
   }
 }
+
+// ---- runtime: the generated servers run, and one Apixa client talks to them ------------------------------------------------
+async function runtimes(corpus) {
+  section("8. The generated Express and FastAPI servers run and serve one Apixa client");
+  const node = await import(pathToFileURL(join(root, "packages/contract/dist/node.js")));
+  const path = `${join(work, "node_modules/.bin")}:${process.env.PATH}`;
+  const io = {
+    ...node.nodeIo(),
+    out: () => {},
+    err: () => {},
+    exec: async (command, args) => ({
+      code: run(command, args, { cwd: work, env: { ...process.env, PATH: path } }).code ?? 1,
+    }),
+  };
+  const kit = join(root, "scripts/interop/backends");
+  const dir = join(work, "runtime");
+  const contract = corpus.find((f) => f.endsWith("shop.json"));
+  /** A generated file with one replacement. A generator that no longer writes `from` fails here, and the edit is removed. */
+  const edit = (file, from, to) => {
+    const text = readFileSync(file, "utf8");
+    if (!text.includes(from)) throw new Error(`${file} has no ${from}: the edit is not needed now`);
+    writeFileSync(file, text.replace(from, to));
+  };
+  const servers = {
+    express: (out) => {
+      mustRun(
+        "npm",
+        ["pkg", "set", `dependencies.express-openapi-validator=${PINS.expressValidator}`],
+        {
+          cwd: out,
+        },
+      );
+      mustRun("npm", ["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], {
+        cwd: out,
+      });
+      edit(
+        join(out, "controllers/Controller.js"),
+        "schema.requestBody !== null",
+        "schema.requestBody",
+      );
+      edit(join(out, "config.js"), "8080", "8471");
+      cpSync(join(kit, "express-service.js"), join(out, "services/DefaultService.js"));
+      return [process.execPath, ["index.js"], out, 8471];
+    },
+    fastapi: (out) => {
+      const own = join(dir, "venv/bin/python");
+      mustRun(python, ["-m", "venv", join(dir, "venv")]);
+      mustRun(own, [
+        "-m",
+        "pip",
+        "install",
+        "-q",
+        "--disable-pip-version-check",
+        "-r",
+        join(out, "requirements.txt"),
+      ]);
+      cpSync(join(kit, "fastapi_impl.py"), join(out, "src/openapi_server/impl/users.py"));
+      const args = [
+        "-m",
+        "uvicorn",
+        "openapi_server.main:app",
+        "--port",
+        "8472",
+        "--loop",
+        "asyncio",
+      ];
+      return [own, args, join(out, "src"), 8472];
+    },
+  };
+  for (const [backend, prepare] of Object.entries(servers)) {
+    const code = await node.runGenerateCommand([contract, "-o", dir, "-b", backend], io);
+    check(code === 0, `shop -> -b ${backend}: apixa generate exits 0`);
+    if (code !== 0) continue;
+    const [command, args, cwd, port] = prepare(join(dir, backend));
+    const server = spawn(command, args, { cwd, stdio: "ignore" });
+    try {
+      const result = run(process.execPath, [join(kit, "check.mjs")], {
+        cwd: root,
+        env: { ...process.env, SHOP_URL: `http://127.0.0.1:${port}` },
+      });
+      check(
+        result.code === 0,
+        `shop -> -b ${backend}: the running server serves the client and refuses invalid input`,
+        result.all.slice(0, 900),
+      );
+    } finally {
+      server.kill();
+    }
+  }
+}
 function readdirDeep(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? readdirDeep(join(dir, e.name)) : [join(dir, e.name)],
@@ -776,6 +869,7 @@ try {
   else {
     await generators(groups.exported);
     await backends(groups.exported);
+    await runtimes(groups.exported);
   }
 } catch (error) {
   fail(`the run stopped: ${error.stack ?? error}`);

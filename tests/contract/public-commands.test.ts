@@ -198,6 +198,13 @@ describe("apixa generate: the client", () => {
     expect(Object.keys(document.paths)).toEqual(Object.keys(JSON.parse(fixture("store")).paths));
   });
 
+  it("a defineApi() file is not a contract, and the message says to export it", async () => {
+    const w = world({});
+    expect(await runGenerateCommand(["src/api.ts"], w.io)).toBe(1);
+    expect(w.err).toContain("a contract must be .yaml, .yml or .json");
+    expect(w.err).toContain("apixa export src/api.ts -o contract.json");
+  });
+
   it("-o, --out and --name choose the folder and the client name", async () => {
     const w = world({ "store.json": fixture("store") });
     expect(
@@ -396,6 +403,25 @@ describe("apixa generate -b <backend>", () => {
     expect(statuses).not.toContain("410");
     expect(await runGenerateCommand(["store.json", "-b", "fastapi"], w.io)).toBe(0);
     expect(w.ran.at(-1)).toContain("generated/store.openapi.json");
+  });
+
+  it("-b fastapi gets no pattern on a date: its models run it on the parsed date and fail", async () => {
+    const contract = JSON.parse(fixture("store"));
+    const day = { type: "string", format: "date-time", pattern: "^[0-9]", maxLength: 40 };
+    contract.components.schemas.Moment = {
+      type: "object",
+      properties: { at: day, code: { type: "string", pattern: "^[a-z]+$", maxLength: 9 } },
+    };
+    for (const backend of ["fastapi", "express"]) {
+      const w = world({ "store.json": JSON.stringify(contract) });
+      expect(await runGenerateCommand(["store.json", "-b", backend], w.io)).toBe(0);
+      const own = w.written.get(`generated/store.${backend}.openapi.json`);
+      expect(own !== undefined, backend).toBe(backend === "fastapi");
+      const { at, code } = JSON.parse(own ?? w.written.get("generated/store.openapi.json")!)
+        .components.schemas.Moment.properties;
+      expect(at.pattern).toBe(backend === "fastapi" ? undefined : "^[0-9]");
+      expect(code.pattern).toBe("^[a-z]+$");
+    }
   });
 
   it("does not warn about status ranges for exact statuses or for express", async () => {
