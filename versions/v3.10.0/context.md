@@ -2,19 +2,22 @@
 
 Frozen milestone context. Living direction: [`docs/context.md`](../../docs/context.md). Opened by
 [#233](https://github.com/a2mby/apixa/issues/233) on 2026-12-24, after [v3.9.0](../v3.9.0/) was merged. The folder name is the next free number,
-not a release decision.
+not a release decision. Continued in [#235](https://github.com/a2mby/apixa/issues/235) and
+[#237](https://github.com/a2mby/apixa/issues/237).
 
 ## Goal
 
-Finish what stands between the merged code and an owner decision about Apixa v4: ADR 014 R3, a review of R2, the contract
-decisions that were already approved, and an audit of every package.
+Make ADR 014 R3 the one behavior of Apixa, review R2, finish the contract decisions that were already approved, and audit every package.
 
 ## Success
 
-- A client that does not set `edition` behaves as in v3.9.0, except for the fixes listed in the plan.
+- Every client has the same behavior, and each difference from the published `3.0.0` is documented.
 - Every known critical or high defect is fixed with a test.
 - What is not finished, or not met, is written down.
 
 ## Not a release
 
-Nothing here is versioned, tagged or published. The owner decides on the merge, on `edition: "next"` as the v4 default, and on the release.
+Nothing here is versioned, tagged or published. Later milestones are v3.11.0, v3.12.0 and so on. A finished milestone does not mean that v4 is
+ready: that decision, and every release, belongs to the owner.
+
+The audits were made by the author of the changes. They do not replace an independent review.

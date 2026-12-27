@@ -123,7 +123,7 @@ Every call then runs through `request/pipeline.ts`:
     for nullable lookups); `schema: { entity: false }` skips it. `count`, `exists`, deletes, and custom
     operations do not use the entity schema. Final built-in structural and pagination checks follow.
     Empty 204/205 is validated as `undefined`; an allowed 404 skips it. A resource `schema.error`
-    validates a non-success JSON body and still fails the call (`phase: "error"` when it does not match).
+    validates a non-success JSON body and still fails the call (an `HttpError` with `bodyIssues` when it does not match).
     Advanced-transfer protocol steps do not inherit those schemas or a custom response order.
 11. Return the data, or the `ApiResponse` envelope (including `source`, and `skipped: true` on `getMany([])`) when `{ full: true }` is passed.
 

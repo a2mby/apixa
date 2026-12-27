@@ -4,6 +4,8 @@
 **Date:** 2026-11-16  
 **Related:** [ADR-006](./006-operation-schema-and-simplified-api-state.md), [ADR-007](./ADR-007-apixa-v3-unified-api-contract.md)
 
+> **Changed on 2026-12-27 ([#237](https://github.com/a2mby/apixa/issues/237)):** a body that fails `schema.error` is no longer a `SchemaValidationError` with phase `error`. It is the `HttpError` of the response, with the issues in `bodyIssues` ([ADR 014](./014-consistency-redesign-proposal.md), F-006).
+
 ## Context
 
 Apixa already resolves root, resource, and operation configuration in one place (`prepareLayers`) and runs one request pipeline. Advanced behavior was spread across legacy fields (`timeout`, `retry`, `response`, `middleware`, query options). A second configuration engine would drift from those semantics.

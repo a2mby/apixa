@@ -107,7 +107,7 @@ only `avatar`. If the backend must learn that the list is now empty, give it a s
 
 ## 2. Validation and safety limits
 
-Rules are **opt-in** (`maxSize`, `accept`, `reject`, `max`, `fileLimits`, `maxResponseSize`) and run
+Rules are **opt-in** (`maxSize`, `accept`, `reject`, `max`, `fileLimits`, `maxResponseSize` for files) and run
 before any request is sent. One checkpoint judges live and mocked requests, so the same request gets
 the same file-rule result in both. A violation is a `ValidationError` whose `violations` are typed and
 never contain file contents or names.
@@ -140,8 +140,8 @@ never contain file contents or names.
   upload is still bounded as one request.
 - **This is not security.** `File.type` and `File.name` are chosen by the caller; extensions do not
   prove content. Your backend must validate again.
-- **Responses are unbounded by default.** `maxResponseSize` is opt-in (a per-call `maxResponseSize` may only tighten an operation's limit, never widen it). Set it on every operation that
-  reads a body into memory (`blob`, `arrayBuffer`, `text`, `json`), or use `responseType: "stream"`
+- **JSON and text responses are limited to 10 MB; `blob`, `arrayBuffer` and streams are not limited.** A per-call `maxResponseSize` may only tighten a limit you configured, never widen it. Set it on every operation that
+  reads a file into memory (`blob`, `arrayBuffer`), or use `responseType: "stream"`
   for large downloads.
 - **Custom transports:** the built-in fetch transport counts bytes while reading. A custom
   `Transport` receives the limit in `request.limits`; Apixa re-checks the finished body, but a

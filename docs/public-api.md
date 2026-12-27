@@ -159,7 +159,6 @@ optional peer `typescript` (5 or 6) beside `apixa` for the checks marked with a 
 | --------------------------------------------------------------------------------------------- | ------- |
 | `strict` or `strictNullChecks` is off \*: inference of `apixa` is wrong without it            | error   |
 | An installed `react`, `@tanstack/react-query`, `zod` or other peer has an unsupported version | error   |
-| Two resources write the same `queryKey` \*: the hooks would share their cache entries         | warning |
 | Hooks of a client that sends a token have no `scope`, and no provider has an `identity` \*    | warning |
 
 It cannot see a key or a scope that is computed at runtime. Exit codes: 0 no error, 1 at least one error, 2 the command line
