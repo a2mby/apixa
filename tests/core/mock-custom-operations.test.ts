@@ -1,4 +1,11 @@
-import { ConfigError, MockError, ParseError, ValidationError, defineApi } from "apixa/core";
+import {
+  ConfigError,
+  HttpError,
+  MockError,
+  ParseError,
+  ValidationError,
+  defineApi,
+} from "apixa/core";
 import { describe, expect, it, vi } from "vitest";
 import { protocolServer } from "../helpers/advanced-transfer-protocol.js";
 import { createFakeTransport } from "../helpers/fake-transport.js";
@@ -179,8 +186,8 @@ describe("function operations on a mocked resource", () => {
     const api = users(operations());
 
     const missing = await api.missing().catch((e: unknown) => e);
-    expect(missing).toBeInstanceOf(MockError);
-    expect(missing).toMatchObject({ code: "MOCK_NOT_FOUND" });
+    expect(missing).toBeInstanceOf(HttpError);
+    expect(missing).toMatchObject({ status: 404, code: "MOCK_NOT_FOUND" });
 
     const thrown = await api.boom().catch((e: unknown) => e);
     expect(thrown).toBeInstanceOf(RangeError);

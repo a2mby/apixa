@@ -102,6 +102,7 @@ describe("Q2 — signal binding by Core argument position", () => {
     expect(requests[0]!.url).toBe("https://api.example.com/orgs/o1/teams/t1/members/7");
     expect(client.getQueryCache().getAll()[0]!.queryKey).toEqual([
       "members",
+      "members:/orgs/:orgId/teams/:teamId/members",
       "detail",
       "7",
       { params: { orgId: "o1", teamId: "t1" } },
@@ -194,25 +195,32 @@ describe("Q3 — detail identity and invalidation", () => {
       { wrapper: wrap(client) },
     );
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(client.getQueryData(["users", "detail", "1"])).toEqual(ada);
-    expect(client.getQueryCache().findAll({ queryKey: ["users", "detail"] })).toHaveLength(1);
+    expect(client.getQueryData(["users", "users:/users", "detail", "1"])).toEqual(ada);
+    expect(
+      client.getQueryCache().findAll({ queryKey: ["users", "users:/users", "detail"] }),
+    ).toHaveLength(1);
     expect(requests).toHaveLength(1);
   });
 
   it("invalidateDetail covers keyed variants but not other ids", async () => {
     const { api } = recordingApi(() => ada);
     const client = newClient();
-    client.setQueryData(["users", "detail", "1"], ada);
-    client.setQueryData(["users", "detail", "1", { query: { expand: "team" } }], ada);
-    client.setQueryData(["users", "detail", "10"], ada);
+    client.setQueryData(["users", "users:/users", "detail", "1"], ada);
+    client.setQueryData(
+      ["users", "users:/users", "detail", "1", { query: { expand: "team" } }],
+      ada,
+    );
+    client.setQueryData(["users", "users:/users", "detail", "10"], ada);
     const { result } = renderHook(() => useResourceQuery(api.users, { queryKey: ["users"] }), {
       wrapper: wrap(client),
     });
     await act(() => result.current.invalidateDetail("1"));
     const stale = (key: unknown[]) => client.getQueryState(key)?.isInvalidated;
-    expect(stale(["users", "detail", "1"])).toBe(true);
-    expect(stale(["users", "detail", "1", { query: { expand: "team" } }])).toBe(true);
-    expect(stale(["users", "detail", "10"])).toBe(false);
+    expect(stale(["users", "users:/users", "detail", "1"])).toBe(true);
+    expect(stale(["users", "users:/users", "detail", "1", { query: { expand: "team" } }])).toBe(
+      true,
+    );
+    expect(stale(["users", "users:/users", "detail", "10"])).toBe(false);
   });
 });
 
@@ -244,8 +252,12 @@ describe("Q4 — inherited reads", () => {
     expect(result.current).toHaveProperty("findByTeam");
     expect(await act(() => result.current.count())).toBe(3);
     expect(await act(() => result.current.operations.stats())).toEqual({ total: 3 });
-    await waitFor(() => expect(client.getQueryData(["users", "operation", "count"])).toBe(3));
-    expect(client.getQueryData(["users", "operation", "stats"])).toEqual({ total: 3 });
+    await waitFor(() =>
+      expect(client.getQueryData(["users", "users:/users", "operation", "count"])).toBe(3),
+    );
+    expect(client.getQueryData(["users", "users:/users", "operation", "stats"])).toEqual({
+      total: 3,
+    });
     expectTypeOf(result.current.count).returns.resolves.toEqualTypeOf<number>();
     expectTypeOf(result.current.stats).returns.resolves.toBeUnknown();
     expectTypeOf(result.current).not.toHaveProperty("archive");

@@ -357,11 +357,11 @@ describe("unified settings", () => {
     mode = "bad";
     try {
       await api.products.getAll();
-      throw new Error("expected a schema error");
+      throw new Error("expected an HTTP error with issues");
     } catch (error) {
-      expect(error).toBeInstanceOf(SchemaValidationError);
-      expect((error as SchemaValidationError).phase).toBe("error");
-      expect((error as SchemaValidationError).status).toBe(422);
+      expect(error).toBeInstanceOf(HttpError);
+      expect(error).toMatchObject({ status: 422 });
+      expect((error as HttpError).bodyIssues).not.toHaveLength(0);
     }
     mode = "raw";
     const plain = defineApi({

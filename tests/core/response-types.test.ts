@@ -249,8 +249,8 @@ describe("empty (204/205) bodies", () => {
       const buffer = await api.docs.raw({ params: { id: "1" } });
       expect(buffer).toBeInstanceOf(ArrayBuffer);
       expect(buffer.byteLength).toBe(0);
-      expect(await api.docs.tail({ params: { id: "1" } })).toBeNull();
-      await expect(api.docs.getById("1")).rejects.toBeInstanceOf(ParseError); // default JSON stays null
+      expect(await api.docs.tail({ params: { id: "1" } })).toBeUndefined();
+      await expect(api.docs.getById("1")).rejects.toBeInstanceOf(ParseError); // a record was promised
     },
   );
 });

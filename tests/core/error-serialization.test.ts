@@ -94,19 +94,19 @@ describe("toJSON()", () => {
   it("keeps the fields a subclass adds", async () => {
     const api = defineApi({
       baseURL,
-      transport: createFakeTransport(() => ({ status: 400, body: { nope: true } })),
+      transport: createFakeTransport(() => ({ body: { nope: true } })),
       resources: {
-        items: { path: "/items", schema: { error: z.object({ message: z.string() }) } },
+        items: { path: "/items", schema: { entity: z.object({ message: z.string() }) } },
       },
     });
     const error = await fail(api.items.getById(1));
     expect(error).toBeInstanceOf(SchemaValidationError);
     expect((error as SchemaValidationError).toJSON()).toMatchObject({
       name: "SchemaValidationError",
-      phase: "error",
+      phase: "response",
       resource: "items",
       operation: "getById",
-      status: 400,
+      status: 200,
     });
   });
 });

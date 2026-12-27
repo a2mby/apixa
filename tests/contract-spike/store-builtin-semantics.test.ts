@@ -37,7 +37,7 @@ export type PlainCreateBodyIsDerived = Expect<
   >
 >;
 export type PlainUpdateBodyIsPartialEntity = Expect<
-  Equal<Args<typeof plain.users.update>[1], Partial<User>>
+  Equal<Args<typeof plain.users.update>[1], Partial<Omit<User, "id">>>
 >;
 
 // (a) schema.body on builtin create/update REPLACES the derived body (no `id?`, no `deletedAt`).

@@ -59,7 +59,7 @@ describe("mutation lifecycle parity", () => {
         const store = new ResourceMutationStore(
           client,
           { create: fn },
-          createResourceKeys({ queryKey: ["users"] }),
+          createResourceKeys({ queryKey: ["users"], resource: {} }),
           { create: local },
         );
         const native = new MutationObserver(client, { mutationKey: key, mutationFn: fn, ...local });

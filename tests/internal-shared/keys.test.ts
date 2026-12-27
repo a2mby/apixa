@@ -26,7 +26,7 @@ describe("shared resource keys", () => {
   });
 
   it("is what the React package's typed factory returns", () => {
-    const typed = createTypedKeys({ scope: ["api"], queryKey: ["users"] });
+    const typed = createTypedKeys({ scope: ["api"], queryKey: ["users"], resource: {} });
     expect(typed.detail("7")).toEqual(keys.detail("7"));
     expect(typed.infinite()).toEqual(keys.infinite());
   });

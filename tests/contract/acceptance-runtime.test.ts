@@ -99,7 +99,7 @@ describe("every validation phase runs", () => {
       failure(client(reply).api.user_accounts.create({ name: "Ada" }));
     expect((await create({ status: 409, body: { taken: true } })).data).toEqual({ taken: true });
     expect((await create({ status: 422, body: { code: "bad" } })).data).toEqual({ code: "bad" });
-    expect((await create({ status: 409, body: { code: "bad" } })).phase).toBe("error");
+    expect((await create({ status: 409, body: { code: "bad" } })).bodyIssues).toHaveLength(1);
     const undeclared = await create({ status: 500, body: { anything: 1 } });
     expect(undeclared).toBeInstanceOf(HttpError);
     expect(undeclared.data).toEqual({ anything: 1 });

@@ -47,12 +47,11 @@ const wrapperFor =
   );
 const quiet = () => new QueryClient({ retry: false });
 
-describe('edition "next": resource identity in query keys (F-054)', () => {
+describe("resource identity in query keys (F-054)", () => {
   const build = (transport: Transport) =>
     defineApi({
       baseURL,
       transport,
-      edition: "next",
       resources: { a: { path: "/a" }, b: { path: "/b" } },
     });
 
@@ -75,7 +74,7 @@ describe('edition "next": resource identity in query keys (F-054)', () => {
     const { transport } = server(() => ({}));
     const api = build(transport);
     const base = { queryKey: ["items"], scope: ["tenant"] };
-    const root = ["tenant", "a:/a", "items"];
+    const root = ["tenant", "items", "a:/a"];
     expect(createResourceQueryOptions(api.a, base).queryKey).toEqual([...root, "list"]);
     expect(createResourceController(api.a, base).keys.all()).toEqual(root);
     expect(createResourceKeys({ ...base, resource: api.a }).all()).toEqual(root);
@@ -83,16 +82,14 @@ describe('edition "next": resource identity in query keys (F-054)', () => {
     expect(result.current.keys.all()).toEqual(root);
     const resources = { a: { path: "/a" } };
     const apis = defineApis({
-      x: { baseURL, transport, edition: "next", resources },
-      y: { baseURL, transport, edition: "next", resources },
-      old: { baseURL, transport, resources },
+      x: { baseURL, transport, resources },
+      y: { baseURL, transport, resources },
     });
     const keyOf = (resource: typeof apis.x.a) =>
       createResourceQueryOptions(resource, { queryKey: ["a"] }).queryKey;
-    expect([keyOf(apis.x.a), keyOf(apis.y.a), keyOf(apis.old.a)]).toEqual([
-      ["x.a:/a", "a", "list"],
-      ["y.a:/a", "a", "list"],
-      ["a", "list"],
+    expect([keyOf(apis.x.a), keyOf(apis.y.a)]).toEqual([
+      ["a", "x.a:/a", "list"],
+      ["a", "y.a:/a", "list"],
     ]);
   });
 
@@ -112,7 +109,7 @@ describe('edition "next": resource identity in query keys (F-054)', () => {
               optimistic: {
                 list: (rows: { name: string }[]) => rows.map((r) => ({ ...r, name: "opt" })),
               } as never,
-              onSettled: () => void seen.push(client.getQueryData(["a:/a", "items", "list"])),
+              onSettled: () => void seen.push(client.getQueryData(["items", "a:/a", "list"])),
             },
           },
         }),
@@ -126,7 +123,7 @@ describe('edition "next": resource identity in query keys (F-054)', () => {
     calls.length = 0;
     await act(async () => void (await result.current.a.operations.update(1, { name: "new" })));
     expect(calls).toEqual(["PUT /a/1", "GET /a"]);
-    expect(client.getQueryData(["b:/b", "items", "list"])).toEqual([{ id: 1, name: "old" }]);
+    expect(client.getQueryData(["items", "b:/b", "list"])).toEqual([{ id: 1, name: "old" }]);
   });
 
   it("prefetched data hydrates under the key the hook reads", async () => {
@@ -150,12 +147,11 @@ describe('edition "next": resource identity in query keys (F-054)', () => {
   });
 });
 
-describe('edition "next": one owner of retries (F-055)', () => {
-  const build = (transport: Transport, edition: "next" | false = "next") =>
+describe("one owner of retries (F-055)", () => {
+  const build = (transport: Transport) =>
     defineApi({
       baseURL,
       transport,
-      ...(edition ? { edition } : {}),
       retry: { count: 2, delay: 0, methods: ["GET", "POST"] },
       resources: { a: { path: "/a" } },
     });
@@ -189,11 +185,6 @@ describe('edition "next": one owner of retries (F-055)', () => {
   ])("%s", async (_name, config, options, expected) => {
     const { transport, calls } = failing();
     expect(await attempts(build(transport), calls, config as never, options)).toBe(expected);
-  });
-
-  it("clients without the edition still multiply", async () => {
-    const { transport, calls } = failing();
-    expect(await attempts(build(transport, false), calls, { retry: 1 })).toBe(6);
   });
 
   it("a retry that succeeds, and Core used directly", async () => {
@@ -235,7 +226,6 @@ describe('edition "next": one owner of retries (F-055)', () => {
     const keys: (string | null)[] = [];
     const api = defineApi({
       baseURL,
-      edition: "next",
       retry: { count: 2, delay: 0, methods: ["POST"] },
       transport: {
         request: async ({ headers }) => {
@@ -286,7 +276,6 @@ it("F-053: no content is cached as null, because a query cannot hold undefined",
   const api = defineApi({
     baseURL,
     transport,
-    edition: "next",
     resources: {
       jobs: {
         path: "/jobs",

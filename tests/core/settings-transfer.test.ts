@@ -92,7 +92,7 @@ describe("advanced transfer steps do not inherit resource schemas or response or
     expect(isHttpError(failure) ? failure.data : undefined).toEqual({ error: "expired url" });
 
     const missing = await api.files.getById("absent").catch((error: unknown) => error);
-    expect(missing).toBeInstanceOf(SchemaValidationError);
-    expect(missing).toMatchObject({ phase: "error", status: 404 });
+    expect(missing).toBeInstanceOf(HttpError);
+    expect(missing).toMatchObject({ status: 404, bodyIssues: [{}] });
   });
 });

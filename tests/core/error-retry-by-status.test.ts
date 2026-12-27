@@ -1,4 +1,4 @@
-import { createFetchTransport, HttpError, SchemaValidationError, defineApi } from "@apixa/core";
+import { createFetchTransport, HttpError, defineApi } from "@apixa/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createFakeTransport } from "../helpers/fake-transport.js";
@@ -49,8 +49,8 @@ describe("retry is decided by the HTTP status, not by the error body", () => {
     });
     const error = await fail(api.items.getById(1));
     expect(calls.n).toBe(3);
-    expect(error).toBeInstanceOf(SchemaValidationError);
-    expect(error).toMatchObject({ status: 502, attempt: 2, phase: "error" });
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({ status: 502, attempt: 2, bodyIssues: [{}] });
   });
 
   it("makes the same number of attempts with and without schema.error", async () => {
@@ -85,7 +85,7 @@ describe("retry is decided by the HTTP status, not by the error body", () => {
     const { api, calls } = client({ status: 404, body: { error: "x" }, errorSchema: Message });
     const error = await fail(api.items.getById(1));
     expect(calls.n).toBe(1);
-    expect(error).toBeInstanceOf(SchemaValidationError);
+    expect(error).toMatchObject({ status: 404, bodyIssues: [{}] });
   });
 
   it("lets a custom shouldRetry decide for a mismatched body", async () => {
@@ -103,7 +103,7 @@ describe("retry is decided by the HTTP status, not by the error body", () => {
     });
     await fail(api.items.getById(1));
     expect(calls.n).toBe(1);
-    expect(seen[0]).toBeInstanceOf(SchemaValidationError);
+    expect(seen[0]).toMatchObject({ status: 502, bodyIssues: [{}] });
   });
 
   it("still retries a 5xx with a matching body, and leaves a matched error as HttpError", async () => {

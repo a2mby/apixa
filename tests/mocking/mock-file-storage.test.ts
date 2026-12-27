@@ -98,14 +98,17 @@ describe("inline named datasets use the same file storage and managed lifecycle"
     expect(mockFiles(api).size).toBe(0);
   });
 
-  it("keeps clients isolated and reports a missing record as MockError", async () => {
+  it("keeps clients isolated and reports a missing record as a 404", async () => {
     const a = make();
     const b = make();
     const beforeB = await b.users.getById("1");
     const row = await a.users.patch("1", { email: new Blob(["a"]) });
     expect(mockFiles(b).has(row.email)).toBe(false);
-    await expect(a.users.getById("missing")).rejects.toBeInstanceOf(MockError);
-    await expect(a.users.getById("missing")).rejects.toMatchObject({ code: "MOCK_NOT_FOUND" });
+    await expect(a.users.getById("missing")).rejects.toMatchObject({
+      name: "HttpError",
+      status: 404,
+      code: "MOCK_NOT_FOUND",
+    });
     resetMock(a);
     expect(mockFiles(a).size).toBe(0);
     expect(await b.users.getById("1")).toEqual(beforeB);

@@ -95,7 +95,7 @@ describe("response pipeline (v3 Decisions 22-27)", () => {
       });
 
       await expect(api.items.getById("1")).rejects.toBeInstanceOf(ResponseShapeError);
-      await expect(api.items.clear205()).resolves.toBeNull();
+      await expect(api.items.clear205()).resolves.toBeUndefined();
       expect(unwrapCalled).toBe(0);
       expect(parseCalled).toBe(0);
       expect(validateCalled).toBe(0);

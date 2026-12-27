@@ -124,10 +124,11 @@ describe("error responses (Core has ONE schema.error per resource: the contract'
     expect(e2.status).toBe(422);
   });
 
-  it("rejects an error body matching neither shape with phase 'error'", async () => {
+  it("rejects an error body matching neither shape: an HttpError with bodyIssues", async () => {
     const { api } = client(() => ({ status: 404, body: { unexpected: true } }));
-    const error = (await failure(api.users.getById(1))) as SchemaValidationError;
-    expect(error.phase).toBe("error");
+    const error = (await failure(api.users.getById(1))) as HttpError;
+    expect(error.status).toBe(404);
+    expect(error.bodyIssues).toBeDefined();
   });
 
   it("LIMITATION: status-specific responses collapse. A 422 body shaped like the 404 body is still accepted", async () => {

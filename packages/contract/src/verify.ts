@@ -83,14 +83,20 @@ async function check(
         status: "ignored",
         message: `asked for ${filter} and also got ${error.extraIds.length} other record(s): the backend ignores this filter`,
       };
+    // Core refuses a record that does not match the filter, unless the operation has `verify: false`.
+    if (error instanceof ResponseShapeError && error.message.includes(`does not match "${field}"`))
+      return {
+        status: "ignored",
+        message: `asked for ${filter} and got another record: the backend ignores this filter, so ${operation} fails`,
+      };
     return { status: "failed", message: error instanceof Error ? error.message : String(error) };
   }
 }
 
 /**
  * Runs `getBy`, `findFirst` and `getMany` of every resource against the real backend and reports the backends that
- * ignore the filter. Core cannot see that from one response: a server that drops an unknown query parameter answers
- * `200` with its first record, whatever was asked.
+ * ignore the filter: a server that drops an unknown query parameter answers `200` with its first record, whatever was
+ * asked. Core refuses such a record at the call; this finds it before a user does.
  *
  * It sends real read requests with the client's own configuration (base URL, headers, token), so point the client at a
  * development or staging backend that has at least two records per resource. It never writes. Mocked resources are

@@ -63,7 +63,7 @@ describe("which shape does each Core schema stage see when `transforms` are conf
     expect(seen.query).toEqual([{ minPrice: 2 }]); // client names
     expect(wireUrl).toContain("min_price=2"); // wire names
     expect(seen.response).toEqual([{ productId: 1, productName: "Pen" }]); // transformed to client names
-    expect(seen.error).toEqual([{ error_code: "E1" }]); // NOT transformed
+    expect(seen.error).toEqual([{ errorCode: "E1" }]); // transformed to client names
   });
 
   it("a wire-shaped contract schema therefore FAILS on the response once a response key transform is on", async () => {

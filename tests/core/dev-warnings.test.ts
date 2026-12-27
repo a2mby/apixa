@@ -23,21 +23,23 @@ describe("development warnings: a custom operation named like a builtin (F-007)"
   });
 
   it("warns once when a builtin name has its own path without :id", () => {
-    build("me", { preset: [], update: { method: "PATCH", path: "" } });
+    build("me", { preset: [], exists: { path: "/me" } });
     expect(warn).toHaveBeenCalledTimes(1);
     const text = String(warn.mock.calls[0]?.[0]);
-    expect(text).toContain("me.update");
-    expect(text).toContain("(id, body, options?)");
+    expect(text).toContain("me.exists");
+    expect(text).toContain("(id, options?)");
     expect(text).toContain('Set signature: "declared" or rename the operation');
   });
 
   it("does not warn when the operation declares its own signature", () => {
-    build("own", { preset: [], update: { method: "PATCH", path: "", signature: "declared" } });
+    build("own", { preset: [], exists: { path: "/me", signature: "declared" } });
+    // Without a place for the id these take their declared arguments by themselves (F-004).
+    build("mine", { preset: [], update: { method: "PATCH", path: "" }, delete: { path: "/me" } });
     expect(warn).not.toHaveBeenCalled();
   });
 
   it("warns once per cause, however often the client is built", () => {
-    for (let i = 0; i < 3; i++) build("once", { patch: { method: "PATCH", path: "/profile" } });
+    for (let i = 0; i < 3; i++) build("once", { exists: { path: "/profile" } });
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -51,7 +53,7 @@ describe("development warnings: a custom operation named like a builtin (F-007)"
 
   it("does not warn in production, or where there is no NODE_ENV", () => {
     vi.stubEnv("NODE_ENV", "production");
-    build("prod", { update: { method: "PATCH", path: "" } });
+    build("prod", { exists: { path: "/me" } });
     expect(warn).not.toHaveBeenCalled();
   });
 

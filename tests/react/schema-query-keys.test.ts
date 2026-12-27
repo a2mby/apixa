@@ -49,7 +49,7 @@ describe("schema.query and TanStack Query keys", () => {
       queryKey: ["products"],
       query: { limit: 5 },
     });
-    expect(raw.queryKey).toEqual(["products", "list", { limit: 5 }]);
+    expect(raw.queryKey).toEqual(["products", "products:/products", "list", { limit: 5 }]);
     // Two spellings of the same logical request share one cache entry.
     expect(raw.queryKey).toEqual(typed.queryKey);
     await (raw.queryFn as (c: { signal: AbortSignal }) => Promise<unknown>)({
@@ -64,7 +64,7 @@ describe("schema.query and TanStack Query keys", () => {
       queryKey: ["products"],
       query: { limit: "x" } as never,
     });
-    expect(options.queryKey).toEqual(["products", "list", { limit: "x" }]);
+    expect(options.queryKey).toEqual(["products", "products:/products", "list", { limit: "x" }]);
     await expect(
       (options.queryFn as (c: { signal: AbortSignal }) => Promise<unknown>)({
         signal: new AbortController().signal,

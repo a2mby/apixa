@@ -38,7 +38,7 @@ describe("React integration inference from Apixa ResourceClient", () => {
     expectTypeOf<InferListData<R>>().toEqualTypeOf<User[]>();
     expectTypeOf<InferEntity<R>>().toEqualTypeOf<User>();
     expectTypeOf<InferCreateBody<R>>().toEqualTypeOf<CreateBodyOf<User>>();
-    expectTypeOf<InferUpdateBody<R>>().toEqualTypeOf<Partial<User>>();
+    expectTypeOf<InferUpdateBody<R>>().toEqualTypeOf<Partial<Omit<User, "id">>>();
 
     const query = createResourceQueryController(api.users, { queryKey: ["users"] });
     expectTypeOf(query.listOptions().queryFn).returns.resolves.toEqualTypeOf<User[]>();

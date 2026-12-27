@@ -208,9 +208,16 @@ describe("infinite mode of useResourceQuery", () => {
     );
     await waitFor(() => expect(both.result.current.infinite.data).toBeDefined());
     await waitFor(() => expect(both.result.current.list.data).toBeDefined());
-    expect(client.getQueryData(["posts", "list"])).toHaveProperty("data");
-    expect(client.getQueryData(["posts", "infinite", "getAll"])).toHaveProperty("pages");
-    expect(both.result.current.infinite.keys.infinite()).toEqual(["posts", "infinite", "getAll"]);
+    expect(client.getQueryData(["posts", "posts:/posts", "list"])).toHaveProperty("data");
+    expect(client.getQueryData(["posts", "posts:/posts", "infinite", "getAll"])).toHaveProperty(
+      "pages",
+    );
+    expect(both.result.current.infinite.keys.infinite()).toEqual([
+      "posts",
+      "posts:/posts",
+      "infinite",
+      "getAll",
+    ]);
   });
 
   it("keyParts separates filtered lists; the page cursor is never in the key", async () => {
@@ -235,7 +242,7 @@ describe("infinite mode of useResourceQuery", () => {
         .getQueryCache()
         .getAll()
         .map((q) => q.queryKey),
-    ).toEqual([["posts", "infinite", "getAll", { tag: "a" }]]);
+    ).toEqual([["posts", "posts:/posts", "infinite", "getAll", { tag: "a" }]]);
   });
 
   it("invalidation (resource-wide, lists, and default mutation policy) refetches infinite lists", async () => {
@@ -322,15 +329,22 @@ describe("infinite mode of useResourceQuery", () => {
     );
     expect(requests).toHaveLength(3);
     expect(
-      (browser.getQueryData(["posts", "infinite", "getAll", "other"]) as InfiniteData<CursorPage>)
-        .pages,
+      (
+        browser.getQueryData([
+          "posts",
+          "posts:/posts",
+          "infinite",
+          "getAll",
+          "other",
+        ]) as InfiniteData<CursorPage>
+      ).pages,
     ).toHaveLength(2);
 
     const options = createResourceInfiniteQueryOptions(api.posts, {
       queryKey: ["posts"],
       infinite: cursorPaging,
     });
-    expect(options.queryKey).toEqual(["posts", "infinite", "getAll"]);
+    expect(options.queryKey).toEqual(["posts", "posts:/posts", "infinite", "getAll"]);
   });
 
   it("forwards TanStack's AbortSignal into Core and cancels on unmount", async () => {

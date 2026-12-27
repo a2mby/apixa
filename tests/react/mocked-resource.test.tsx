@@ -91,7 +91,7 @@ describe("TanStack Query over a mocked Core resource", () => {
     });
     rerender();
     await waitFor(() => expect(client.getQueryCache().getAll()).toHaveLength(1));
-    expect(client.getQueryCache().getAll()[0]?.queryKey).toEqual(["users", "list"]);
+    expect(client.getQueryCache().getAll()[0]?.queryKey).toEqual(["users", "users:/users", "list"]);
   });
 
   describe("custom declarative operations with mock handlers", () => {

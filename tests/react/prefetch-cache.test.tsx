@@ -54,7 +54,7 @@ describe("prefetch", () => {
     );
     await act(() => result.current.prefetch());
     expect(requests).toHaveLength(1);
-    expect(client.getQueryData(["users", "list"])).toEqual([ada, grace]);
+    expect(client.getQueryData(["users", "users:/users", "list"])).toEqual([ada, grace]);
     // Fresh per staleTime: prefetching again does not fetch.
     await act(() => result.current.prefetch());
     expect(requests).toHaveLength(1);
@@ -144,8 +144,11 @@ describe("prefetch", () => {
     );
     await act(() => Promise.all([a.result.current.prefetch(), a.result.current.prefetch()]));
     expect(requests).toHaveLength(1);
-    expect(client.getQueryData(["tenant-a", "users", "list"])).toEqual([ada, grace]);
-    expect(client.getQueryData(["tenant-b", "users", "list"])).toBeUndefined();
+    expect(client.getQueryData(["tenant-a", "users", "users:/users", "list"])).toEqual([
+      ada,
+      grace,
+    ]);
+    expect(client.getQueryData(["tenant-b", "users", "users:/users", "list"])).toBeUndefined();
     await act(() => b.result.current.prefetch());
     expect(requests).toHaveLength(2);
   });
@@ -184,7 +187,7 @@ describe("cache helpers", () => {
 
     client.setQueryData(result.current.keys.detail("1"), ada);
     act(() => result.current.cache.remove());
-    expect(client.getQueryData(["users", "list"])).toBeUndefined();
+    expect(client.getQueryData(["users", "users:/users", "list"])).toBeUndefined();
     // Exact by default: the detail entry survives.
     expect(client.getQueryData(result.current.keys.detail("1"))).toEqual(ada);
   });
@@ -294,9 +297,9 @@ describe("dynamic query keys", () => {
       .getAll()
       .map((q) => q.queryKey);
     expect(keys).toEqual([
-      ["users", "list"], // the (disabled) observed list
-      ["users", "detail", "1"],
-      ["users", "operation", "stats", "day"],
+      ["users", "users:/users", "list"], // the (disabled) observed list
+      ["users", "users:/users", "detail", "1"],
+      ["users", "users:/users", "operation", "stats", "day"],
     ]);
   });
 

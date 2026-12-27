@@ -42,7 +42,7 @@ describe("per-call headers and meta are not query identity (TAN-001)", () => {
       args: [{ query }],
     });
 
-    expect(tokenA.queryKey).toEqual(["users", "list", query]);
+    expect(tokenA.queryKey).toEqual(["users", "users:/users", "list", query]);
     expect(tokenA.queryKey).toEqual(tokenB.queryKey);
     expect(tokenA.queryKey).toEqual(plain.queryKey);
     const serialized = JSON.stringify(tokenB.queryKey);

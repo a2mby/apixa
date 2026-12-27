@@ -445,6 +445,7 @@ describe("native query parity and read operations", () => {
       "tenant",
       "acme",
       "users",
+      "users:/organizations/:orgId/users",
       "list",
       [{ params: { orgId: "acme" } }],
     ]);

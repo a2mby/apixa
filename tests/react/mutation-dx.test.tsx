@@ -195,11 +195,11 @@ describe("idempotency keys through TanStack mutation retries", () => {
     expect(keys()).toEqual(["mine"]);
   });
 
-  it("nested Core and TanStack count: one key for every attempt, a new key next call", async () => {
-    // Core retries once inside each TanStack attempt; TanStack retries the whole call once.
+  it("TanStack's retry replaces Core's: one key for every attempt, a new key next call", async () => {
+    // The hook's own retry is the one owner (F-055): Core sends once per TanStack attempt.
     const requests: TransportRequest[] = [];
     let i = 0;
-    const statuses = [503, 503, 503, 200, 200];
+    const statuses = [503, 200, 200];
     const client = defineApi({
       baseURL: "https://x.dev",
       retry: { count: 1, delay: 0, jitter: false, methods: ["POST"] },
@@ -220,13 +220,13 @@ describe("idempotency keys through TanStack mutation retries", () => {
     );
     await act(() => result.current.create({ name: "Ada" }));
     const keys = requests.map((r) => r.headers.get("idempotency-key"));
-    expect(keys).toHaveLength(4); // 2 Core attempts × 2 TanStack attempts
+    expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(1);
     await act(() => result.current.create({ name: "Ada" }));
-    expect(requests[4]!.headers.get("idempotency-key")).not.toBe(keys[0]);
+    expect(requests[2]!.headers.get("idempotency-key")).not.toBe(keys[0]);
   });
 
-  it("nested retries exhausted: the mutation rejects after 4 attempts that share one key", async () => {
+  it("retries exhausted: the mutation rejects after 2 attempts that share one key", async () => {
     const requests: TransportRequest[] = [];
     const client = defineApi({
       baseURL: "https://x.dev",
@@ -250,7 +250,7 @@ describe("idempotency keys through TanStack mutation retries", () => {
     });
     await waitFor(() => expect(result.current.create.isError).toBe(true));
     const keys = requests.map((r) => r.headers.get("idempotency-key"));
-    expect(keys).toHaveLength(4);
+    expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(1);
     expect(result.current.create.failureCount).toBe(2);
   });

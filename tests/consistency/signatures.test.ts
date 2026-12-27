@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { ConfigError, defineApi, defineApis, describeApi, type Transport } from "apixa";
+import { ConfigError, defineApi, describeApi, type Transport } from "apixa";
 
 type Sent = { url: string; method: string; body: unknown };
 
@@ -27,12 +27,10 @@ const Subtask = z.object({
 });
 const baseURL = "https://api.test";
 
-describe('edition: "next" (ADR 014 R3)', () => {
-  it("only accepts the literal and is described", () => {
-    expect(() => defineApi({ baseURL, edition: "4" as never, resources: {} })).toThrow(ConfigError);
-    const api = defineApi({ baseURL, edition: "next", resources: { users: { path: "/users" } } });
-    expect(describeApi(api).edition).toBe("next");
-    expect(describeApi(defineApi({ baseURL, resources: {} }))).not.toHaveProperty("edition");
+describe("signatures and bodies (ADR 014)", () => {
+  it("has one behavior: `edition` is an unknown option", () => {
+    // @ts-expect-error there is no such option
+    expect(() => defineApi({ baseURL, edition: "next", resources: {} })).toThrow(ConfigError);
   });
 
   it("F-004: a custom DELETE has no body by default", async () => {
@@ -40,7 +38,6 @@ describe('edition: "next" (ADR 014 R3)', () => {
     const api = defineApi({
       baseURL,
       transport,
-      edition: "next",
       resources: {
         cart: {
           path: "/cart/items",
@@ -66,7 +63,6 @@ describe('edition: "next" (ADR 014 R3)', () => {
     expect(() =>
       defineApi({
         baseURL,
-        edition: "next",
         resources: {
           // @ts-expect-error this operation has no request body
           a: { path: "/a", operations: { drop: { method: "DELETE", schema: { body } } } },
@@ -75,7 +71,6 @@ describe('edition: "next" (ADR 014 R3)', () => {
     ).toThrow(/hasBody is false/);
     defineApi({
       baseURL,
-      edition: "next",
       resources: {
         a: {
           path: "/a",
@@ -85,28 +80,12 @@ describe('edition: "next" (ADR 014 R3)', () => {
     });
   });
 
-  it("F-004: without edition nothing changes", async () => {
-    const { sent, transport } = recorder();
-    const api = defineApi({
-      baseURL,
-      transport,
-      resources: {
-        cart: { path: "/cart", operations: { remove: { method: "DELETE", path: "/:id" } } },
-      },
-    });
-    await api.cart.remove({ a: 1 }, { params: { id: 2 } });
-    expect(sent[0]).toMatchObject({ body: { a: 1 } });
-    // @ts-expect-error a body comes first
-    void (() => api.cart.remove({ params: { id: 2 } }));
-  });
-
   it("F-004: an id builtin whose path has no parameter takes its declared arguments", async () => {
     const { sent, transport } = recorder({ theme: "dark" });
     const Settings = z.object({ theme: z.string() });
     const api = defineApi({
       baseURL,
       transport,
-      edition: "next",
       resources: {
         settings: {
           path: "/settings",
@@ -135,7 +114,6 @@ describe('edition: "next" (ADR 014 R3)', () => {
     const api = defineApi({
       baseURL,
       transport,
-      edition: "next",
       resources: {
         users: {
           path: "/orgs/:org/users",
@@ -162,7 +140,7 @@ describe('edition: "next" (ADR 014 R3)', () => {
     const resources = {
       subtasks: { path: "/tasks/:taskId/subtasks", schema: { entity: Subtask } },
     } as const;
-    const api = defineApi({ baseURL, transport, edition: "next", resources });
+    const api = defineApi({ baseURL, transport, resources });
     await api.subtasks.create({ title: "t", done: false }, { params: { taskId: 7 } });
     expect(sent[0]).toMatchObject({ body: { title: "t", done: false } });
     void (() => {
@@ -171,9 +149,6 @@ describe('edition: "next" (ADR 014 R3)', () => {
       // @ts-expect-error so does the id of an update
       void api.subtasks.update(1, { id: 1, done: true }, { params: { taskId: 7 } });
       void api.subtasks.createMany([{ title: "t", done: false }], { params: { taskId: 7 } });
-      const old = defineApi({ baseURL, transport, resources });
-      // @ts-expect-error the 3.x client still asks for it
-      void old.subtasks.create({ title: "t", done: false }, { params: { taskId: 7 } });
     });
   });
 
@@ -188,7 +163,6 @@ describe('edition: "next" (ADR 014 R3)', () => {
     const api = defineApi({
       baseURL,
       transport,
-      edition: "next",
       resources: {
         products: {
           path: "/products",
@@ -204,43 +178,23 @@ describe('edition: "next" (ADR 014 R3)', () => {
     expectTypeOf<Parameters<typeof api.products.patch>[1]>().toEqualTypeOf<{ name?: string }>();
   });
 
-  it("schema.entity types and validates records in both editions; both names at once are refused", async () => {
-    for (const edition of [undefined, "next"] as const) {
-      const { transport } = recorder({ id: "x" });
-      const api = defineApi({
-        baseURL,
-        transport,
-        ...(edition ? { edition } : {}),
-        resources: { s: { path: "/s", schema: { entity: Subtask } } },
-      });
-      await expect(api.s.getById(1)).rejects.toThrow(/response schema validation/);
-      expectTypeOf<Awaited<ReturnType<typeof api.s.getById>>>().toEqualTypeOf<
-        z.infer<typeof Subtask>
-      >();
-      expect(describeApi(api).resources.s!.entity).toBe(Subtask);
-    }
+  it("schema.entity types and validates records; both names at once are refused", async () => {
+    const { transport } = recorder({ id: "x" });
+    const api = defineApi({
+      baseURL,
+      transport,
+      resources: { s: { path: "/s", schema: { entity: Subtask } } },
+    });
+    await expect(api.s.getById(1)).rejects.toThrow(/response schema validation/);
+    expectTypeOf<Awaited<ReturnType<typeof api.s.getById>>>().toEqualTypeOf<
+      z.infer<typeof Subtask>
+    >();
+    expect(describeApi(api).resources.s!.entity).toBe(Subtask);
     expect(() =>
       defineApi({
         baseURL,
         resources: { s: { path: "/s", schema: { entity: Subtask, response: Subtask } } },
       }),
     ).toThrow(/same option/);
-  });
-
-  it("each client of defineApis has its own edition", async () => {
-    const { sent, transport } = recorder();
-    const drop = { method: "DELETE", path: "/x" } as const;
-    const apis = defineApis({
-      old: { baseURL, transport, resources: { a: { path: "/a", operations: { drop } } } },
-      new: {
-        baseURL,
-        transport,
-        edition: "next",
-        resources: { a: { path: "/a", operations: { drop } } },
-      },
-    });
-    await apis.old.a.drop({ body: 1 });
-    await apis.new.a.drop();
-    expect(sent.map((s) => s.body)).toEqual([{ body: 1 }, undefined]);
   });
 });

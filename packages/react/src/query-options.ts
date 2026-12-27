@@ -20,7 +20,6 @@ import {
   createResourceKeys,
   describeOperations,
   isPlainObject,
-  resourceIdentity,
   type OperationInfo,
 } from "@apixa/internal-shared";
 import type {
@@ -292,16 +291,15 @@ export function retries(retry: unknown): boolean {
 }
 
 /**
- * Edition "next": one owner of retries (F-055). When TanStack repeats the call, Core sends it once,
+ * One owner of retries (F-055). When TanStack repeats the call, Core sends it once,
  * so the attempts do not multiply. A `retry` in the call's own options is explicit and stays.
  */
 export function withoutCoreRetry(
-  resource: object,
   info: OperationInfo,
   values: readonly unknown[],
 ): readonly unknown[] {
   const index = info.optionsIndex;
-  if (index === null || resourceIdentity(resource)?.key === undefined) return values;
+  if (index === null) return values;
   const current = values[index];
   if (isPlainObject(current) && current.retry !== undefined) return values;
   return withOptions(values, info, { retry: false });
@@ -318,7 +316,7 @@ async function callRead(
   const query = context.client?.getQueryCache().find({ queryKey: context.queryKey, exact: true });
   // TanStack's own default: 3 in a browser, none on a server.
   const retry = query && (query.options.retry ?? typeof window !== "undefined");
-  const args = retries(retry) ? withoutCoreRetry(resource, info, values) : values;
+  const args = retries(retry) ? withoutCoreRetry(info, values) : values;
   const data = await (run as (...values: unknown[]) => Promise<unknown>)(...args);
   return data === undefined ? null : data;
 }

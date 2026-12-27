@@ -48,11 +48,11 @@ function client() {
 }
 
 describe("DELETE handler returning null", () => {
-  it("completes as 204 with a null body and the record removed", async () => {
+  it("completes as 204 without a body and the record removed", async () => {
     const api = client();
     const response = await api.users.purge({ full: true });
     expect(response.status).toBe(204);
-    expect(response.data).toBeNull();
+    expect(response.data).toBeUndefined();
     expect(response.request.mocked).toBe(true);
     expect(response.request.method).toBe("DELETE");
     expect(response.request.url).toBe("https://x.dev/users/purge");
@@ -61,9 +61,9 @@ describe("DELETE handler returning null", () => {
     expect((await api.users.getById(2)).name).toBe("Bob");
   });
 
-  it("resolves the call to null, and a later delete sees the committed store", async () => {
+  it("resolves the call to undefined, and a later delete sees the committed store", async () => {
     const api = client();
-    await expect(api.users.purge()).resolves.toBeNull();
+    await expect(api.users.purge()).resolves.toBeUndefined();
     expect(await api.users.exists(1)).toBe(false);
     await expect(api.users.purge()).rejects.toMatchObject({ code: "MOCK_NOT_FOUND" });
     expect(await api.users.count()).toBe(1);

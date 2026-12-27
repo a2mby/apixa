@@ -337,15 +337,15 @@ export interface OperationDefinition<S = OperationSchema> extends LayerOptions {
   join?: "append";
   /**
    * `"declared"`: an operation named like a builtin (`update`, `createMany`) takes its arguments,
-   * method, path and result from this definition only, like any other custom operation. In edition
-   * "next" a `getById`, `update`, `patch` or `delete` whose path has no parameter takes its arguments
+   * method, path and result from this definition only, like any other custom operation. A
+   * `getById`, `update`, `patch` or `delete` whose path has no parameter takes its arguments
    * from its definition without it, and keeps the builtin's method.
    */
   signature?: "declared";
   /** `exists` only: statuses that mean `false`. Default `[404]`. */
   falseOn?: readonly number[];
   /**
-   * `getBy` and `findFirst` in edition "next": accept the returned record without checking that it
+   * `getBy` and `findFirst`: accept the returned record without checking that it
    * matches the filter, for a backend that normalizes or fuzzy-matches the value.
    */
   verify?: false;
@@ -501,11 +501,6 @@ export interface ResourceDefinition<S = OperationSchema> extends LayerOptions {
 /** Root `defineApi` configuration. Resources live only under `resources`. */
 export interface ApiRootConfig<S = OperationSchema> extends LayerOptions {
   baseURL: string;
-  /**
-   * `"next"` opts this client into the consistent defaults planned for the next major version, as one
-   * switch. See the "Edition next" guide. Left out: the 3.x behaviour.
-   */
-  edition?: "next";
   /** Advanced defaults for every resource of this API. */
   settings?: AdvancedSettings;
   transport?: Transport;

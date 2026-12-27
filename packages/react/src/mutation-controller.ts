@@ -94,7 +94,7 @@ export function operationMutationOptions<
       let call: readonly unknown[] = args;
       if (info) {
         call = withIdempotencyKey(resource, operationName, info, args, executionKeys, context);
-        if (retries(config.retry)) call = withoutCoreRetry(resource, info, call);
+        if (retries(config.retry)) call = withoutCoreRetry(info, call);
       }
       return runInSession(
         run,

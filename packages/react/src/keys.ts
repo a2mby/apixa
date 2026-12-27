@@ -5,8 +5,8 @@ import type { ResourceKeyFactory } from "./types.js";
 export type CreateResourceKeysInput = {
   queryKey: QueryKey;
   scope?: QueryKey;
-  /** The resource the keys are for. Needed with `edition: "next"`, whose keys start with it. */
-  resource?: object;
+  /** The resource the keys are for: its name and path are part of every key. */
+  resource: object;
   /** Opaque values instead of arguments, ids and queries in every key. */
   sensitive?: boolean;
 };

@@ -55,7 +55,11 @@ describe("verifyContract: backends that ignore filters (ADR 014 C8)", () => {
       findFirst: "ignored",
       getMany: "ignored",
     });
-    expect(result.checks[0]!.message).toContain("asked for id=2 and got id=1");
+    expect(result.checks[0]!.message).toContain("asked for id=2 and got another record");
+    // An operation that accepts any record is still compared here.
+    const lenient = { operations: { preset: "all", getBy: { verify: false } } };
+    const checks = (await verifyContract(client(backend([]).transport, lenient))).checks;
+    expect(checks.find((c) => c.operation === "getBy")!.message).toContain("and got id=1");
   });
 
   it("looks up by the field it is given, and getMany always by the identity", async () => {

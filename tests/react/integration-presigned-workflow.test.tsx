@@ -124,7 +124,7 @@ describe("Scenario E: presigned upload and download through TanStack", () => {
 
     // 5. SSR: the Blob is left out of the dehydrated state; the list is kept, with no signature.
     const state = dehydrate(client);
-    expect(state.queries.map((q) => q.queryKey)).toEqual([["files", "list"]]);
+    expect(state.queries.map((q) => q.queryKey)).toEqual([["files", "files:/files", "list"]]);
     expect(JSON.stringify(state)).not.toContain(SIGNATURE);
   });
 

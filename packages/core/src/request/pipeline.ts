@@ -109,7 +109,6 @@ import {
   computeBackoffMs,
   decideRetry,
   delay,
-  failedByStatus,
   MAX_TIMER,
   parseRetryAfter,
   resolveRetryConfig,
@@ -126,8 +125,6 @@ export interface ClientRuntime {
   query?: QueryOptions;
   querySerializer?: (query: QueryParams) => string;
   capabilities: Capabilities;
-  /** `edition: "next"`. */
-  next: boolean;
   /** Name of the client in `defineApis()`. */
   name?: string;
   /** Virtual file store shared by this client's mocked resources. Created with the first of them. */
@@ -216,7 +213,7 @@ export interface PreparedOperation {
   fileRules?: ResolvedFileRules;
   /** Largest accepted response body in bytes: a ceiling a per-call `maxResponseSize` can only lower. */
   maxResponseSize?: number;
-  /** `maxResponseSize: false`: not even the default limit of edition "next" applies. */
+  /** `maxResponseSize: false`: not even the default limit applies. */
   unlimited?: boolean;
   /** Exact origins a redirect may lead to, credential-free. Operation policy, never a call option. */
   redirectOrigins?: readonly string[];
@@ -269,7 +266,7 @@ export interface CallInput {
   };
   /** Internal: `body` / `query` already went through their schemas (set before a replay). */
   schemaValidated?: boolean;
-  /** Replace the operation path for this call (dynamic `getBy` paths, `ctx.request` paths). */
+  /** Replace the operation path for this call (`ctx.request` paths). */
   path?: string;
   relativePath?: string;
   method?: HttpMethod;
@@ -544,8 +541,7 @@ function redactPresignedError(error: ApiError): void {
   delete error.cause;
   error.data = error.response = undefined;
   const found = error as { -readonly [K in "issues" | "bodyIssues"]?: readonly unknown[] };
-  if (error instanceof SchemaValidationError && /^(response|error)$/.test(error.phase))
-    found.issues = [];
+  if (error instanceof SchemaValidationError && error.phase === "response") found.issues = [];
   delete found.bodyIssues;
 }
 
@@ -731,7 +727,7 @@ export async function runOperation(
       const parsed = await abortable(
         validateAsync(schema, input, site).catch((error: unknown) => {
           // "No content" is `undefined`; a nullable schema spells it `null` (F-053).
-          if (!client.next || !empty || !(error instanceof SchemaValidationError)) throw error;
+          if (!empty || !(error instanceof SchemaValidationError)) throw error;
           return validateAsync(schema, null, site).catch(() => {
             throw error;
           });
@@ -822,7 +818,7 @@ export async function runOperation(
     const maxResponse =
       options.maxResponseSize ??
       responseCeiling ??
-      (client.next && !op.unlimited && ["json", "auto", "text"].includes(responseType)
+      (!op.unlimited && ["json", "auto", "text"].includes(responseType)
         ? DEFAULT_RESPONSE_SIZE
         : undefined);
     const responseLimits =
@@ -982,7 +978,6 @@ export async function runOperation(
         );
       }
       if (
-        (op.schema?.body || client.next) &&
         (call.hasBody ?? op.hasBody) &&
         !call.preserveBody &&
         (request.body !== bodyBeforeMiddleware || !bodyUnchanged())
@@ -1319,7 +1314,7 @@ export async function runOperation(
               files,
             });
             // A handler that returns nothing answers like a backend with no content (F-053).
-            if (client.next && result.data === undefined) result = { status: 204, data: null };
+            if (result.data === undefined) result = { status: 204, data: null };
             // Ownership: an array is an unpaginated collection the engine paginates; an object is a
             // finished page (validated against the contract below, never paginated again).
             if (op.pagination && Array.isArray(result.data)) {
@@ -1570,7 +1565,7 @@ export async function runOperation(
     const notModified = status === 304;
     const skipHooks = isEmptyBody || isAnswer;
     const declaredEmpty = op.emptyResponse === true && !isAnswer;
-    if (client.next && isEmptyBody) data = undefined;
+    if (isEmptyBody) data = undefined;
     let response: ApiResponse<unknown>;
 
     try {
@@ -1679,7 +1674,7 @@ export async function runOperation(
         redactPresignedError(thrown);
       } else thrown = new NetworkError("Presigned request failed.");
     }
-    if (client.next && thrown instanceof MockError && thrown.code === "MOCK_NOT_FOUND") {
+    if (thrown instanceof MockError && thrown.code === "MOCK_NOT_FOUND") {
       // The class and status a live 404 has (F-058); the code still says that a mock answered.
       thrown = new HttpError(thrown.message, { status: 404, code: thrown.code });
     }
@@ -2012,7 +2007,7 @@ async function sendWithRetry(input: SendInput) {
       };
       let errorData = response.body;
       const jsonLike = input.responseType === "json" || input.responseType === "auto";
-      if (client.next && jsonLike && op.responseTransform) {
+      if (jsonLike && op.responseTransform) {
         try {
           errorData = applyTransform(errorData, op.responseTransform);
         } catch {
@@ -2033,19 +2028,9 @@ async function sendWithRetry(input: SendInput) {
             signal,
           );
         } catch (error) {
-          if (client.next && error instanceof SchemaValidationError) {
-            // The status decides what failed; the body only adds why it was not understood (F-006).
-            bodyIssues = error.issues;
-          } else if (error instanceof SchemaValidationError) {
-            error.status = response.status;
-            error.data = response.body;
-            error.response = failedResponse;
-            error.request = request;
-            error.attempt = attempt;
-          }
-          if (bodyIssues) {
-            // Reported below as an HttpError.
-          } else if (error instanceof ApiError) rejected = error;
+          // The status decides what failed; the body only adds why it was not understood (F-006).
+          if (error instanceof SchemaValidationError) bodyIssues = error.issues;
+          else if (error instanceof ApiError) rejected = error;
           else throw error;
         }
       }
@@ -2116,7 +2101,7 @@ async function sendWithRetry(input: SendInput) {
         replayable &&
         (failure instanceof NetworkError ||
           failure instanceof TimeoutError ||
-          failedByStatus(failure)) &&
+          failure instanceof HttpError) &&
         retry.methods.includes(request.method) &&
         !signal.aborted &&
         decideRetry(retry, ctx, failure) &&

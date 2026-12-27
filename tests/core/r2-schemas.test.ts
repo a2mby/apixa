@@ -72,10 +72,12 @@ describe("schema.error at the root (F-002)", () => {
       schema: { error: Problem },
       resources,
     });
-    expect(await errorOf(api.on.getAll())).toBeInstanceOf(SchemaValidationError);
-    expect(await errorOf(api.more.getAll())).toBeInstanceOf(SchemaValidationError);
-    expect(await errorOf(api.off.getAll())).toBeInstanceOf(HttpError);
-    expect(await errorOf(api.opOff.getAll())).toBeInstanceOf(HttpError);
+    expect(await errorOf(api.on.getAll())).toHaveProperty("bodyIssues");
+    expect(await errorOf(api.more.getAll())).toHaveProperty("bodyIssues");
+    for (const off of [await errorOf(api.off.getAll()), await errorOf(api.opOff.getAll())]) {
+      expect(off).toBeInstanceOf(HttpError);
+      expect(off).not.toHaveProperty("bodyIssues");
+    }
 
     const missing = defineApi({
       baseURL,
@@ -489,7 +491,7 @@ describe("apixa/validation shorthand", () => {
     const list = await api.items.getAll();
     expectTypeOf(list.data).toEqualTypeOf<{ id: number }[]>();
     expect(list.data).toEqual([{ id: 1 }]);
-    await expect(api.items.bad()).rejects.toMatchObject({ phase: "error" });
+    await expect(api.items.bad()).rejects.toMatchObject({ status: 400, bodyIssues: [{}] });
     await expect(api.items.create({ title: 1 } as never)).rejects.toMatchObject({ phase: "body" });
     // @ts-expect-error title is a string
     void (() => api.items.create({ title: 1 }));

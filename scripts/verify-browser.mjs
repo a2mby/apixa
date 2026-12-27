@@ -201,7 +201,9 @@ async function exercise(mode, port) {
 
     // 3. Client hooks read the hydrated cache entry.
     const cached = await page.evaluate(() =>
-      window.__TANSTACK_QUERY_CLIENT__.getQueryData(["users", "list"]).map((u) => u.name),
+      window.__TANSTACK_QUERY_CLIENT__
+        .getQueryData(["users", "users:/users", "list"])
+        .map((u) => u.name),
     );
     assert.deepEqual(cached, ["Ada", "Grace"], `${mode}: hooks and cache disagree`);
 
@@ -212,9 +214,9 @@ async function exercise(mode, port) {
       () =>
         window.__apixaRequests.some((r) => r.startsWith("POST /users")) &&
         window.__apixaRequests.filter((r) => r === "GET /users").length >= 1 &&
-        !JSON.stringify(window.__TANSTACK_QUERY_CLIENT__.getQueryData(["users", "list"])).includes(
-          "temp-",
-        ),
+        !JSON.stringify(
+          window.__TANSTACK_QUERY_CLIENT__.getQueryData(["users", "users:/users", "list"]),
+        ).includes("temp-"),
       null,
       { timeout: 15_000 },
     );

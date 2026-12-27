@@ -1,6 +1,7 @@
 import { SerializationError } from "../errors/index.js";
 import type { QueryArrayFormat, QueryOptions } from "../types/definition.js";
 import type { QueryParams } from "../types/http.js";
+import { encodeText } from "./path.js";
 import { dateText, enter } from "./multipart.js";
 import { isPlainObject } from "../utils/object.js";
 
@@ -55,14 +56,16 @@ export function buildQueryString(
   const parts: string[] = [];
   const active = new Set<object>();
 
-  const pushPair = (wireKey: string, text: string) => {
-    parts.push(`${encodeURIComponent(wireKey)}=${encodeURIComponent(text)}`);
+  const pushPair = (wireKey: string, text: string, path: string) => {
+    const encode = (part: string) =>
+      encodeText(part, () => invalid(path, "half of a surrogate pair"));
+    parts.push(`${encode(wireKey)}=${encode(text)}`);
   };
 
   /** A scalar as text; is there anything to send? */
   const pushScalar = (wireKey: string, value: unknown, path: string): boolean => {
     const text = scalarText(value, path, nulls, booleans);
-    if (text !== undefined) pushPair(wireKey, text);
+    if (text !== undefined) pushPair(wireKey, text, path);
     return text !== undefined;
   };
   const isStructured = (value: unknown): value is object =>
@@ -84,7 +87,7 @@ export function buildQueryString(
             .map((item, i) => scalarText(item, `${path}[${i}]`, nulls, booleans))
             .filter((text) => text !== undefined);
           emitted = items.length > 0;
-          if (emitted) pushPair(wireKey, items.join(","));
+          if (emitted) pushPair(wireKey, items.join(","), path);
         } else {
           value.forEach((item, i) => {
             const itemPath = `${path}[${i}]`;
@@ -94,7 +97,7 @@ export function buildQueryString(
             } else if (pushScalar(itemKey, item, itemPath)) emitted = true;
           });
         }
-        if (!emitted && emptyArrays === "empty") pushPair(itemKey, "");
+        if (!emitted && emptyArrays === "empty") pushPair(itemKey, "", path);
         return;
       }
 

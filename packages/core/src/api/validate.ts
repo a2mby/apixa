@@ -33,7 +33,6 @@ import { UNSAFE_NAMES, isPlainObject } from "../utils/object.js";
 
 export const ROOT_KEYS = new Set([
   "baseURL",
-  "edition",
   "headers",
   "transport",
   "timeout",
@@ -215,11 +214,6 @@ export function validateRoot(
       );
     }
     unknownKey("defineApi config", key, ROOT_KEYS);
-  }
-  if (config.edition !== undefined && config.edition !== "next") {
-    throw new ConfigError(
-      `edition must be "next" or left out (got ${JSON.stringify(config.edition)}).`,
-    );
   }
   if (!("resources" in config)) {
     throw new ConfigError(
@@ -456,7 +450,6 @@ export function validateResource(
   name: string,
   value: unknown,
   capabilities: Capabilities,
-  next = false,
 ): asserts value is Record<string, unknown> & { path: string } {
   const where = `resources.${name}`;
   assertSafeName(where, name);
@@ -529,7 +522,7 @@ export function validateResource(
       for (const [op, definition] of Object.entries(operations)) {
         if (op === "preset") continue;
         assertSafeName(`${where}.operations.${op}`, op);
-        validateOperation(`${where}.operations.${op}`, op, definition, capabilities, next);
+        validateOperation(`${where}.operations.${op}`, op, definition, capabilities);
       }
     } else {
       throw new ConfigError(`${where}.operations must be a preset, builtin list, or object.`);
@@ -541,19 +534,14 @@ const IDENTITY_BUILTINS: ReadonlySet<string> = new Set(["getById", "update", "pa
 
 /**
  * Is `name` a builtin here? `signature: "declared"` makes it a custom operation (F-007, F-022). So
- * does, with `edition: "next"`, a path without a parameter on a builtin that takes an id: the id
- * would have nowhere to go (F-004).
+ * does a path without a parameter on a builtin that takes an id: the id would have nowhere to go
+ * (F-004).
  */
-export function isBuiltinOperation(
-  name: string,
-  value: unknown,
-  next = false,
-): name is BuiltinConventionName {
+export function isBuiltinOperation(name: string, value: unknown): name is BuiltinConventionName {
   if (!isBuiltinName(name)) return false;
   if (!isPlainObject(value)) return true;
   if (value.signature === "declared") return false;
   return !(
-    next &&
     IDENTITY_BUILTINS.has(name) &&
     typeof value.path === "string" &&
     extractPathParamNames(value.path).length === 0
@@ -617,9 +605,8 @@ function validateOperation(
   name: string,
   value: unknown,
   capabilities: Capabilities,
-  next: boolean,
 ): void {
-  const builtin = isBuiltinOperation(name, value, next);
+  const builtin = isBuiltinOperation(name, value);
   if (value === undefined || value === false) return;
   if (typeof value === "function") {
     if (!builtin)

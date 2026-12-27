@@ -187,7 +187,8 @@ describe("zero cost when unconfigured", () => {
     const huge = file(3 * 1024 * 1024, "../../etc/passwd", "");
     await expect(api.pets.create({ photo: huge })).resolves.toBeDefined();
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.limits).toBeUndefined();
+    // The default response limit only: nothing about the files.
+    expect(calls[0]!.limits).toEqual({ maxResponseBytes: 10 * 1024 * 1024 });
     expect(calls[0]!.body).toBeInstanceOf(FormData);
   });
 });

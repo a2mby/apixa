@@ -78,7 +78,7 @@ import { isRecord } from "../utils/object.js";
 
 type Fn = (...args: unknown[]) => Promise<unknown>;
 
-const BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 
 /** Most specific defined value wins; `false` retry at a lower level disables inherited retry. */
 function pick<T>(...values: Array<T | undefined>): T | undefined {
@@ -268,10 +268,10 @@ export function createResourceClient(
   const resourceSchema = isRecord(def.schema) ? def.schema : undefined;
   const entitySchema = resourceSchema?.entity ?? resourceSchema?.response;
   const resourceEntity = isStandardSchema(entitySchema) ? entitySchema : undefined;
-  if (client.next && resourceSchema?.response !== undefined)
+  if (resourceSchema?.response !== undefined)
     warnOnce(
       `schema-response:${name}`,
-      `resources.${name}.schema.response is named schema.entity in edition "next".`,
+      `resources.${name}.schema.response is now named schema.entity. The old name still works.`,
     );
   const resourceInput = isStandardSchema(resourceSchema?.input) ? resourceSchema.input : undefined;
   const resourceError = inheritErrorSchemas(input.rootError, resourceSchema?.error);
@@ -324,7 +324,7 @@ export function createResourceClient(
   const queryPreparers: Record<string, (query: unknown) => unknown> = {};
   for (const [opName, definition] of Object.entries(operations)) {
     const where = `resources.${name}.operations.${opName}`;
-    const convention = isBuiltinOperation(opName, definition, client.next)
+    const convention = isBuiltinOperation(opName, definition)
       ? BUILTIN_CONVENTIONS[opName]
       : undefined;
     const runner = isRunDefinition(definition) ? definition : undefined;
@@ -361,7 +361,7 @@ export function createResourceClient(
     ) {
       warnOnce(
         `builtin-name:${name}.${opName}`,
-        `${name}.${opName} keeps the builtin call shape (id, body, options?), but its path has no parameter for the id. Set signature: "declared" or rename the operation.`,
+        `${name}.${opName} keeps the builtin call shape (id, options?), but its path has no parameter for the id. Set signature: "declared" or rename the operation.`,
       );
     }
     const method = operationMethod(opName, declared as Record<string, unknown>);
@@ -369,9 +369,7 @@ export function createResourceClient(
     const hasBody =
       declared.hasBody ??
       (convention && "hasBody" in convention ? convention.hasBody : undefined) ??
-      (convention && "strategy" in convention
-        ? false
-        : BODY_METHODS.has(method) && !(client.next && method === "DELETE"));
+      (convention && "strategy" in convention ? false : BODY_METHODS.has(method));
     const op: PreparedOperation = {
       name: opName,
       method,
@@ -501,7 +499,7 @@ export function createResourceClient(
           idKey,
           paginated: op.pagination !== undefined,
           falseOn: declared.falseOn,
-          verify: client.next && declared.verify !== false,
+          verify: declared.verify !== false,
           bulk: declared.bulk,
         })
       : declarativeOperation(op, run, declared.bulk);
@@ -515,11 +513,8 @@ export function createResourceClient(
       name,
       path: resourcePath,
       base: client.base.origin ? `${client.base.origin}${client.base.path}` : client.base.raw,
-      // edition "next": the resource is part of every generated query key (F-054), and the hooks own
-      // the retries (F-055).
-      ...(client.next
-        ? { key: `${client.name === undefined ? "" : `${client.name}.`}${name}:${resourcePath}` }
-        : {}),
+      // The resource is part of every generated query key (F-054).
+      key: `${client.name === undefined ? "" : `${client.name}.`}${name}:${resourcePath}`,
     }),
   });
   if (Object.keys(generators).length > 0)
@@ -796,16 +791,11 @@ function builtinOperation(
           );
         }
         const wireField = keyName(field);
-        const encoded = encodeURIComponent(String(value));
         const hasTemplate = /:field\b|:value\b/.test(op.path);
-        const path = hasTemplate
-          ? op.path
-              .replace(/:field\b/g, encodeURIComponent(wireField))
-              .replace(/:value\b/g, encoded)
-          : undefined;
         return run({
-          params: options?.params,
-          ...(path !== undefined ? { path } : {}),
+          params: hasTemplate
+            ? { ...options?.params, field: wireField, value: String(value) }
+            : options?.params,
           query: options?.query,
           ...(hasTemplate ? {} : { queryExtra: { [wireField]: value as string | number } }),
           options,
