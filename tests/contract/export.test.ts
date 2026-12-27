@@ -403,3 +403,107 @@ describe("exportOpenApi: what cannot be exported is reported, never dropped", ()
     expect(JSON.parse(JSON.stringify(document))).toEqual(document);
   });
 });
+
+describe("exportOpenApi: named and recursive schemas become components", () => {
+  const Author = z.object({ id: z.string(), name: z.string().max(80) }).meta({ id: "Author" });
+  const Tree = z.object({
+    id: z.string(),
+    get children() {
+      return z.array(Tree);
+    },
+  });
+  const Post = z
+    .object({
+      id: z.string(),
+      by: Author,
+      get replies() {
+        return z.array(Post);
+      },
+    })
+    .meta({ id: "Post" });
+  const client = () =>
+    defineApi({
+      baseURL: "https://api.example.com",
+      transport,
+      resources: {
+        posts: {
+          path: "/posts",
+          schema: { entity: Post },
+          operations: {
+            getAll: true,
+            getById: true,
+            create: { schema: { body: z.object({ by: Author }) } },
+            author: {
+              path: "/author",
+              schema: {
+                response: Author,
+                query: z.object({ q: z.string().max(9) }).meta({ id: "Query" }),
+              },
+            },
+          },
+        },
+        nodes: {
+          path: "/nodes",
+          schema: { entity: Tree },
+          operations: {
+            getAll: true,
+            getById: true,
+            forest: { path: "/forest", schema: { response: z.object({ of: Tree }) } },
+          },
+        },
+      },
+    } as never);
+
+  it("names each once, keeps requests and responses apart, and every reference resolves", () => {
+    const { document, diagnostics } = run(client());
+    expect(diagnostics.filter((d) => d.severity === "error")).toEqual([]);
+    const { schemas } = document!.components as { schemas: Record<string, any> };
+    // Zod counts unnamed recursive schemas, so those are named after the first operation that needs them.
+    expect(Object.keys(schemas).sort()).toEqual([
+      "Author",
+      "AuthorRequest",
+      "Post",
+      "nodes_forest_schema0",
+      "nodes_getAll",
+    ]);
+    expect(schemas.Post.properties.replies.items).toEqual({ $ref: "#/components/schemas/Post" });
+    expect(schemas.Post.properties.by).toEqual({ $ref: "#/components/schemas/Author" });
+    expect(schemas.nodes_getAll.properties.children.items).toEqual({
+      $ref: "#/components/schemas/nodes_getAll",
+    });
+    const text = JSON.stringify(document);
+    expect(text).not.toMatch(/\$defs|"\$ref":"#"/);
+    for (const [, name] of text.matchAll(/#\/components\/schemas\/([^"]+)/g))
+      expect(schemas).toHaveProperty([name!]);
+    const { parameters } = (document!.paths as any)["/posts/author"].get;
+    expect(parameters).toEqual([
+      { name: "q", in: "query", required: true, schema: { type: "string", maxLength: 9 } },
+    ]);
+    expect(run(client()).document).toEqual(document);
+  });
+
+  it("gives two different schemas with one name two components, and leaves no unused one", () => {
+    const entity = (field: string) => z.object({ [field]: z.string() }).meta({ id: "Thing" });
+    const { document } = run(
+      defineApi({
+        baseURL: "https://api.example.com",
+        transport,
+        resources: {
+          a: {
+            path: "/a",
+            schema: { entity: entity("x") },
+            operations: { getById: true, create: true },
+          },
+          b: { path: "/b", schema: { entity: entity("y") }, operations: { getById: true } },
+        },
+      } as never),
+    );
+    const { schemas } = document!.components as { schemas: Record<string, any> };
+    expect(
+      Object.entries(schemas).map(([name, s]) => [name, ...Object.keys(s.properties)]),
+    ).toEqual([
+      ["Thing", "x"],
+      ["Thing_2", "y"],
+    ]);
+  });
+});
