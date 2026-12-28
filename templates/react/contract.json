@@ -1,0 +1,46 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "API",
+    "version": "0.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://api.example.com"
+    }
+  ],
+  "paths": {
+    "/todos/{id}": {
+      "delete": {
+        "operationId": "todos_delete",
+        "x-apixa": {
+          "resource": "todos",
+          "builtin": "delete"
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Success 2XX."
+          }
+        }
+      }
+    }
+  },
+  "x-apixa": {
+    "profile": "1.0.0",
+    "resources": {
+      "todos": {
+        "path": "/todos"
+      }
+    }
+  }
+}
